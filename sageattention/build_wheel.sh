@@ -9,6 +9,7 @@
 #
 # 원본(Comfy공방)의 docker/modal-runtime/Dockerfile 과 같은 SageAttention 커밋을 쓴다.
 set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 CUDA_TAG="${CUDA_TAG:-cu128}"
 TORCH="${TORCH:-2.10.0}"
@@ -47,6 +48,8 @@ cd /tmp/SageAttention
 # 휠 이름과 내부 버전에 CUDA/torch 조합을 새겨 둔다 (cu128/cu130 휠이 같은 이름이 되지 않게)
 grep -q "version='2.2.0'" setup.py || { echo "setup.py 버전 표기가 예상과 다릅니다"; exit 1; }
 sed -i "s/version='2.2.0'/version='${VERSION}'/" setup.py
+# 원본 setup.py 는 모든 GPU 세대 옵션을 모든 커널에 넣어 H100 전용 커널이 다른 세대에서 컴파일 실패한다
+"$PY" "$HERE/split_arch_flags.py" setup.py
 
 export TORCH_CUDA_ARCH_LIST="$ARCHS" MAX_JOBS="$JOBS" EXT_PARALLEL="${EXT_PARALLEL:-2}" NVCC_APPEND_FLAGS="--threads 2"
 mkdir -p "$OUT"
