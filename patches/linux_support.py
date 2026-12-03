@@ -8,10 +8,13 @@
 """
 from __future__ import annotations
 
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 MARK = "# [runpod-linux-patch]"
+HERE = Path(__file__).resolve().parent
 
 PATCHES: list[tuple[str, str, str, str]] = [
     (
@@ -21,19 +24,40 @@ PATCHES: list[tuple[str, str, str, str]] = [
         'SUPPORTED_INSTALL_PLATFORMS = frozenset({"Windows", "Darwin", "Linux"})  ' + MARK,
     ),
     (
-        # 매니페스트의 SageAttention / flash-attn / triton-windows 는 Windows 휠이다.
-        # 리눅스에서는 원본의 'NVIDIA 호환 설치'와 같은 방식으로 가속 패키지를 빼고 설치한다.
-        # 실행 시 server.py 가 SageAttention 노드를 자동으로 끈다.
-        "리눅스에서 Windows 전용 가속 휠 제외",
+        # 매니페스트의 가속 패키지는 Windows 휠이다. 리눅스에서는 _runpod_linux_profile.py 가
+        # SageAttention 을 리눅스 휠로 바꾸고, 못 하면 원본의 '호환 설치'로 진행한다.
+        # (호환 설치일 때는 실행 시 server.py 가 SageAttention 노드를 자동으로 끈다.)
+        "리눅스용 가속 패키지 프로필",
         "src/comfy_installer/install_modes.py",
         "    mode = normalize_install_mode(install_mode)\n    effective = copy.deepcopy(profile)\n",
         "    mode = normalize_install_mode(install_mode)\n"
         "    import platform as _platform  " + MARK + "\n"
-        "    if _platform.system() == \"Linux\" and mode == INSTALL_MODE_STANDARD:  " + MARK + "\n"
-        "        mode = INSTALL_MODE_NVIDIA_COMPATIBILITY  " + MARK + "\n"
+        "    if _platform.system() == \"Linux\" and mode == INSTALL_MODE_STANDARD and profile.get(\"kind\") == \"nvidia\":  " + MARK + "\n"
+        "        from comfy_installer._runpod_linux_profile import linux_gpu_profile  " + MARK + "\n"
+        "        _linux = linux_gpu_profile(profile)  " + MARK + "\n"
+        "        if _linux is None:  " + MARK + "\n"
+        "            mode = INSTALL_MODE_NVIDIA_COMPATIBILITY  " + MARK + "\n"
+        "        else:  " + MARK + "\n"
+        "            profile = _linux  " + MARK + "\n"
         "    effective = copy.deepcopy(profile)\n",
     ),
 ]
+
+# 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
+COPIES = [
+    (HERE / "runpod_linux_profile.py", "src/comfy_installer/_runpod_linux_profile.py"),
+    (HERE / "linux_wheels.json", "src/comfy_installer/_runpod_linux_wheels.json"),
+]
+
+
+def _restore_from_git(root: Path, relative: str) -> str | None:
+    """예전 버전의 패치가 들어 있으면 원본으로 되돌린 뒤 새로 적용한다."""
+    result = subprocess.run(["git", "-C", str(root), "checkout", "--", relative],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"[linux-patch] 원본 복구 실패: {relative} {result.stderr.strip()}")
+        return None
+    return (root / relative).read_text(encoding="utf-8")
 
 
 def main() -> int:
@@ -52,12 +76,25 @@ def main() -> int:
         if new in text:
             print(f"[linux-patch] 이미 적용됨: {title}")
             continue
+        if MARK in text:
+            text = _restore_from_git(root, relative)
+            if text is None:
+                failed += 1
+                continue
         if text.count(old) != 1:
             print(f"[linux-patch] 경고: 기준 문장을 찾지 못해 건너뜀: {title} - {relative}")
             failed += 1
             continue
         path.write_text(text.replace(old, new, 1), encoding="utf-8")
         print(f"[linux-patch] 적용: {title}")
+    for source, relative in COPIES:
+        target = root / relative
+        if not source.is_file():
+            print(f"[linux-patch] 경고: {source.name} 없음")
+            failed += 1
+            continue
+        if target.parent.is_dir():
+            shutil.copyfile(source, target)
     return 1 if failed else 0
 
 

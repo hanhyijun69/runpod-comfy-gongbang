@@ -61,7 +61,7 @@ gongbang setup
 `setup` 에서 API 키, 볼륨, **폰 로그인 비밀번호**(8자 이상)를 입력합니다.
 설정은 `~/.config/gongbang/config` 에 본인만 읽을 수 있게 저장됩니다.
 
-> 이 저장소를 **Private** 으로 두면 Pod 가 코드를 받아 오지 못합니다.
+> 이 저장소를 **Private** 으로 두면 Pod 가 코드와 SageAttention 휠을 받아 오지 못합니다.
 > 비밀 정보는 하나도 들어 있지 않으니 **Public** 으로 바꾸는 것을 권장합니다
 > (GitHub → Settings → General → Danger Zone → Change visibility).
 
@@ -88,7 +88,7 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
 처음 켜면 ComfyUI 가 아직 없습니다. 브라우저에서 **설정 → 설치 및 업데이트 → 초기 설치**:
 1. **Civitai API 키** 입력
 2. **암호키** 입력 (워크플로우 복호화용. 원본 배포처에서 받은 키)
-3. **기본설치** 또는 **호환 설치** 누르기 — 리눅스에서는 어느 쪽을 눌러도 호환 설치로 진행됩니다(아래 참고)
+3. **기본설치** 누르기 (SageAttention 리눅스 휠이 자동으로 들어갑니다. 문제가 있으면 **호환 설치**)
 
 모델 다운로드 때문에 처음 한 번은 **30분~1시간** 걸릴 수 있습니다. 설치 중에는 GPU 를 안 써도 꺼지지 않도록
 화면을 열어 두거나, 끝날 때까지 `gongbang log` 로 지켜보세요.
@@ -104,12 +104,18 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
 
 ## 원본과 다른 점 (리눅스용 패치)
 
-원본은 Windows/macOS 전용이라, Pod 가 켜질 때 `patches/linux_support.py` 가 두 가지만 고칩니다.
+원본은 Windows/macOS 전용이라, Pod 가 켜질 때 `patches/linux_support.py` 가 다음만 고칩니다.
 
 1. 설치기의 운영체제 검사에 Linux 추가
-2. Windows 전용 가속 패키지(SageAttention, FlashAttention 2, triton-windows) 제외
-   — 원본의 **호환 설치**와 같은 방식이고, 원본이 실행할 때 SageAttention 노드를 자동으로 꺼 줍니다.
-   그래서 Windows 4090 보다 **조금 느릴 수 있습니다**.
+2. 가속 패키지를 리눅스용으로 교체
+   - **SageAttention 2.2**: 원본 매니페스트의 Windows 휠 대신, 이 저장소의 GitHub Actions 가
+     원본과 같은 PyTorch 버전으로 빌드한 **리눅스 휠**(Releases)을 설치합니다.
+     설치기가 GPU 에서 실제로 돌려 보고 검증합니다.
+   - **FlashAttention 2 / triton**: 리눅스 PyTorch 에 이미 들어 있어 따로 설치하지 않습니다.
+   - 원본이 PyTorch 버전을 올려 휠과 맞지 않게 되면, 자동으로 원본의 **호환 설치**(가속 패키지 없이)로
+     진행합니다. 그때는 `.github/workflows/sageattention.yml` 의 `TORCH` 를 맞춰 바꾸고 다시 빌드하세요.
+   - 가속을 끄고 싶으면 Pod 환경변수 `GONGBANG_SAGEATTENTION=0`.
+   - 지원 GPU: A100, RTX 30xx/A40/A6000, RTX 4090/L40S/L4, H100, RTX 5090/RTX PRO 6000
 
 그 밖에 알아둘 것:
 - **업데이트는 Pod 재시작으로**: Pod 가 켜질 때마다 원본 최신 버전을 받습니다. 앱 안의 "업데이트" 버튼은
@@ -128,6 +134,9 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
 | `proxy/auth_proxy.py` | 비밀번호 로그인 중계 서버. 로그인한 요청만 Comfy공방(127.0.0.1 전용)으로 넘김 |
 | `scripts/idle_watch.sh` | 미사용 자동 종료 감시 |
 | `scripts/stop_pod.sh` | Pod 스스로 삭제 (런팟이 넣어 주는 Pod 전용 API 키 사용) |
+| `patches/runpod_linux_profile.py` | 리눅스용 가속 패키지 선택 (SageAttention 휠 / 호환 설치) |
+| `patches/linux_wheels.json` | SageAttention 휠 주소·해시 (Actions 가 자동 갱신) |
+| `sageattention/build_wheel.sh`, `.github/workflows/sageattention.yml` | SageAttention 리눅스 휠 빌드 |
 | `termux/gongbang` | 폰용 리모컨 |
 
 ## 런팟 웹에서 직접 켜기 (Termux 없이)

@@ -1,0 +1,117 @@
+# SageAttention 리눅스 휠을 빌드해 GitHub Release 에 올리고 patches/linux_wheels.json 을 갱신한다.
+#
+# 원본(Comfy공방)이 PyTorch 버전을 올리면 아래 TORCH 를 맞춰 바꾸고 다시 돌리면 된다.
+# (Actions 탭 → Build SageAttention wheels → Run workflow, 또는 이 파일/빌드 스크립트 수정 후 push)
+name: Build SageAttention wheels
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - sageattention/**
+      - .github/workflows/sageattention.yml
+
+permissions:
+  contents: write
+
+env:
+  TORCH: "2.10.0"          # 원본 install_manifest.json 의 torch 버전과 같아야 함
+  ARCHS: "8.0;8.6;8.9;9.0;12.0"
+
+concurrency:
+  group: sageattention
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.cuda }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cuda: cu128
+            image: nvidia/cuda:12.8.1-devel-ubuntu24.04
+          - cuda: cu130
+            image: nvidia/cuda:13.0.2-devel-ubuntu24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null
+          df -h /
+
+      - name: Build wheel
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD/sageattention:/scripts:ro" -v "$PWD/out:/out" \
+            -e CUDA_TAG=${{ matrix.cuda }} -e TORCH="$TORCH" -e ARCHS="$ARCHS" \
+            -e JOBS=2 -e EXT_PARALLEL=1 \
+            ${{ matrix.image }} bash /scripts/build_wheel.sh
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.cuda }}
+          path: out/*.whl
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: wheels
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sageattention-2.2.0-torch${TORCH}"
+          ls -l wheels
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" wheels/*.whl --clobber
+          else
+            gh release create "$tag" wheels/*.whl --title "SageAttention 2.2.0 (torch ${TORCH}, Linux)" \
+              --notes "Comfy공방 런팟용 SageAttention 리눅스 휠. GPU: A100, RTX 30xx/A40/A6000, RTX 4090/L40S/L4, H100, RTX 5090/PRO 6000."
+          fi
+          python3 - "$tag" <<'EOF'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          tag = sys.argv[1]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          torch = os.environ["TORCH"]
+          profiles = {}
+          for whl in sorted(Path("wheels").glob("*.whl")):
+              cuda = "cu130" if "+cu130" in whl.name else "cu128"
+              profiles[f"nvidia-{cuda}"] = {
+                  "torch": f"{torch}+{cuda}",
+                  "sageattention": {
+                      "url": f"https://github.com/{repo}/releases/download/{tag}/{whl.name.replace('+', '%2B')}",
+                      "sha256": hashlib.sha256(whl.read_bytes()).hexdigest(),
+                      "size": whl.stat().st_size,
+                  },
+              }
+          out = {"note": "GitHub Actions(sageattention.yml)가 자동 생성. 직접 고치지 마세요.", "profiles": profiles}
+          Path("patches/linux_wheels.json").write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(out, ensure_ascii=False, indent=2))
+          EOF
+
+      - name: Commit wheel info
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add patches/linux_wheels.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update SageAttention Linux wheel info (torch ${TORCH})"
+          git pull --rebase origin main
+          git push origin HEAD:main
