@@ -1,4 +1,21 @@
 {
   "note": "GitHub Actions(sageattention.yml)가 자동 생성. 직접 고치지 마세요.",
-  "profiles": {}
+  "profiles": {
+    "nvidia-cu128": {
+      "torch": "2.10.0+cu128",
+      "sageattention": {
+        "url": "https://github.com/hanhyijun69/runpod-comfy-gongbang/releases/download/sageattention-2.2.0-torch2.10.0/sageattention-2.2.0%2Bcu128torch2.10.0-cp312-cp312-linux_x86_64.whl",
+        "sha256": "2c479ff4457b3e6d99d880c59812313813f192c49a40ea2118f0f13c9be89b77",
+        "size": 38189064
+      }
+    },
+    "nvidia-cu130": {
+      "torch": "2.10.0+cu130",
+      "sageattention": {
+        "url": "https://github.com/hanhyijun69/runpod-comfy-gongbang/releases/download/sageattention-2.2.0-torch2.10.0/sageattention-2.2.0%2Bcu130torch2.10.0-cp312-cp312-linux_x86_64.whl",
+        "sha256": "906670b16f40a64b12fcc8bc06de213c983fa6078f72e06886946153afe10ec1",
+        "size": 37913234
+      }
+    }
+  }
 }
