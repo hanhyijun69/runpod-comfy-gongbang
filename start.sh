@@ -42,6 +42,15 @@ export PATH="$TOOLS/uv:$TOOLS/node/bin:$PATH"
 export AIOHTTP_NOSENDFILE=1
 export PYTHONUNBUFFERED=1
 
+# ---------------------------------------------------------------- 네트워크 대기
+# Pod 재시작 직후에는 DNS 가 늦게 살아나 github.com 을 못 찾는 경우가 있다. 최대 2분 기다린다.
+for i in $(seq 1 24); do
+    getent hosts github.com >/dev/null 2>&1 && break
+    [ "$i" = 1 ] && echo "네트워크(DNS) 준비 기다리는 중..."
+    sleep 5
+done
+getent hosts github.com >/dev/null 2>&1 || echo "[경고] github.com 에 연결할 수 없습니다. 업데이트·설치가 실패할 수 있습니다. Pod 를 Edit Pod 로 다시 만들어 보세요."
+
 # ---------------------------------------------------------------- SSH
 if [ -n "${PUBLIC_KEY:-}" ]; then
     step "SSH 켜기"
