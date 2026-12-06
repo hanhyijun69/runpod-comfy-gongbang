@@ -212,6 +212,14 @@ def _upstream_headers(request: web.Request) -> dict[str, str]:
     for key in list(headers):
         if key.lower() in {"x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip"}:
             headers.pop(key)
+        # 런팟 프록시(Cloudflare)는 응답을 압축하면서 ETag 를 약한 ETag(W/"...")로 바꾼다.
+        # 브라우저가 그 값을 If-Match 로 돌려보내면 원본의 설정 저장이 '다른 창에서 변경됨'(409)으로
+        # 실패해 "설정을 불러오지 못했습니다"가 뜬다. 원본이 준 강한 ETag 형태로 되돌린다.
+        elif key.lower() in {"if-match", "if-none-match"}:
+            headers[key] = ", ".join(
+                v.strip()[2:] if v.strip().startswith("W/") else v.strip()
+                for v in headers[key].split(",")
+            )
     return headers
 
 
