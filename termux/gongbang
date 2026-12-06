@@ -32,7 +32,8 @@ load() {
     . "$CONF"
     : "${RUNPOD_API_KEY:?}" "${VOLUME_ID:?}" "${GONGBANG_PASSWORD:?}"
     IMAGE="${IMAGE:-$IMAGE_DEFAULT}"; REPO="${REPO:-$REPO_DEFAULT}"; GPUS="${GPUS:-$GPUS_DEFAULT}"
-    CLOUD="${CLOUD:-COMMUNITY}"; IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-60}"; DISK="${DISK:-30}"
+    # 네트워크 볼륨은 Secure Cloud 에서만 붙는다 (런팟 문서). 예전 설정의 COMMUNITY 도 SECURE 로 바꾼다.
+    CLOUD=SECURE; IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-60}"; DISK="${DISK:-30}"
 }
 
 # api METHOD PATH [JSON]  → 결과 본문은 $BODY, HTTP 코드는 $HTTP (서브셸 없이 호출할 것)
@@ -83,7 +84,7 @@ cmd_setup() {
     read -r -s -p "폰 로그인 비밀번호(8자 이상)${GONGBANG_PASSWORD:+ (엔터=유지)}: " v; echo
     GONGBANG_PASSWORD="${v:-${GONGBANG_PASSWORD:-}}"
     [ "${#GONGBANG_PASSWORD}" -ge 8 ] || die "비밀번호는 8자 이상이어야 합니다."
-    read -r -p "클라우드 종류 COMMUNITY(저렴)/SECURE(안정) [${CLOUD:-COMMUNITY}]: " v; CLOUD="${v:-${CLOUD:-COMMUNITY}}"
+    CLOUD=SECURE   # 네트워크 볼륨은 Secure Cloud 전용
     read -r -p "미사용 자동 종료(분, 0=안 함) [${IDLE_STOP_MINUTES:-60}]: " v; IDLE_STOP_MINUTES="${v:-${IDLE_STOP_MINUTES:-60}}"
 
     umask 077
@@ -140,7 +141,7 @@ cmd_start() {
         fi
         say "   실패 (HTTP $HTTP): $(printf '%s' "$BODY" | jq -r '.message // .error // .' 2>/dev/null | head -c 200)"
     done
-    [ -n "$id" ] || die "모든 GPU 가 자리가 없습니다. 잠시 뒤 다시 하거나 config 의 GPUS / CLOUD 를 바꿔 보세요."
+    [ -n "$id" ] || die "모든 GPU 가 자리가 없습니다. 잠시 뒤 다시 하거나 config 의 GPUS 에 다른 GPU 를 추가해 보세요."
 
     say "켜지는 중... (처음 한 번은 설치 때문에 오래 걸립니다. 'gongbang log' 로 진행 확인)"
     local url="" st i
