@@ -111,7 +111,7 @@ if [ ! -f "$UI/dist/index.html" ] || [ "$(cat "$UI/dist/.build-hash" 2>/dev/null
         echo "Node.js $NODE_VERSION 설치"
         rm -rf "$TOOLS/node" && mkdir -p "$TOOLS/node"
         curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" \
-            | tar -xJ -C "$TOOLS/node" --strip-components=1 || die "Node.js 설치 실패"
+            | tar --no-same-owner -xJ -C "$TOOLS/node" --strip-components=1 || die "Node.js 설치 실패"
     fi
     (cd "$UI" && npm ci --no-audit --no-fund --loglevel=error && npm run build 2>&1 | tail -3) || die "화면 빌드 실패"
     echo "$ui_hash" > "$UI/dist/.build-hash"
