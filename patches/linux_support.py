@@ -41,6 +41,18 @@ PATCHES: list[tuple[str, str, str, str]] = [
         "            profile = _linux  " + MARK + "\n"
         "    effective = copy.deepcopy(profile)\n",
     ),
+    (
+        # 네트워크 볼륨은 느려서 첫 ComfyUI 기동(노드 import, 캐시 생성)이 원본의 900초를 넘길 수 있다.
+        # 리눅스에서는 기동 대기 시간을 GONGBANG_E2E_TIMEOUT 초(기본 2700) 이상으로 늘린다.
+        "ComfyUI 기동 대기 시간 연장",
+        "src/comfy_installer/e2e.py",
+        '            raise ComfyE2EError(f"ComfyUI 시작 실패: {exc}") from exc\n\n'
+        "        deadline = time.monotonic() + timeout\n",
+        '            raise ComfyE2EError(f"ComfyUI 시작 실패: {exc}") from exc\n\n'
+        "        if __import__(\"sys\").platform.startswith(\"linux\"):  " + MARK + "\n"
+        "            timeout = max(timeout, float(os.environ.get(\"GONGBANG_E2E_TIMEOUT\", \"2700\")))  " + MARK + "\n"
+        "        deadline = time.monotonic() + timeout\n",
+    ),
 ]
 
 # 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
