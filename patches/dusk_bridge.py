@@ -1,0 +1,345 @@
+"""Dusk Studio 일괄 생성 통로 (런팟 Comfy공방용, 이 저장소에서 새로 작성).
+
+Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아래 HTTP 약속으로 그림을 맡긴다.
+런팟에서 돌리는 원본 Comfy공방에는 이 약속이 없어서, 같은 모양의 통로를 원본 에셋 생성 경로 위에 얹는다.
+(코드는 가져오지 않고 주고받는 모양만 맞췄다.)
+
+  GET  /api/dusk/health
+  POST /api/dusk/batch               {character, appearance?, items:[{key, outfit, scene, prompt, outfit_tags?,
+                                      negative?, seed?, w?, h?, ...}], options?, meta?}
+                                     또는 예전 모양 {character, appearance, outfits:[{name,tags}], scenes:[{name,prompt,size?}]}
+  GET  /api/dusk/batch/{id}          진행 상태(current = 지금 그리는 항목)
+  POST /api/dusk/batch/{id}/cancel
+  POST /api/dusk/batch/{id}/retry    {keys?} 없으면 실패한 것만 다시
+  GET  /api/dusk/batches
+그림은 원래 경로 /api/asset_mode/characters/{c}/outfits/{o}/expressions/{e}/images/{file} 로 받는다.
+
+붙는 곳
+  - 작업 서버(internal_lora_runtime.py → server.app): register(server)
+  - 설정 서버(127.0.0.1:28201): register_settings(app, runtime) — /api/dusk/* 를 작업 서버로 넘긴다
+  - modes/asset_mode.py: apply_overrides(...) — 네거티브 덧붙이기·시드 고정
+작업 목록은 data/dusk/batches.json 에 남겨 서버가 다시 켜져도 이어 그린다.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+VERSION = "gongbang-dusk-1"
+SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
+KEEP_FINISHED = 30
+
+_jobs: dict[str, dict[str, Any]] = {}
+_queue: "asyncio.Queue[str] | None" = None
+_runner: "asyncio.Task | None" = None
+_file: Path | None = None
+
+
+# ---------------------------------------------------------------- 작은 도우미
+def _tags(text: Any) -> list[str]:
+    return [t.strip() for t in str(text or "").replace("\n", ",").split(",") if t.strip()]
+
+
+def _name(value: Any, fallback: str) -> str:
+    text = " ".join(str(value or "").replace("/", " ").replace("\\", " ").split()).strip(" .")
+    return text[:80] or fallback
+
+
+def _wh(w: Any, h: Any, named: str = "") -> tuple[int, int]:
+    try:
+        w, h = int(w), int(h)
+        if 64 <= w <= 4096 and 64 <= h <= 4096:
+            return w, h
+    except (TypeError, ValueError):
+        pass
+    return SIZES.get(named or "portrait", SIZES["portrait"])
+
+
+def _seed(value: Any) -> int | None:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_overrides(positive: str, negative: str, selections: dict | None) -> tuple[str, str]:
+    """요청에 dusk_negative 가 있으면 네거티브 앞에 붙이고, dusk_seed 가 있으면 [SEED] 값을 바꾼다."""
+    sel = selections or {}
+    extra = str(sel.get("dusk_negative") or "").strip().strip(",").strip()
+    if extra:
+        negative = f"{extra}, {negative}" if str(negative or "").strip() else extra
+    seed = _seed(sel.get("dusk_seed"))
+    if seed is not None and seed >= 0 and "[SEED]" in str(positive):
+        positive = re.sub(r"\[SEED\]\n-?\d+", f"[SEED]\n{seed % (2 ** 32)}", positive, count=1)
+    return positive, negative
+
+
+def _view(job: dict) -> dict:
+    out = {k: v for k, v in job.items() if not k.startswith("_")}
+    now = next((i for i in job.get("items", []) if i.get("state") == "running"), None)
+    out["current"] = {k: now[k] for k in ("key", "outfit", "scene") if k in now} if now else None
+    return out
+
+
+def _items(body: dict) -> list[dict]:
+    raw = body.get("items")
+    if not raw:  # 예전 모양: 복장 × 씬
+        raw = []
+        for o in body.get("outfits") or [{"name": "", "tags": ""}]:
+            for s in body.get("scenes") or []:
+                w, h = _wh(None, None, s.get("size") or "")
+                raw.append({"key": f"{_name(o.get('name'), 'default')}|{_name(s.get('name'), '')}",
+                            "outfit": o.get("name"), "scene": s.get("name"), "prompt": s.get("prompt") or "",
+                            "outfit_tags": o.get("tags") or "", "w": w, "h": h})
+    items = []
+    for n, x in enumerate(raw):
+        if not isinstance(x, dict) or not _name(x.get("scene"), ""):
+            continue
+        item = {k: v for k, v in x.items() if isinstance(k, str) and not k.startswith("_")}
+        w, h = _wh(x.get("w"), x.get("h"), x.get("size") or "")
+        item.update(key=str(x.get("key") or n), outfit=_name(x.get("outfit"), "default"), scene=_name(x.get("scene"), ""),
+                    prompt=str(x.get("prompt") or ""), outfit_tags=str(x.get("outfit_tags") or ""),
+                    negative=str(x.get("negative") or ""), seed=_seed(x.get("seed")), w=w, h=h, state="wait")
+        items.append(item)
+    return items
+
+
+def _save() -> None:
+    if _file is None:
+        return
+    try:
+        done = sorted((j for j in _jobs.values() if j["state"] not in ("queued", "running")), key=lambda j: j.get("updated", 0))
+        for j in done[:-KEEP_FINISHED]:
+            _jobs.pop(j["id"], None)
+        _file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(_jobs.values()), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _file)
+    except Exception:
+        traceback.print_exc()
+
+
+def _load() -> list[str]:
+    if _file is None or not _file.is_file():
+        return []
+    try:
+        data = json.loads(_file.read_text(encoding="utf-8"))
+    except Exception:
+        traceback.print_exc()
+        return []
+    pending = []
+    for job in data if isinstance(data, list) else []:
+        if not isinstance(job, dict) or not job.get("id"):
+            continue
+        for i in job.get("items", []):
+            if i.get("state") == "running":
+                i["state"] = "wait"
+        if job.get("state") in ("queued", "running"):
+            job["state"] = "queued"
+            pending.append(job["id"])
+        _jobs[job["id"]] = job
+    return pending
+
+
+class _Body:
+    """원본 에셋 생성 핸들러(handle_api_asset_mode_generate)에 요청 대신 넘기는 것."""
+
+    def __init__(self, body: dict):
+        self._body = body
+
+    async def json(self) -> dict:
+        return self._body
+
+
+# ---------------------------------------------------------------- 작업 서버 쪽
+def register(server) -> None:
+    global _file
+    from app_paths import data_root
+    _file = Path(data_root()) / "dusk" / "batches.json"
+    pending = _load()
+    app: web.Application = server.app
+
+    def set_preset(category: str, name: str, tags: list[str]) -> None:
+        am = server.asset_mode
+        store = am.get_local_tags()
+        am._tags = store
+        store.setdefault(category, {})[name] = list(tags)
+        am.save_tags()
+
+    async def generate(body: dict) -> dict:
+        response = await server.handle_api_asset_mode_generate(_Body(body))
+        try:
+            return json.loads(response.body)
+        except Exception:
+            return {"success": False, "error": f"생성 응답을 읽지 못함 ({response.status})"}
+
+    async def draw(job: dict, item: dict) -> None:
+        char = job["character"]
+        set_preset("outfits", item["outfit"], _tags(item.get("outfit_tags")))
+        set_preset("expressions", item["scene"], _tags(item.get("prompt")))
+        body = {**job.get("_options", {}), "character": char,
+                "appearance": f"Dusk · {char}" if job.get("_appearance") else "",
+                "outfit": item["outfit"], "expression": item["scene"], "img_w": item["w"], "img_h": item["h"]}
+        if item.get("negative"):
+            body["dusk_negative"] = item["negative"]
+        if item.get("seed") is not None:
+            body["dusk_seed"] = item["seed"]
+        item["started"] = time.time()
+        r = await generate(body)
+        item["ended"] = time.time()
+        if isinstance(r, dict) and r.get("success", True) and not r.get("error"):
+            item.update(state="done", file=r.get("filename") or r.get("file") or "", error="",
+                        result={k: r[k] for k in ("filename", "path", "url") if k in r})
+        else:
+            item.update(state="error", error=str((r or {}).get("error") or "생성 실패"))
+
+    async def run_forever() -> None:
+        assert _queue is not None
+        while True:
+            jid = await _queue.get()
+            job = _jobs.get(jid)
+            if not job or job["state"] not in ("queued", "running"):
+                continue
+            job["state"] = "running"
+            char = job["character"]
+            try:
+                if job.get("_appearance"):
+                    set_preset("appearances", f"Dusk · {char}", job["_appearance"])
+                try:
+                    if char not in server.asset_mode.get_tags().get("characters", {}):
+                        server.asset_mode.add_character(char)
+                except Exception:
+                    traceback.print_exc()
+                while job["state"] != "cancelled":
+                    item = next((i for i in job["items"] if i["state"] == "wait"), None)
+                    if item is None:
+                        break
+                    item["state"] = "running"
+                    _save()
+                    try:
+                        await draw(job, item)
+                    except Exception as exc:
+                        traceback.print_exc()
+                        item.update(state="error", error=f"{type(exc).__name__}: {exc}")
+                    job["done"] = sum(1 for i in job["items"] if i["state"] in ("done", "error"))
+                    job["updated"] = time.time()
+                    _save()
+                if job["state"] != "cancelled":
+                    job["state"] = "finished"
+            except Exception as exc:
+                traceback.print_exc()
+                job.update(state="error", error=f"{type(exc).__name__}: {exc}")
+            job["updated"] = time.time()
+            _save()
+
+    async def enqueue(jid: str) -> None:
+        global _queue, _runner
+        if _queue is None:
+            _queue = asyncio.Queue()
+        if _runner is None or _runner.done():
+            _runner = asyncio.get_running_loop().create_task(run_forever())
+        await _queue.put(jid)
+
+    async def on_startup(_app) -> None:
+        for jid in pending:
+            await enqueue(jid)
+
+    async def health(_r):
+        return web.json_response({"ok": True, "version": VERSION})
+
+    async def create(r):
+        try:
+            body = await r.json()
+            char = _name(body.get("character"), "")
+            if not char:
+                return web.json_response({"success": False, "error": "인물 이름이 없어요"}, status=400)
+            items = _items(body)
+            if not items:
+                return web.json_response({"success": False, "error": "씬이 없어요"}, status=400)
+            jid = uuid.uuid4().hex[:12]
+            now = time.time()
+            _jobs[jid] = {"id": jid, "character": char, "state": "queued", "done": 0, "total": len(items),
+                          "items": items, "created": now, "updated": now, "meta": body.get("meta") or {},
+                          "_appearance": _tags(body.get("appearance")) if not body.get("items") else [],
+                          "_options": dict(body.get("options") or {})}
+            _save()
+            await enqueue(jid)
+            return web.json_response({"success": True, "id": jid, "total": len(items)})
+        except Exception as exc:
+            traceback.print_exc()
+            return web.json_response({"success": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    def find(r):
+        return _jobs.get(r.match_info["jid"])
+
+    async def status(r):
+        job = find(r)
+        return web.json_response(_view(job)) if job else web.json_response({"success": False, "error": "없는 작업"}, status=404)
+
+    async def cancel(r):
+        job = find(r)
+        if not job:
+            return web.json_response({"success": False, "error": "없는 작업"}, status=404)
+        if job["state"] in ("queued", "running"):
+            job.update(state="cancelled", updated=time.time())
+            _save()
+        return web.json_response({"success": True})
+
+    async def retry(r):
+        job = find(r)
+        if not job:
+            return web.json_response({"success": False, "error": "없는 작업"}, status=404)
+        try:
+            body = await r.json() if r.can_read_body else {}
+        except Exception:
+            body = {}
+        keys = set(map(str, (body or {}).get("keys") or []))
+        count = 0
+        for i in job["items"]:
+            if i["state"] != "running" and ((keys and i["key"] in keys) or (not keys and i["state"] == "error")):
+                i.update(state="wait", error="", file="")
+                count += 1
+        if count:
+            job["done"] = sum(1 for i in job["items"] if i["state"] in ("done", "error"))
+            was_running = job["state"] == "running"
+            job.update(state="running" if was_running else "queued", updated=time.time())
+            _save()
+            if not was_running:
+                await enqueue(job["id"])
+        return web.json_response({"success": True, "count": count})
+
+    async def listing(_r):
+        return web.json_response([{k: v for k, v in _view(j).items() if k != "items"} for j in _jobs.values()])
+
+    app.on_startup.append(on_startup)
+    app.router.add_get("/api/dusk/health", health)
+    app.router.add_post("/api/dusk/batch", create)
+    app.router.add_get("/api/dusk/batches", listing)
+    app.router.add_get("/api/dusk/batch/{jid}", status)
+    app.router.add_post("/api/dusk/batch/{jid}/cancel", cancel)
+    app.router.add_post("/api/dusk/batch/{jid}/retry", retry)
+    print(f"[DUSK] Dusk Studio 일괄 생성 통로 켬 ({VERSION}, 이어 그릴 작업 {len(pending)}개)", flush=True)
+
+
+# ---------------------------------------------------------------- 설정 서버(28201) 쪽
+def allowed(path: str, method: str) -> bool:
+    if method in ("GET", "HEAD"):
+        return path in ("/api/dusk/health", "/api/dusk/batches") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
+    return method == "POST" and (path == "/api/dusk/batch" or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
+
+
+def register_settings(app: web.Application, runtime) -> None:
+    async def forward(request):
+        return await runtime.request(request, asset=True)
+
+    app.router.add_get("/api/{path:dusk/.+}", forward)
+    app.router.add_post("/api/{path:dusk/.+}", forward)

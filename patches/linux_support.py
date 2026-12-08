@@ -53,12 +53,53 @@ PATCHES: list[tuple[str, str, str, str]] = [
         "            timeout = max(timeout, float(os.environ.get(\"GONGBANG_E2E_TIMEOUT\", \"2700\")))  " + MARK + "\n"
         "        deadline = time.monotonic() + timeout\n",
     ),
+    # ---- Dusk Studio 연결 (patches/dusk_bridge.py → src/_gongbang_dusk_bridge.py) ----
+    # 통로를 못 붙여도 삽화·에셋 등 원래 기능은 그대로 돌아가도록 모두 try 로 감싼다.
+    (
+        "Dusk 통로: 작업 서버에 등록",
+        "src/internal_lora_runtime.py",
+        "    register_asset_runtime(server)\n",
+        "    register_asset_runtime(server)\n"
+        "    try:  " + MARK + "\n"
+        "        __import__(\"_gongbang_dusk_bridge\").register(server)  " + MARK + "\n"
+        "    except Exception as _dusk_exc:  " + MARK + "\n"
+        "        print(f\"[DUSK] 통로를 켜지 못함: {_dusk_exc}\", flush=True)  " + MARK + "\n",
+    ),
+    (
+        "Dusk 통로: 허용 경로",
+        "src/settings_assets.py",
+        "def allowed_asset_path(path: str, method: str) -> bool:\n    if not path.startswith(\"/api/\"):\n",
+        "def allowed_asset_path(path: str, method: str) -> bool:\n"
+        "    if path.startswith(\"/api/dusk/\"):  " + MARK + "\n"
+        "        return __import__(\"_gongbang_dusk_bridge\").allowed(path, method)  " + MARK + "\n"
+        "    if not path.startswith(\"/api/\"):\n",
+    ),
+    (
+        "Dusk 통로: 설정 서버에서 작업 서버로 넘기기",
+        "src/settings_assets.py",
+        '    app.router.add_route("DELETE", "/api/asset/{path:.+}", gateway)\n',
+        '    app.router.add_route("DELETE", "/api/asset/{path:.+}", gateway)\n'
+        "    try:  " + MARK + "\n"
+        "        __import__(\"_gongbang_dusk_bridge\").register_settings(app, runtime)  " + MARK + "\n"
+        "    except Exception as _dusk_exc:  " + MARK + "\n"
+        "        print(f\"[DUSK] 설정 서버 통로를 켜지 못함: {_dusk_exc}\", flush=True)  " + MARK + "\n",
+    ),
+    (
+        "Dusk 통로: 네거티브·시드 적용",
+        "src/modes/asset_mode.py",
+        '            if not positive:\n                return {"success": False, "error": "프롬프트가 비어있음"}\n',
+        '            if not positive:\n                return {"success": False, "error": "프롬프트가 비어있음"}\n'
+        '            _dusk = preset_selections or {}  ' + MARK + "\n"
+        '            if _dusk.get("dusk_negative") or _dusk.get("dusk_seed") not in (None, ""):  ' + MARK + "\n"
+        '                positive, negative = __import__("_gongbang_dusk_bridge").apply_overrides(positive, negative, _dusk)  ' + MARK + "\n",
+    ),
 ]
 
 # 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
 COPIES = [
     (HERE / "runpod_linux_profile.py", "src/comfy_installer/_runpod_linux_profile.py"),
     (HERE / "linux_wheels.json", "src/comfy_installer/_runpod_linux_wheels.json"),
+    (HERE / "dusk_bridge.py", "src/_gongbang_dusk_bridge.py"),
 ]
 
 
@@ -78,27 +119,36 @@ def main() -> int:
         return 2
     root = Path(sys.argv[1]).resolve()
     failed = 0
+    # 같은 파일에 패치가 여럿일 수 있어 파일별로 묶어 처리한다.
+    by_file: dict[str, list[tuple[str, str, str]]] = {}
     for title, relative, old, new in PATCHES:
+        by_file.setdefault(relative, []).append((title, old, new))
+    for relative, patches in by_file.items():
         path = root / relative
         if not path.is_file():
-            print(f"[linux-patch] 건너뜀(파일 없음): {title} - {relative}")
-            failed += 1
+            for title, _, _ in patches:
+                print(f"[linux-patch] 건너뜀(파일 없음): {title} - {relative}")
+            failed += len(patches)
             continue
         text = path.read_text(encoding="utf-8")
-        if new in text:
-            print(f"[linux-patch] 이미 적용됨: {title}")
+        if all(new in text for _, _, new in patches):
+            for title, _, _ in patches:
+                print(f"[linux-patch] 이미 적용됨: {title}")
             continue
         if MARK in text:
+            # 예전 버전의 패치가 섞여 있으면 원본으로 되돌린 뒤 전부 새로 적용한다.
             text = _restore_from_git(root, relative)
             if text is None:
+                failed += len(patches)
+                continue
+        for title, old, new in patches:
+            if text.count(old) != 1:
+                print(f"[linux-patch] 경고: 기준 문장을 찾지 못해 건너뜀: {title} - {relative}")
                 failed += 1
                 continue
-        if text.count(old) != 1:
-            print(f"[linux-patch] 경고: 기준 문장을 찾지 못해 건너뜀: {title} - {relative}")
-            failed += 1
-            continue
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
-        print(f"[linux-patch] 적용: {title}")
+            text = text.replace(old, new, 1)
+            print(f"[linux-patch] 적용: {title}")
+        path.write_text(text, encoding="utf-8")
     for source, relative in COPIES:
         target = root / relative
         if not source.is_file():

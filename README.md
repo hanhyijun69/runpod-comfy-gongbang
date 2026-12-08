@@ -102,6 +102,34 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
 
 ---
 
+## Dusk Studio 에서 쓰기 (PC)
+
+[Dusk Studio](https://github.com/Pyser08/Dusk-Studio) 의 "Dusk Comfy 일괄 생성"(인물 × 복장 × 씬)을
+내 PC 대신 런팟 공방으로 그리게 할 수 있습니다.
+
+```
+Dusk Studio ──▶ PC 연결기 (127.0.0.1:8189) ──https + 비밀번호──▶ 런팟 로그인 중계 :8080 ──▶ Comfy공방 (Dusk 통로)
+```
+
+Dusk Studio 는 그림 서버 주소가 "내 컴퓨터 127.0.0.1:8189" 로 정해져 있어서, PC 에 작은 연결기를 켜 두고
+그 연결기가 요청을 런팟으로 넘깁니다. 런팟 쪽에는 Pod 가 켜질 때 Dusk 통로(`patches/dusk_bridge.py`)가 자동으로 붙습니다.
+
+1. 이 저장소의 `dusk` 폴더(`Dusk연결.bat`, `gongbang-dusk-relay.js`)를 PC 아무 곳에나 받아 둡니다.
+2. 런팟 Pod 를 켭니다(이 기능이 들어간 뒤 처음이면 Stop → Start 로 한 번 다시 켜야 패치를 받습니다).
+3. `Dusk연결.bat` 를 더블클릭 → 처음 한 번 **공방 주소**(`https://<Pod ID>-8080.proxy.runpod.net` 또는 Pod ID 만)와
+   **비밀번호**(`GONGBANG_PASSWORD`)를 넣습니다. "Dusk 통로 정상 ✔" 이 뜨면 준비 끝. 창은 열어 둡니다.
+4. Dusk Studio 를 켜고 평소처럼 인물 → Dusk Comfy 로 보내기를 쓰면 런팟에서 그려집니다.
+   Dusk Studio 의 Dusk Comfy 화면을 열면 런팟 공방의 에셋 화면이 뜹니다.
+
+알아둘 것:
+- **Dusk Studio 의 로컬 Dusk Comfy 는 설치·실행하지 마세요.** 같은 자리(8189)를 두고 다툽니다.
+  이미 설치했다면 연결기를 먼저 켠 뒤 Dusk Studio 를 켜면 연결기 쪽을 씁니다.
+- Pod 를 새로 만들어 주소가 바뀌면 `Dusk연결.bat --setup` (또는 `gongbang-dusk.json` 삭제) 후 다시 입력합니다.
+- 비밀번호는 연결기 폴더의 `gongbang-dusk.json` 에 그대로 저장됩니다. 남과 같이 쓰는 PC 라면 지우고 쓰세요.
+- 연결기는 Node.js 가 있으면 그것으로, 없으면 Dusk Studio 프로그램 자체(`ELECTRON_RUN_AS_NODE`)로 돕니다.
+- 그림을 그리는 동안은 사용 중으로 쳐서 자동 종료되지 않습니다. 다 끝나면 평소처럼 60분 뒤 꺼집니다.
+- Dusk 개조판 전용 설정(Gemini Base64·Risu64 훅)은 원본 공방에 없어 적용되지 않습니다.
+
 ## 원본과 다른 점 (리눅스용 패치)
 
 원본은 Windows/macOS 전용이라, Pod 가 켜질 때 `patches/linux_support.py` 가 다음만 고칩니다.
@@ -116,6 +144,10 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
      진행합니다. 그때는 `.github/workflows/sageattention.yml` 의 `TORCH` 를 맞춰 바꾸고 다시 빌드하세요.
    - 가속을 끄고 싶으면 Pod 환경변수 `GONGBANG_SAGEATTENTION=0`.
    - 지원 GPU: A100, RTX 30xx/A40/A6000, RTX 4090/L40S/L4, H100, RTX 5090/RTX PRO 6000
+3. Dusk Studio 통로 추가 (`patches/dusk_bridge.py` → `src/_gongbang_dusk_bridge.py`, 위 "Dusk Studio 에서 쓰기")
+   - 작업 서버에 `/api/dusk/*` 를 붙이고, 설정 서버(28201)가 그 경로를 작업 서버로 넘기게 합니다.
+   - 에셋 생성에 Dusk 가 보낸 네거티브·시드를 적용합니다(Dusk 가 보낸 요청에만).
+   - 통로를 못 붙여도 다른 기능은 그대로 돕니다.
 
 그 밖에 알아둘 것:
 - **업데이트는 Pod 재시작으로**: Pod 가 켜질 때마다 원본 최신 버전을 받습니다. 앱 안의 "업데이트" 버튼은
@@ -138,6 +170,8 @@ GPU 는 RTX 4090 → 5090 → L40S → RTX 6000 Ada → A6000 → A40 순서로,
 | `patches/linux_wheels.json` | SageAttention 휠 주소·해시 (Actions 가 자동 갱신) |
 | `sageattention/build_wheel.sh`, `.github/workflows/sageattention.yml` | SageAttention 리눅스 휠 빌드 |
 | `termux/gongbang` | 폰용 리모컨 |
+| `patches/dusk_bridge.py` | Dusk Studio 일괄 생성 통로 (런팟 공방 쪽) |
+| `dusk/Dusk연결.bat`, `dusk/gongbang-dusk-relay.js` | Dusk Studio 연결기 (PC 쪽) |
 
 ## 런팟 웹에서 직접 켜기 (Termux 없이)
 
