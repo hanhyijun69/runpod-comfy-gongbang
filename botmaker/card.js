@@ -1,0 +1,434 @@
+// 봇 카드 읽기·쓰기 (Character Card V3 / RisuAI charx·json·png)
+// 이 프로젝트에서 직접 작성한 코드예요.
+
+// ---------- 기본 봇 ----------
+export function newBot() {
+  return {
+    id: crypto.randomUUID(),
+    updated: Date.now(),
+    name: '',
+    description: '',
+    personality: '',
+    scenario: '',
+    first_mes: '',
+    alternate_greetings: [],
+    mes_example: '',
+    system_prompt: '',
+    post_history_instructions: '',
+    creator_notes: '',
+    creator: '',
+    character_version: '1.0',
+    tags: [],
+    lore: [], // {id, name, keys:[], content, enabled, constant, order}
+    images: [], // {id, kind:'icon'|'emotion'|'other', name, ext, blob}
+    extra: null, // 불러온 카드에서 우리가 모르는 값(그대로 돌려줌)
+  };
+}
+
+export function newLore() {
+  return { id: crypto.randomUUID(), name: '', keys: [], content: '', enabled: true, constant: false, order: 100 };
+}
+
+// ---------- 봇 → CCv3 ----------
+function assetUri(img) {
+  return `embeded://assets/${img.kind}/${img.id}.${img.ext}`;
+}
+
+export function toCardJson(bot, { withAssets = true } = {}) {
+  const extra = bot.extra || {};
+  const data = {
+    ...(extra.data || {}),
+    name: bot.name,
+    description: bot.description,
+    personality: bot.personality,
+    scenario: bot.scenario,
+    first_mes: bot.first_mes,
+    alternate_greetings: bot.alternate_greetings.filter((g) => g.trim()),
+    mes_example: bot.mes_example,
+    system_prompt: bot.system_prompt,
+    post_history_instructions: bot.post_history_instructions,
+    creator_notes: bot.creator_notes,
+    creator: bot.creator,
+    character_version: bot.character_version,
+    tags: bot.tags,
+    group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
+    nickname: (extra.data && extra.data.nickname) || '',
+    extensions: (extra.data && extra.data.extensions) || {},
+    character_book: {
+      ...((extra.data && extra.data.character_book) || {}),
+      name: bot.name,
+      extensions: ((extra.data && extra.data.character_book) || {}).extensions || {},
+      entries: bot.lore.map((l, i) => ({
+        ...(l.raw || {}),
+        keys: l.keys,
+        content: l.content,
+        extensions: (l.raw && l.raw.extensions) || {},
+        enabled: l.enabled,
+        insertion_order: Number(l.order) || 0,
+        constant: l.constant,
+        selective: (l.raw && l.raw.selective) || false,
+        secondary_keys: (l.raw && l.raw.secondary_keys) || [],
+        use_regex: (l.raw && l.raw.use_regex) || false,
+        case_sensitive: (l.raw && l.raw.case_sensitive) || false,
+        name: l.name,
+        comment: l.name,
+        id: i,
+      })),
+    },
+    assets: [],
+  };
+  if (withAssets) {
+    const icon = bot.images.find((im) => im.kind === 'icon');
+    data.assets = bot.images.map((im) => ({
+      type: im.kind,
+      uri: assetUri(im),
+      name: im === icon ? 'main' : im.name || im.id,
+      ext: im.ext,
+    }));
+  } else {
+    data.assets = [{ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' }];
+  }
+  return { spec: 'chara_card_v3', spec_version: '3.0', data };
+}
+
+// ---------- CCv3 → 봇 ----------
+export function fromCardJson(card, files = {}) {
+  let data = card.data || card; // V1은 data 없이 바로 값이 있어요
+  if (card.spec === undefined && !card.data) data = card;
+  const bot = newBot();
+  const str = (v) => (typeof v === 'string' ? v : '');
+  bot.name = str(data.name) || str(data.char_name);
+  bot.description = str(data.description) || str(data.char_persona);
+  bot.personality = str(data.personality);
+  bot.scenario = str(data.scenario) || str(data.world_scenario);
+  bot.first_mes = str(data.first_mes) || str(data.char_greeting);
+  bot.alternate_greetings = Array.isArray(data.alternate_greetings) ? data.alternate_greetings.map(str) : [];
+  bot.mes_example = str(data.mes_example) || str(data.example_dialogue);
+  bot.system_prompt = str(data.system_prompt);
+  bot.post_history_instructions = str(data.post_history_instructions);
+  bot.creator_notes = str(data.creator_notes);
+  bot.creator = str(data.creator);
+  bot.character_version = str(data.character_version) || '1.0';
+  bot.tags = Array.isArray(data.tags) ? data.tags.map(str) : [];
+  const book = data.character_book;
+  if (book && Array.isArray(book.entries)) {
+    bot.lore = book.entries.map((e) => ({
+      id: crypto.randomUUID(),
+      name: str(e.name) || str(e.comment),
+      keys: Array.isArray(e.keys) ? e.keys.map(str) : [],
+      content: str(e.content),
+      enabled: e.enabled !== false,
+      constant: !!e.constant,
+      order: Number(e.insertion_order) || 0,
+      raw: e,
+    }));
+  }
+  // 그림
+  if (Array.isArray(data.assets)) {
+    for (const a of data.assets) {
+      const uri = str(a.uri);
+      let path = null;
+      if (uri.startsWith('embeded://')) path = uri.slice('embeded://'.length);
+      else if (uri.startsWith('embedded://')) path = uri.slice('embedded://'.length);
+      else if (uri.startsWith('__asset:')) path = uri; // PNG 안 에셋
+      if (!path || !files[path]) continue;
+      const ext = (str(a.ext) || path.split('.').pop() || 'png').toLowerCase();
+      const kind = a.type === 'icon' ? 'icon' : a.type === 'emotion' ? 'emotion' : 'other';
+      bot.images.push({
+        id: crypto.randomUUID(),
+        kind,
+        name: a.name === 'main' && kind === 'icon' ? '대표' : str(a.name),
+        ext,
+        blob: new Blob([files[path]], { type: mimeOf(ext) }),
+      });
+    }
+  }
+  const { character_book, assets, ...rest } = data;
+  const keepBook = character_book ? { ...character_book } : undefined;
+  if (keepBook) delete keepBook.entries;
+  bot.extra = { data: { ...rest, character_book: keepBook } };
+  return bot;
+}
+
+export function mimeOf(ext) {
+  return { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[ext] || 'application/octet-stream';
+}
+
+// ---------- ZIP (저장 방식 쓰기, 읽기는 저장·deflate 둘 다) ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function makeZip(entries) {
+  // entries: [{name, data:Uint8Array}]
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8 이름
+    local.setUint16(8, 0, true); // 저장(압축 안 함)
+    local.setUint16(12, 33, true); // 1980-01-01
+    local.setUint32(14, crc, true);
+    local.setUint32(18, e.data.length, true);
+    local.setUint32(22, e.data.length, true);
+    local.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(local.buffer), name, e.data);
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, 0x0800, true);
+    cd.setUint16(14, 33, true);
+    cd.setUint32(16, crc, true);
+    cd.setUint32(20, e.data.length, true);
+    cd.setUint32(24, e.data.length, true);
+    cd.setUint16(28, name.length, true);
+    cd.setUint32(42, offset, true);
+    central.push(new Uint8Array(cd.buffer), name);
+    offset += 30 + name.length + e.data.length;
+  }
+  const cdSize = central.reduce((s, p) => s + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+async function inflateRaw(data) {
+  const ds = new DecompressionStream('deflate-raw');
+  const out = new Blob([data]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+export async function readZip(buf) {
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('zip 파일이 아니에요');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const files = {};
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    const csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true);
+    const xlen = dv.getUint16(p + 30, true);
+    const clen = dv.getUint16(p + 32, true);
+    const loff = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    const lnlen = dv.getUint16(loff + 26, true);
+    const lxlen = dv.getUint16(loff + 28, true);
+    const start = loff + 30 + lnlen + lxlen;
+    const raw = u8.subarray(start, start + csize);
+    if (method === 0) files[name] = raw.slice();
+    else if (method === 8) files[name] = await inflateRaw(raw);
+  }
+  return files;
+}
+
+// ---------- PNG 카드 ----------
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function readPngText(buf) {
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const dec = new TextDecoder('latin1');
+  const out = {};
+  let p = 8;
+  while (p + 8 <= u8.length) {
+    const len = dv.getUint32(p);
+    const type = dec.decode(u8.subarray(p + 4, p + 8));
+    if (type === 'tEXt') {
+      const body = u8.subarray(p + 8, p + 8 + len);
+      const z = body.indexOf(0);
+      const key = dec.decode(body.subarray(0, z));
+      const val = dec.decode(body.subarray(z + 1));
+      if (key === 'chara' || key === 'ccv3') out[key] = val;
+      else if (key.startsWith('chara-ext-asset_')) out[key] = val;
+    }
+    if (type === 'IEND') break;
+    p += 12 + len;
+  }
+  return out;
+}
+
+export function writePngText(buf, chunks) {
+  // chunks: {key: latin1 string}
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const parts = [u8.subarray(0, 8)];
+  let p = 8;
+  const dec = new TextDecoder('latin1');
+  while (p + 8 <= u8.length) {
+    const len = dv.getUint32(p);
+    const type = dec.decode(u8.subarray(p + 4, p + 8));
+    const whole = u8.subarray(p, p + 12 + len);
+    if (type === 'IEND') {
+      for (const [k, v] of Object.entries(chunks)) parts.push(pngChunk('tEXt', latin1(k + '\0' + v)));
+      parts.push(whole);
+      break;
+    }
+    if (type === 'tEXt') {
+      const body = u8.subarray(p + 8, p + 8 + len);
+      const key = dec.decode(body.subarray(0, body.indexOf(0)));
+      if (key === 'chara' || key === 'ccv3' || key.startsWith('chara-ext-asset_')) { p += 12 + len; continue; }
+    }
+    parts.push(whole);
+    p += 12 + len;
+  }
+  return new Blob(parts, { type: 'image/png' });
+}
+function latin1(s) {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0xff;
+  return out;
+}
+function pngChunk(type, data) {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  out.set(latin1(type), 4);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+function utf8ToB64(s) {
+  return bytesToB64(new TextEncoder().encode(s));
+}
+function b64ToUtf8(b) {
+  return new TextDecoder().decode(b64ToBytes(b));
+}
+
+// ---------- 불러오기 ----------
+export async function importFile(file) {
+  const buf = await file.arrayBuffer();
+  const u8 = new Uint8Array(buf);
+  const name = file.name.toLowerCase();
+  // PNG
+  if (u8[0] === 0x89 && u8[1] === 0x50) {
+    const t = readPngText(buf);
+    const raw = t.ccv3 || t.chara;
+    if (!raw) throw new Error('이 PNG에는 봇 정보가 없어요');
+    const card = JSON.parse(b64ToUtf8(raw));
+    const files = {};
+    for (const [k, v] of Object.entries(t)) {
+      if (k.startsWith('chara-ext-asset_')) files['__asset:' + k.slice('chara-ext-asset_'.length)] = b64ToBytes(v);
+    }
+    const bot = fromCardJson(card, files);
+    if (!bot.images.some((im) => im.kind === 'icon')) {
+      bot.images.unshift({ id: crypto.randomUUID(), kind: 'icon', name: '대표', ext: 'png', blob: new Blob([u8], { type: 'image/png' }) });
+    }
+    return bot;
+  }
+  // ZIP (charx)
+  if (u8[0] === 0x50 && u8[1] === 0x4b) {
+    const files = await readZip(buf);
+    if (!files['card.json']) throw new Error('charx 안에 card.json이 없어요');
+    const card = JSON.parse(new TextDecoder().decode(files['card.json']));
+    const bot = fromCardJson(card, files);
+    // 리스 모듈(module.risum: 정규식·트리거 등)과 x_meta는 그대로 들고 있다가 내보낼 때 다시 넣어요
+    bot.keepFiles = Object.entries(files)
+      .filter(([n]) => n === 'module.risum' || n.startsWith('x_meta/'))
+      .map(([name, data]) => ({ name, data: new Blob([data]) }));
+    return bot;
+  }
+  // JSON
+  const text = new TextDecoder().decode(u8);
+  if (name.endsWith('.json') || text.trim().startsWith('{')) {
+    return fromCardJson(JSON.parse(text));
+  }
+  throw new Error('charx, png, json 파일만 불러올 수 있어요');
+}
+
+// ---------- 내보내기 ----------
+export async function exportCharx(bot) {
+  const card = toCardJson(bot, { withAssets: true });
+  const enc = new TextEncoder();
+  const entries = [{ name: 'card.json', data: enc.encode(JSON.stringify(card)) }];
+  for (const im of bot.images) {
+    entries.push({ name: assetUri(im).slice('embeded://'.length), data: new Uint8Array(await im.blob.arrayBuffer()) });
+  }
+  for (const k of bot.keepFiles || []) {
+    if (k.name.startsWith('x_meta/')) continue; // 그림 이름이 바뀌니 x_meta는 빼요
+    entries.push({ name: k.name, data: new Uint8Array(await k.data.arrayBuffer()) });
+  }
+  return makeZip(entries);
+}
+
+export function exportJson(bot) {
+  const card = toCardJson(bot, { withAssets: false });
+  return new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' });
+}
+
+export async function exportPng(bot) {
+  const icon = bot.images.find((im) => im.kind === 'icon');
+  if (!icon) throw new Error('대표 그림이 있어야 PNG로 내보낼 수 있어요');
+  const pngBuf = await toPngBuffer(icon.blob);
+  const card = toCardJson(bot, { withAssets: false });
+  const chunks = {};
+  // 대표 외 그림도 PNG 안에 넣어요 (리스 방식)
+  let n = 0;
+  const assets = [{ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' }];
+  for (const im of bot.images) {
+    if (im === icon) continue;
+    n++;
+    chunks['chara-ext-asset_' + n] = bytesToB64(new Uint8Array(await im.blob.arrayBuffer()));
+    assets.push({ type: im.kind, uri: '__asset:' + n, name: im.name || im.id, ext: im.ext });
+  }
+  card.data.assets = assets;
+  chunks.ccv3 = utf8ToB64(JSON.stringify(card));
+  const v2 = JSON.parse(JSON.stringify(card));
+  v2.spec = 'chara_card_v2';
+  v2.spec_version = '2.0';
+  chunks.chara = utf8ToB64(JSON.stringify(v2));
+  return writePngText(pngBuf, chunks);
+}
+
+async function toPngBuffer(blob) {
+  if (blob.type === 'image/png') return blob.arrayBuffer();
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas');
+  c.width = bmp.width;
+  c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  const png = await new Promise((r) => c.toBlob(r, 'image/png'));
+  return png.arrayBuffer();
+}
