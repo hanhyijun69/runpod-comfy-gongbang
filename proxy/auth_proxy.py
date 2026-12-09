@@ -41,6 +41,8 @@ LOGIN_PATH = "/__login"
 ACTIVITY_FILE = Path(os.environ.get("ACTIVITY_FILE", "/tmp/gongbang_activity"))
 _last_activity = 0.0
 LOGOUT_PATH = "/__logout"
+# PC 프로그램(Dusk Studio 연결기 등)은 쿠키 대신 이 헤더로 비밀번호를 보낸다.
+PASSWORD_HEADER = "X-Gongbang-Password"
 
 # 요청/응답에서 그대로 넘기면 안 되는 홉 단위 헤더
 HOP_HEADERS = {
@@ -193,7 +195,9 @@ async def logout(request: web.Request) -> web.StreamResponse:
 
 
 def _upstream_headers(request: web.Request) -> dict[str, str]:
-    headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
+    # 비밀번호 헤더는 원본에 넘기지 않는다.
+    headers = {k: v for k, v in request.headers.items()
+               if k.lower() not in HOP_HEADERS and k.lower() != PASSWORD_HEADER.lower()}
     # 원본 서버의 '로컬 전용' 검사를 통과시키는 부분. 로그인한 요청만 여기까지 온다.
     headers["Host"] = UPSTREAM_HOST
     if "Origin" in headers:
@@ -253,8 +257,26 @@ async def _proxy_websocket(request: web.Request, session: aiohttp.ClientSession)
     return client_ws
 
 
+def _header_login(request: web.Request) -> bool | None:
+    """비밀번호 헤더가 없으면 None, 있으면 맞는지(틀리면 실패 횟수에 넣는다)."""
+    given = request.headers.get(PASSWORD_HEADER)
+    if given is None:
+        return None
+    ip = _client_ip(request)
+    if _rate_limited(ip):
+        return False
+    if hmac.compare_digest(given.encode(), PASSWORD.encode()):
+        return True
+    _failures[ip].append(time.time())
+    return False
+
+
 async def proxy(request: web.Request) -> web.StreamResponse:
-    if not _valid_token(request.cookies.get(COOKIE)):
+    by_header = _header_login(request)
+    if by_header is False:
+        await asyncio.sleep(1)
+        return web.json_response({"error": "비밀번호가 맞지 않습니다."}, status=401)
+    if not by_header and not _valid_token(request.cookies.get(COOKIE)):
         accept = request.headers.get("Accept", "")
         if request.method == "GET" and "text/html" in accept:
             raise web.HTTPFound(f"{LOGIN_PATH}?next={quote(str(request.rel_url), safe='/?=&')}")
