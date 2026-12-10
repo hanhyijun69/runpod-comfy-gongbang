@@ -1,5 +1,6 @@
 // 봇 카드 읽기·쓰기 (Character Card V3 / RisuAI charx·json·png)
 // 이 프로젝트에서 직접 작성한 코드예요.
+import { readRisum, writeRisum, loreFromRisu, loreToRisu } from './risum.js';
 
 // ---------- 기본 봇 ----------
 export function newBot() {
@@ -27,6 +28,20 @@ export function newBot() {
 
 export function newLore() {
   return { id: crypto.randomUUID(), name: '', keys: [], content: '', enabled: true, constant: false, order: 100 };
+}
+
+// 리스·포켓은 enabled:false를 무시해서 '끔'은 본문 맨 앞 @@dont_activate 로도 적어요 (더스크와 같은 방식)
+const OFF = '@@dont_activate';
+export function contentOut(l) {
+  return l.enabled === false && !/^@@dont_activate\s*$/m.test(l.content) ? OFF + '\n' + l.content : l.content;
+}
+export function contentIn(text) {
+  const lines = String(text || '').split('\n');
+  let off = false;
+  for (let i = 0; i < lines.length && lines[i].startsWith('@@'); i++) {
+    if (lines[i].trim() === OFF) { lines.splice(i, 1); off = true; break; }
+  }
+  return { content: lines.join('\n'), off };
 }
 
 // ---------- 봇 → CCv3 ----------
@@ -58,22 +73,28 @@ export function toCardJson(bot, { withAssets = true } = {}) {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
       extensions: ((extra.data && extra.data.character_book) || {}).extensions || {},
-      entries: bot.lore.map((l, i) => ({
-        ...(l.raw || {}),
-        keys: l.keys,
-        content: l.content,
-        extensions: (l.raw && l.raw.extensions) || {},
-        enabled: l.enabled,
-        insertion_order: Number(l.order) || 0,
-        constant: l.constant,
-        selective: (l.raw && l.raw.selective) || false,
-        secondary_keys: (l.raw && l.raw.secondary_keys) || [],
-        use_regex: (l.raw && l.raw.use_regex) || false,
-        case_sensitive: (l.raw && l.raw.case_sensitive) || false,
-        name: l.name,
-        comment: l.name,
-        id: i,
-      })),
+      entries: bot.lore.map((l, i) => {
+        const r = l.risu || {};
+        const ext = { ...((l.raw && l.raw.extensions) || r.extentions || {}) };
+        return {
+          ...(l.raw || {}),
+          keys: l.keys,
+          content: contentOut(l),
+          extensions: ext,
+          enabled: l.enabled,
+          insertion_order: Number(l.order) || 0,
+          constant: l.constant,
+          selective: (l.raw && l.raw.selective) || r.selective || false,
+          secondary_keys: (l.raw && l.raw.secondary_keys) || (r.secondkey ? r.secondkey.split(',').map((x) => x.trim()) : []),
+          use_regex: (l.raw && l.raw.use_regex) || r.useRegex || false,
+          case_sensitive: (l.raw && l.raw.case_sensitive) || false,
+          name: l.name,
+          comment: l.name,
+          id: i,
+          ...(r.mode && r.mode !== 'normal' ? { mode: r.mode } : {}),
+          ...(r.folder ? { folder: r.folder } : {}),
+        };
+      }),
     },
     assets: [],
   };
@@ -112,16 +133,17 @@ export function fromCardJson(card, files = {}) {
   bot.tags = Array.isArray(data.tags) ? data.tags.map(str) : [];
   const book = data.character_book;
   if (book && Array.isArray(book.entries)) {
-    bot.lore = book.entries.map((e) => ({
+    bot.lore = book.entries.map((e) => { const c = contentIn(str(e.content)); return {
       id: crypto.randomUUID(),
       name: str(e.name) || str(e.comment),
       keys: Array.isArray(e.keys) ? e.keys.map(str) : [],
-      content: str(e.content),
-      enabled: e.enabled !== false,
+      content: c.content,
+      enabled: e.enabled !== false && !c.off,
       constant: !!e.constant,
       order: Number(e.insertion_order) || 0,
+      folder: e.mode === 'folder',
       raw: e,
-    }));
+    }; });
   }
   // 그림
   if (Array.isArray(data.assets)) {
@@ -364,10 +386,21 @@ export async function importFile(file) {
     if (!files['card.json']) throw new Error('charx 안에 card.json이 없어요');
     const card = JSON.parse(new TextDecoder().decode(files['card.json']));
     const bot = fromCardJson(card, files);
-    // 리스 모듈(module.risum: 정규식·트리거 등)과 x_meta는 그대로 들고 있다가 내보낼 때 다시 넣어요
-    bot.keepFiles = Object.entries(files)
-      .filter(([n]) => n === 'module.risum' || n.startsWith('x_meta/'))
-      .map(([name, data]) => ({ name, data: new Blob([data]) }));
+    // 리스 모듈(module.risum: 로어북·정규식·트리거). 리스·더스크는 이쪽 로어북을 써요.
+    if (files['module.risum']) {
+      const { module, tail } = await readRisum(files['module.risum']);
+      if (Array.isArray(module.lorebook)) {
+        bot.lore = module.lorebook.map((l) => {
+          const x = loreFromRisu(l);
+          const c = contentIn(x.content);
+          x.content = c.content;
+          if (c.off) x.enabled = false;
+          return x;
+        });
+      }
+      const { lorebook, ...rest } = module;
+      bot.risum = { module: rest, tail: new Blob([tail]), tailId: crypto.randomUUID() };
+    }
     return bot;
   }
   // JSON
@@ -386,9 +419,16 @@ export async function exportCharx(bot) {
   for (const im of bot.images) {
     entries.push({ name: assetUri(im).slice('embeded://'.length), data: new Uint8Array(await im.blob.arrayBuffer()) });
   }
-  for (const k of bot.keepFiles || []) {
-    if (k.name.startsWith('x_meta/')) continue; // 그림 이름이 바뀌니 x_meta는 빼요
-    entries.push({ name: k.name, data: new Uint8Array(await k.data.arrayBuffer()) });
+  if (bot.risum) {
+    const module = {
+      ...bot.risum.module,
+      lorebook: bot.lore.map((l) => {
+        const r = loreToRisu({ ...l, content: contentOut(l) });
+        if (l.risu && l.risu.content !== r.content) r.loreCache = null; // 내용이 바뀌면 옛 캐시는 버려요
+        return r;
+      }),
+    };
+    entries.push({ name: 'module.risum', data: await writeRisum(module, new Uint8Array(await bot.risum.tail.arrayBuffer())) });
   }
   return makeZip(entries);
 }

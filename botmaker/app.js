@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf } from './card.js';
 import * as ai from './ai.js';
+import * as sync from './sync.js';
 
 // ---------- 작은 도구 ----------
 function h(tag, props = {}, ...kids) {
@@ -46,12 +47,39 @@ function pickFile(accept, multiple = false) {
 }
 
 // ---------- 상태 ----------
-const state = { bot: null, tab: 'basic', settings: {} };
+const state = { bot: null, tab: 'basic', settings: {}, nav: 0 };
 let saveTimer;
 function touch() {
   state.bot.updated = Date.now();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(runSync, 5000);
+}
+let syncTimer;
+async function runSync({ quiet = true } = {}) {
+  if (!sync.enabled(state.settings)) return;
+  await saveNow();
+  const nav = state.nav;
+  try {
+    const r = await sync.syncNow(state.settings, state.bot);
+    if (state.bot) await db.putBot(state.bot);
+    if (nav === state.nav && !state.bot && r && r.pulled) home({ noSync: true });
+    if (!quiet) toast(sync.status.msg);
+  } catch (e) {
+    if (!quiet) toast('동기화 실패: ' + e.message, 6000);
+  }
+}
+function cloudBtn() {
+  const b = h('button', { class: 'btn icon cloud', 'aria-label': '동기화', onclick: () => sync.enabled(state.settings) ? runSync({ quiet: false }) : settingsSheet() });
+  const paint = (st) => {
+    const on = sync.enabled(state.settings);
+    b.textContent = !on ? '☁︎ 꺼짐' : st.state === 'busy' ? '☁︎ …' : st.state === 'error' ? '☁︎ ⚠' : '☁︎ ✓';
+    b.title = !on ? '기기 간 동기화가 꺼져 있어요' : st.msg || '';
+  };
+  paint(sync.status);
+  const off = sync.onStatus((st) => { if (!b.isConnected) return off(); paint(st); });
+  return b;
 }
 async function saveNow() {
   clearTimeout(saveTimer);
@@ -61,14 +89,16 @@ async function loadSettings() { state.settings = (await db.getKv('settings')) ||
 async function saveSettings() { await db.setKv('settings', state.settings); }
 
 // ---------- 화면: 홈 ----------
-async function home() {
+async function home({ noSync = false } = {}) {
   await saveNow();
   state.bot = null;
+  state.nav++;
+  if (!noSync) setTimeout(runSync, 0);
   location.hash = '';
   const bots = (await db.listBots()).sort((a, b) => b.updated - a.updated);
   $app.replaceChildren(
-    h('header', {}, h('h1', {}, '공방 봇 만들기'), h('button', { class: 'btn icon', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
-    h('main', {},
+    h('header', {}, h('h1', {}, '공방 봇 만들기'), cloudBtn(), h('button', { class: 'btn icon', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
+    h('main', { class: 'botlist-root' },
       h('div', { class: 'row', style: 'margin-bottom:12px' },
         h('button', { class: 'btn primary grow', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '+ 새 봇'),
         h('button', { class: 'btn ai grow', onclick: () => draftSheet(null) }, '✨ AI로 새 봇'),
@@ -108,6 +138,7 @@ async function doImport() {
 
 // ---------- 화면: 봇 편집 ----------
 async function openBot(id) {
+  state.nav++;
   const bot = await db.getBot(id);
   if (!bot) return home();
   state.bot = bot;
@@ -124,6 +155,7 @@ function renderBot() {
     h('header', {},
       h('button', { class: 'btn icon', onclick: home, 'aria-label': '뒤로' }, '‹'),
       title,
+      cloudBtn(),
       h('button', { class: 'btn ai small', onclick: () => draftSheet(b) }, '✨ AI'),
     ),
     h('nav', { class: 'tabs' }, TABS.map(([k, label]) => h('button', { class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; renderBot(); } }, label))),
@@ -182,7 +214,7 @@ function tabBody(tab) {
       h('div', { style: 'margin-top:30px' },
         h('button', { class: 'btn', onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); } }, '사본 만들기'),
         ' ',
-        h('button', { class: 'btn danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); state.bot = null; home(); } } }, '봇 지우기'),
+        h('button', { class: 'btn danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await sync.markDeleted(b.id); state.bot = null; home(); } } }, '봇 지우기'),
       ),
     ];
   }
@@ -219,6 +251,7 @@ function loreItem(l, i, redraw) {
   const isOpen = openLore === l.id;
   const head = h('div', { class: 'lore-h', onclick: () => { openLore = isOpen ? null : l.id; redraw(); } },
     h('span', { class: 'n' }, l.name || '(이름 없음)'),
+    l.folder && h('span', { class: 'tag' }, '폴더'),
     l.constant && h('span', { class: 'tag on' }, '항상'),
     !l.enabled && h('span', { class: 'tag' }, '꺼짐'),
     h('span', {}, isOpen ? '▴' : '▾'),
@@ -291,7 +324,8 @@ function outTab() {
   return [
     h('div', { class: 'card' },
       h('b', {}, 'charx (추천)'),
-      h('p', { class: 'hint' }, '그림·로어북까지 다 들어가요. 리스에서 "캐릭터 불러오기"로 열어요.'),
+      h('p', { class: 'hint' }, '그림·로어북까지 다 들어가요. 리스·포켓리스·더스크 스튜디오에서 그대로 불러와요.'),
+      b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
       h('button', { class: 'btn primary', onclick: run(exportCharx, '.charx') }, 'charx 내려받기')),
     h('div', { class: 'card' },
       h('b', {}, 'PNG 카드'),
@@ -435,6 +469,18 @@ function settingsSheet() {
     h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro (Claude 모델도 이름 그대로 적으면 돼요)', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
     h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))),
   );
+  const syncBox = h('div', { class: 'card', style: 'margin-top:18px' },
+    h('b', {}, '☁︎ 기기 간 동기화'),
+    h('p', { class: 'hint' }, '같은 JSON과 버킷 이름을 폰·집 PC·회사 PC에 넣으면 봇이 자동으로 맞춰져요. 비우면 이 기기에만 저장해요.'),
+    h('label', { class: 'f' }, '구글 클라우드 저장소 버킷 이름'),
+    h('input', { type: 'text', value: s.bucket || '', placeholder: '예) gongbang-bots-1234', oninput: (e) => { s.bucket = e.target.value.trim(); saveSettings(); } }),
+    h('button', { class: 'btn', style: 'margin-top:8px', onclick: async (e) => {
+      const btn = e.currentTarget; busy(btn, true);
+      try { await sync.testBucket(s); await runSync({ quiet: false }); }
+      catch (err) { toast(err.message, 7000); }
+      busy(btn, false, '지금 동기화');
+    } }, '지금 동기화'),
+  );
   const test = h('button', { class: 'btn ai', style: 'margin-top:16px;width:100%' }, '연결 시험');
   test.onclick = async () => {
     busy(test, true);
@@ -444,8 +490,8 @@ function settingsSheet() {
   };
   s.provider = 'vertex';
   sheet('설정 · AI 연결 (Vertex AI)',
-    vertexBox, test,
-    h('p', { class: 'hint', style: 'margin-top:16px' }, '서비스 계정 JSON은 이 폰 브라우저에만 저장되고, 구글 말고 다른 곳으로 보내지 않아요.'),
+    vertexBox, test, syncBox,
+    h('p', { class: 'hint', style: 'margin-top:16px' }, '서비스 계정 JSON은 이 브라우저에만 저장되고, 구글 말고 다른 곳으로 보내지 않아요.'),
   );
 }
 
@@ -460,5 +506,7 @@ window.addEventListener('hashchange', () => {
   await db.persist();
   await loadSettings();
   const m = location.hash.match(/^#bot\/(.+)$/);
-  if (m) openBot(m[1]); else home();
+  if (m) { openBot(m[1]); runSync(); } else home();
+  setInterval(() => { if (document.visibilityState === 'visible') runSync(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runSync(); });
 })();

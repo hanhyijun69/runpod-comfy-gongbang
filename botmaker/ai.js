@@ -22,7 +22,7 @@ export function parseServiceAccount(text) {
   return { client_email: sa.client_email, private_key: sa.private_key, project_id: sa.project_id, token_uri: sa.token_uri || 'https://oauth2.googleapis.com/token' };
 }
 
-async function vertexToken(sa) {
+export async function vertexToken(sa) {
   const now = Math.floor(Date.now() / 1000);
   if (tokenCache.key === sa.client_email && tokenCache.exp - 60 > now) return tokenCache.token;
   const enc = new TextEncoder();
