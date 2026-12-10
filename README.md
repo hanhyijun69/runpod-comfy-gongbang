@@ -140,10 +140,10 @@ Dusk Studio 는 그림 서버 주소가 "내 컴퓨터 127.0.0.1:8189" 로 정�
 - 봇 편집: 이름·설명·성격·상황, 첫 메시지·다른 인사말, 로어북, 대화 예시·시스템 프롬프트 등
 - 그림: 폰 갤러리에서 대표·감정 그림 넣기
 - 불러오기: charx·PNG 카드·JSON / 내보내기: charx(그림·로어북·리스 모듈 포함)·PNG 카드·JSON
-- AI: Vertex AI 서비스 계정 JSON으로 새 봇 초안, 로어북 항목 만들기, 글 다듬기
-- 봇과 서비스 계정 JSON은 그 폰 브라우저(IndexedDB) 안에만 저장돼요. 브라우저 데이터를 지우면 사라지니 charx로 백업하세요.
+- AI(선택): Vertex AI 서비스 계정 JSON으로 새 봇 초안, 로어북 항목 만들기, 글 다듬기
+- 봇과 서비스 계정 JSON은 그 브라우저(IndexedDB) 안에만 저장돼요. 브라우저 데이터를 지우면 사라지니 💾 저장으로 백업하세요.
 - `main` 에 올라가면 GitHub Actions(`botmaker-pages.yml`)가 GitHub Pages 로 올려요.
-- **기기 간 동기화**: 설정에 구글 클라우드 저장소 버킷 이름을 넣으면, 같은 서비스 계정 JSON을 넣은 기기끼리 봇이 자동으로 맞춰져요(봇 `bots/<id>.json`, 그림 `blobs/<id>`). 두 기기에서 동시에 고치면 한쪽을 "(이 기기 판)" 사본으로 남겨요. 서비스 계정에 버킷의 "저장소 개체 사용자" 역할이 필요해요.
+- **다른 기기로 옮기기**: 작업판 위 💾 저장을 누르면 charx 파일이 나와요(폰에선 공유 창 → 카톡 등). 다른 기기에서 "파일 가져오기"로 열면 이어서 해요. 같은 봇이면 덮어쓸지 물어봐요(카드 `extensions.gongbang_botmaker.id` 로 알아봄).
 - **더스크·리스 호환**: 리스·더스크는 charx 안 `module.risum` 에 로어북이 있으면 그걸 써요. 그래서 불러온 charx의 module.risum 로어북을 편집하고, 내보낼 때 고친 로어북을 module.risum 에 다시 써 넣어요(정규식·트리거·더스크 규칙 필드 `extentions.da_*` 는 그대로). 끈 항목은 더스크처럼 본문 앞 `@@dont_activate` 로 적어요.
 - `botmaker/` 는 리스 모듈을 읽고 쓰려고 RisuAI의 rpack 표(`botmaker/vendor/rpack_map.bin`)를 함께 넣어서 AGPL-3.0 이에요(`botmaker/vendor/README.md`).
 

@@ -68,7 +68,8 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     tags: bot.tags,
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
-    extensions: (extra.data && extra.data.extensions) || {},
+    // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
+    extensions: { ...((extra.data && extra.data.extensions) || {}), gongbang_botmaker: { id: bot.id, updated: bot.updated } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -166,6 +167,8 @@ export function fromCardJson(card, files = {}) {
       });
     }
   }
+  const mark = data.extensions && data.extensions.gongbang_botmaker;
+  if (mark && typeof mark.id === 'string') { bot.id = mark.id; bot.updated = Number(mark.updated) || Date.now(); }
   const { character_book, assets, ...rest } = data;
   const keepBook = character_book ? { ...character_book } : undefined;
   if (keepBook) delete keepBook.entries;
