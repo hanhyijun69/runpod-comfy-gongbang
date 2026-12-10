@@ -1,0 +1,9 @@
+{
+  "name": "공방 봇 만들기",
+  "short_name": "봇 만들기",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1b1a22",
+  "theme_color": "#1b1a22",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

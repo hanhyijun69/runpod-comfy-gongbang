@@ -130,6 +130,18 @@ Dusk Studio 는 그림 서버 주소가 "내 컴퓨터 127.0.0.1:8189" 로 정�
 - 그림을 그리는 동안은 사용 중으로 쳐서 자동 종료되지 않습니다. 다 끝나면 평소처럼 60분 뒤 꺼집니다.
 - Dusk 개조판 전용 설정(Gemini Base64·Risu64 훅)은 원본 공방에 없어 적용되지 않습니다.
 
+## 폰에서 리스 봇 만들기 (botmaker)
+
+`botmaker/` 는 폰 브라우저에서 RisuAI 봇을 만드는 웹페이지예요. 런팟을 켜지 않아도 열려요.
+주소: https://hanhyijun69.github.io/runpod-comfy-gongbang/
+
+- 봇 편집: 이름·설명·성격·상황, 첫 메시지·다른 인사말, 로어북(검색·순서·항상/꺼짐), 대화 예시·시스템 프롬프트 등
+- 그림: 폰 갤러리에서 대표·감정 그림 넣기
+- 불러오기: charx·PNG 카드·JSON / 내보내기: charx(그림·로어북·리스 모듈 포함)·PNG 카드·JSON
+- AI: Vertex AI 서비스 계정 JSON으로 새 봇 초안, 로어북 항목 만들기, 글 다듬기
+- 봇과 서비스 계정 JSON은 그 폰 브라우저(IndexedDB) 안에만 저장돼요. 브라우저 데이터를 지우면 사라지니 charx로 백업하세요.
+- `main` 에 올라가면 GitHub Actions(`botmaker-pages.yml`)가 GitHub Pages 로 올려요.
+
 ## 원본과 다른 점 (리눅스용 패치)
 
 원본은 Windows/macOS 전용이라, Pod 가 켜질 때 `patches/linux_support.py` 가 다음만 고칩니다.
