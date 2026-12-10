@@ -2,6 +2,7 @@
 import * as db from './db.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf } from './card.js';
 import * as ai from './ai.js';
+import * as gb from './gongbang.js';
 
 // ---------- 작은 도구 ----------
 function h(tag, props = {}, ...kids) {
@@ -247,7 +248,8 @@ function cardView() {
       h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '12px' } },
         h('div', { class: 'avatar', onclick: () => imagesSheet() }, icon ? h('img', { src: blobUrl(icon), alt: '' }) : '그림'),
         h('div', { class: 'grow' }, fcard('description', '설명'))),
-      fcard('personality', '성격 요약'), fcard('scenario', '상황 설정')),
+      fcard('personality', '성격 요약'), fcard('scenario', '상황 설정'),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => lookSheet(null) }, '🎨 외형·의상 · 공방에서 그리기'))),
     sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
       fcard('first_mes', '첫 메시지'),
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
@@ -402,6 +404,7 @@ function loreSheet(l) {
       h('label', {}, h('input', { type: 'checkbox', checked: l.constant, onchange: (ev) => { l.constant = ev.target.checked; touch(); } }), ' 언제나 활성화'),
       h('label', {}, h('input', { type: 'checkbox', checked: l.enabled !== false, onchange: (ev) => { l.enabled = ev.target.checked; touch(); } }), ' 켜짐'),
       h('label', {}, '배치 순서 ', h('input', { type: 'number', value: l.order, style: { width: '76px' }, oninput: (ev) => { l.order = Number(ev.target.value) || 0; touch(); } }))),
+    h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn small', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·의상 · 공방에서 그리기')),
     (e.da_rule || /\{\{#if|@@/.test(l.content)) && h('p', { class: 'hint' }, '더스크 규칙·장식(@@, {{#if}})이 들어 있는 항목이에요. 그 줄은 건드리지 않는 게 좋아요.'),
     h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet('로어북: ' + l.name, () => l.content, (v) => { l.content = v; touch(); redraw(); }); } }, '✨ 다듬기'),
@@ -478,10 +481,143 @@ function imagesSheet() {
   sheet('그림',
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
-      h('button', { class: 'btn', disabled: true }, '🎨 공방에서 그리기 (준비 중)')),
+      h('button', { class: 'btn', onclick: () => pickPersonSheet() }, '🎨 공방에서 그리기')),
     h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요.'),
     grid);
   onClose(redraw);
+}
+
+
+// ---------- 공방: 인물 외형·의상과 그리기 ----------
+// 주인공은 bot.look, 로어북 인물은 ext.gongbang_look 에 둬요 (charx에 같이 들어가요)
+const charName = (target) => (target ? target.name : state.bot.name) || '이름 없음';
+function lookOf(target) {
+  if (target) return (extOf(target).gongbang_look ||= { appearance: '', outfits: [{ name: '평소', tags: '' }] });
+  return (state.bot.look ||= { appearance: '', outfits: [{ name: '평소', tags: '' }] });
+}
+function pickPersonSheet() {
+  const b = state.bot;
+  const people = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person');
+  const close = sheet('누구를 그릴까요?',
+    h('div', { class: 'menu' },
+      h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
+      people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
+      !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.')));
+}
+function lookSheet(target) {
+  const b = state.bot;
+  const look = lookOf(target);
+  const outs = h('div', {});
+  const drawOuts = () => outs.replaceChildren(...look.outfits.map((o, i) => h('div', { class: 'card' },
+    h('div', { class: 'row' },
+      h('input', { type: 'text', class: 'grow', value: o.name, placeholder: '옷차림 이름 (예: 평소, 전투)', style: { flex: '1' }, oninput: (e) => { o.name = e.target.value; touch(); } }),
+      h('button', { class: 'btn small danger', onclick: () => { look.outfits.splice(i, 1); touch(); drawOuts(); } }, '지우기')),
+    h('textarea', { value: o.tags, placeholder: '옷·무기·장신구 태그 (예: black coat, holding sword, silver earrings)', style: { marginTop: '6px', minHeight: '70px' }, oninput: (e) => { o.tags = e.target.value; touch(); } }))));
+  drawOuts();
+  const appear = h('textarea', { value: look.appearance, placeholder: '예: 1boy, black hair, short hair, red eyes, tall, scar on cheek', oninput: (e) => { look.appearance = e.target.value; touch(); } });
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 태그 뽑기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const src = target ? `인물: ${target.name}\n${plain(target.content)}` : `인물: ${b.name}\n${b.description}\n${b.personality}`;
+      const j = ai.extractJson(await ai.chat(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 }));
+      if (typeof j.appearance === 'string') { look.appearance = j.appearance; appear.value = j.appearance; }
+      if (Array.isArray(j.outfits) && j.outfits.length) { look.outfits = j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) })); drawOuts(); }
+      touch();
+      toast('태그를 채웠어요. 고칠 건 고쳐 주세요');
+    } catch (e) { toast(e.message, 6000); }
+    busy(aiBtn, false, '✨ 설정에서 태그 뽑기');
+  };
+  const close = sheet(`🎨 ${charName(target)}`,
+    h('p', { class: 'hint' }, '공방(ComfyUI)은 영어 태그로 그려요. 외형은 늘 같은 것, 옷차림은 상황마다 바꾸는 것(무기·장신구 포함)이에요.'),
+    h('div', { class: 'row' }, h('label', { class: 'f grow' }, '외형'), aiBtn),
+    appear,
+    h('div', { class: 'row' }, h('label', { class: 'f grow' }, '옷차림'), h('button', { class: 'btn small', onclick: () => { look.outfits.push({ name: '', tags: '' }); touch(); drawOuts(); } }, '+ 옷차림')),
+    outs,
+    h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' }, onclick: () => { close(); drawSheet(target); } }, '🎨 공방에서 그리기…'),
+  );
+  onClose(redraw);
+}
+function drawSheet(target) {
+  const look = lookOf(target);
+  const picks = new Set(target ? ['기본'] : ['대표']);
+  const osel = h('select', {}, look.outfits.map((o) => h('option', { value: o.name }, o.name || '(이름 없음)')));
+  const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '그리기 시작');
+  const close = sheet(`공방에서 그리기 · ${charName(target)}`,
+    h('p', { class: 'hint' }, '런팟 공방이 켜져 있어야 해요. 다 그려지면 봇 그림에 자동으로 들어가요(앱을 닫았다 열어도 이어 받아요).'),
+    h('label', { class: 'f' }, '옷차림'), osel,
+    h('label', { class: 'f' }, '그릴 장면'),
+    h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picks.has(sc.name), onchange: (e) => { if (e.target.checked) picks.add(sc.name); else picks.delete(sc.name); } }), ' ' + sc.name))),
+    go);
+  go.onclick = async () => {
+    if (!picks.size) return toast('장면을 하나 이상 골라 주세요');
+    busy(go, true);
+    try {
+      await saveNow();
+      const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
+      const r = await gb.startJob(state.settings, { character: charName(target), look, outfit: osel.value, scenes, meta: { bot: state.bot.name } });
+      const jobs = (await db.getKv('gbJobs')) || [];
+      jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, got: [], at: Date.now() });
+      await db.setKv('gbJobs', jobs);
+      close();
+      toast(`공방에 ${r.total}장 맡겼어요`);
+      pollJobs();
+    } catch (e) { toast(e.message, 7000); busy(go, false, '그리기 시작'); }
+  };
+}
+let polling = null;
+function jobPill(text) {
+  let p = document.getElementById('gbpill');
+  if (!text) { if (p) p.remove(); return; }
+  if (!p) { p = h('div', { id: 'gbpill', class: 'gbpill' }); document.body.append(p); }
+  p.textContent = text;
+}
+async function pollJobs() {
+  if (polling) return;
+  polling = (async () => {
+    for (;;) {
+      let jobs = (await db.getKv('gbJobs')) || [];
+      if (!jobs.length || !state.settings.podUrl) { jobPill(''); break; }
+      let left = 0;
+      for (const job of jobs) {
+        let st;
+        try { st = await gb.jobStatus(state.settings, job.id); }
+        catch (e) { if (/없는 작업/.test(e.message)) { job.gone = true; continue; } jobPill('🎨 공방 연결 대기…'); left++; continue; }
+        for (const it of st.items || []) {
+          if (it.state !== 'done' || job.got.includes(it.key)) continue;
+          try {
+            const blob = await gb.fetchImage(state.settings, job.character, it);
+            await addDrawn(job, it, blob);
+            job.got.push(it.key);
+            toast(`🎨 ${job.character} · ${it.scene} 그림이 들어왔어요`);
+          } catch (e) { console.warn(e); }
+        }
+        const fails = (st.items || []).filter((i) => i.state === 'error').length;
+        if (['finished', 'cancelled', 'error'].includes(st.state)) { job.gone = true; if (fails) toast(`${job.character}: ${fails}장은 실패했어요`, 5000); }
+        else left += (st.total || 0) - (st.done || 0);
+      }
+      jobs = jobs.filter((j) => !j.gone);
+      await db.setKv('gbJobs', jobs);
+      jobPill(jobs.length ? `🎨 공방에서 그리는 중… 남은 ${left}장` : '');
+      if (!jobs.length) break;
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  })().finally(() => { polling = null; });
+}
+async function addDrawn(job, it, blob) {
+  const live = state.bot && state.bot.id === job.botId;
+  const b = live ? state.bot : await db.getBot(job.botId);
+  if (!b) return;
+  const sc = gb.SCENES.find((x) => x.name === it.scene) || { kind: 'other' };
+  let kind = 'other', name = `${job.character}_${it.scene}`;
+  if (job.main) {
+    if (sc.kind === 'icon') { kind = b.images.some((x) => x.kind === 'icon') ? 'other' : 'icon'; name = kind === 'icon' ? '대표' : `${job.character}_대표`; }
+    else if (sc.kind === 'emotion') { kind = 'emotion'; name = it.scene; }
+  }
+  const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob });
+  b.updated = Date.now();
+  if (live) { await saveNow(); redraw(); } else await db.putBot(b);
 }
 
 // ----- 💾 저장: 파일로 내보내서 카톡 등으로 옮기기 -----
@@ -779,11 +915,24 @@ function settingsSheet() {
       h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))),
       test),
     h('div', { class: 'card' },
+      h('b', {}, '🎨 런팟 공방 연결 · 선택'),
+      h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.'),
+      h('label', { class: 'f' }, '공방 주소'),
+      h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', oninput: (e) => { s.podUrl = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'f' }, '공방 비밀번호'),
+      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); } }),
+      h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
+        const btn = e.currentTarget; busy(btn, true);
+        try { const r = await gb.health(s); toast('공방 연결됨 (' + (r.version || 'ok') + ')'); }
+        catch (err) { toast(err.message, 7000); }
+        busy(btn, false, '공방 연결 시험');
+      } }, '공방 연결 시험')),
+    h('div', { class: 'card' },
       h('b', {}, '작업'),
       h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
       h('input', { type: 'text', value: s.persona || '', placeholder: '나', oninput: (e) => { s.persona = e.target.value; saveSettings(); } }),
       h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoApply, onchange: (e) => { s.autoApply = e.target.checked; saveSettings(); } }), ' AI 바꿀 내용을 확인 없이 바로 적용')),
-    h('p', { class: 'hint' }, '서비스 계정 JSON은 이 브라우저에만 저장되고, 구글 말고 다른 곳으로 보내지 않아요.'),
+    h('p', { class: 'hint' }, 'JSON과 공방 비밀번호는 이 브라우저에만 저장되고, 구글·내 런팟 말고 다른 곳으로 보내지 않아요.'),
   );
 }
 
@@ -799,4 +948,5 @@ window.addEventListener('hashchange', () => {
   await loadSettings();
   const m = location.hash.match(/^#bot\/(.+)$/);
   if (m) openBot(m[1]); else home();
+  pollJobs();
 })();

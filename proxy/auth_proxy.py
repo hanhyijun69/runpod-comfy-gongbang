@@ -43,6 +43,9 @@ _last_activity = 0.0
 LOGOUT_PATH = "/__logout"
 # PC 프로그램(Dusk Studio 연결기 등)은 쿠키 대신 이 헤더로 비밀번호를 보낸다.
 PASSWORD_HEADER = "X-Gongbang-Password"
+# 다른 주소의 웹페이지(봇 만들기)가 비밀번호 헤더로 부를 수 있게 허락하는 출처. 쉼표로 여러 개.
+CORS_ORIGINS = {o.strip().rstrip("/") for o in os.environ.get(
+    "GONGBANG_CORS_ORIGINS", "https://hanhyijun69.github.io").split(",") if o.strip()}
 
 # 요청/응답에서 그대로 넘기면 안 되는 홉 단위 헤더
 HOP_HEADERS = {
@@ -271,7 +274,42 @@ def _header_login(request: web.Request) -> bool | None:
     return False
 
 
+def _cors_origin(request: web.Request) -> str | None:
+    origin = (request.headers.get("Origin") or "").rstrip("/")
+    return origin if origin in CORS_ORIGINS else None
+
+
+@web.middleware
+async def cors(request: web.Request, handler):
+    """허락한 출처에서 오는 요청만: 사전 확인(OPTIONS)에 답하고 응답에 허락 헤더를 붙인다.
+    쿠키는 받지 않는다(credentials 없음) — 비밀번호 헤더로만 들어온다."""
+    origin = _cors_origin(request)
+    if origin and request.method == "OPTIONS" and request.headers.get("Access-Control-Request-Method"):
+        return web.Response(status=204, headers={
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": f"{PASSWORD_HEADER}, Content-Type",
+            "Access-Control-Max-Age": "600",
+            "Vary": "Origin",
+        })
+    if origin:
+        request["cors_origin"] = origin
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        response = exc
+    if origin and not response.prepared:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+    if isinstance(response, web.HTTPException):
+        raise response
+    return response
+
+
 async def proxy(request: web.Request) -> web.StreamResponse:
+    if request.get("cors_origin") and request.headers.get(PASSWORD_HEADER) is None:
+        # 다른 출처에서는 쿠키 로그인을 쓰지 않는다
+        return web.json_response({"error": "비밀번호가 필요합니다."}, status=401)
     by_header = _header_login(request)
     if by_header is False:
         await asyncio.sleep(1)
@@ -297,13 +335,16 @@ async def proxy(request: web.Request) -> web.StreamResponse:
             response = web.StreamResponse(status=upstream.status, reason=upstream.reason)
             for key, value in upstream.headers.items():
                 lower = key.lower()
-                if lower in HOP_HEADERS:
+                if lower in HOP_HEADERS or lower.startswith("access-control-"):
                     continue
                 if lower == "location":
                     value = value.replace(UPSTREAM, "")
                 response.headers.add(key, value)
             if upstream.headers.get("Content-Length") and "Content-Encoding" not in upstream.headers:
                 response.content_length = int(upstream.headers["Content-Length"])
+            if request.get("cors_origin"):  # 스트리밍 응답은 미들웨어보다 먼저 보내지므로 여기서 붙인다
+                response.headers["Access-Control-Allow-Origin"] = request["cors_origin"]
+                response.headers["Vary"] = "Origin"
             await response.prepare(request)
             async for chunk in upstream.content.iter_any():
                 await response.write(chunk)
@@ -337,7 +378,7 @@ def main() -> None:
         print("[proxy] GONGBANG_PASSWORD 환경변수(8자 이상)를 설정해야 합니다. 중계 서버를 켜지 않습니다.", flush=True)
         sys.exit(2)
     SECRET = _load_secret()
-    app = web.Application(client_max_size=2 * 1024**3)
+    app = web.Application(client_max_size=2 * 1024**3, middlewares=[cors])
     app.router.add_route("*", LOGIN_PATH, login)
     app.router.add_get(LOGOUT_PATH, logout)
     app.router.add_route("*", "/{tail:.*}", proxy)
