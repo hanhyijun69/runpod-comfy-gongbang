@@ -53,7 +53,7 @@ function vertexBase(sa, region) {
   return `https://${host}/v1/projects/${sa.project_id}/locations/${region}`;
 }
 
-// system: 문자열, user: 문자열 → 답 문자열
+// system: 문자열, user: 문자열 또는 [{role:'user'|'assistant', text}] → 답 문자열
 export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
   const p = settings.provider || 'vertex';
   if (p === 'vertex') return vertexChat(settings, system, user, maxTokens);
@@ -61,6 +61,7 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
 }
 
 async function vertexChat(settings, system, user, maxTokens) {
+  const turns = Array.isArray(user) ? user : [{ role: 'user', text: user }];
   if (!settings.sa) throw new Error('설정에서 Vertex AI 서비스 계정 JSON을 넣어 주세요');
   const sa = settings.sa;
   const region = (settings.region || 'global').trim();
@@ -75,13 +76,13 @@ async function vertexChat(settings, system, user, maxTokens) {
       anthropic_version: 'vertex-2023-10-16',
       max_tokens: maxTokens,
       system,
-      messages: [{ role: 'user', content: user }],
+      messages: turns.map((t) => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: t.text })),
     };
   } else {
     url = `${vertexBase(sa, region)}/publishers/google/models/${model}:generateContent`;
     body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
+      contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
       generationConfig: { maxOutputTokens: maxTokens, temperature: 0.9 },
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
         .map((category) => ({ category, threshold: 'BLOCK_NONE' })),
@@ -131,3 +132,22 @@ export const LORE_SYSTEM = `너는 RisuAI 봇의 로어북 항목을 쓰는 작�
 기존 항목과 겹치지 않게. 한국어로 써.`;
 
 export const REWRITE_SYSTEM = `너는 RisuAI 봇 글을 다듬는 작가야. 사용자의 요청대로 주어진 글을 고쳐서, 고친 글만 답해. 설명이나 따옴표 없이 본문만.`;
+
+export const EDIT_SYSTEM = `너는 RisuAI 봇 제작 도구 안의 조수야. 사용자가 말로 시키면 봇을 어떻게 고칠지 바꿀 내용 목록을 만들어.
+반드시 JSON 하나만 답해. 설명 문장·마크다운 금지.
+{
+ "summary": "무엇을 바꾸는지 한 줄",
+ "changes": [
+  {"op": "set", "field": "name|description|personality|scenario|first_mes|mes_example|system_prompt|post_history_instructions|creator_notes", "value": "새 글 전체"},
+  {"op": "greeting_add", "value": "다른 첫 메시지"},
+  {"op": "lore_add", "name": "항목 이름", "kind": "person|setting|place|system", "group": "묶음 이름(없으면 빈칸)", "keys": ["불러올 낱말"], "content": "내용", "constant": false},
+  {"op": "lore_edit", "target": "고칠 기존 항목 이름", "name": "새 이름(안 바꾸면 생략)", "keys": ["..."], "content": "새 내용 전체(안 바꾸면 생략)", "constant": false, "group": "옮길 묶음(안 옮기면 생략)"},
+  {"op": "lore_delete", "target": "지울 항목 이름"},
+  {"op": "group_add", "name": "묶음 이름", "kind": "group|aff|region|setting"}
+ ]
+}
+- 꼭 필요한 것만 바꿔. 기존 글을 고칠 땐 고친 전체 글을 value/content에 넣어.
+- 인물 로어북은 kind person, 장소는 place. 묶음(그룹)은 세계관·소속·지역처럼 항목을 모으는 상자야.
+- {{char}}, {{user}} 표기를 그대로 써. 한국어로 써.`;
+
+export const DRAFT_V2_HINT = `로어북 항목마다 "kind"(person|setting|place|system)와 "group"(묶음 이름)도 넣어.`;

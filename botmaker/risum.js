@@ -45,6 +45,7 @@ export function loreFromRisu(l) {
     constant: !!l.alwaysActive,
     order: Number(l.insertorder) || 0,
     folder: l.mode === 'folder',
+    ext: { ...(l.extentions || {}) },
     risu: l,
   };
 }
@@ -57,6 +58,7 @@ export function loreToRisu(l) {
     alwaysActive: !!l.constant,
     insertorder: Number(l.order) || 0,
   };
+  if (l.ext && (Object.keys(l.ext).length || (l.risu && l.risu.extentions))) out.extentions = l.ext;
   // 원래 enabled 칸이 없던 항목은 그대로 두어 바뀐 게 없으면 똑같이 나가게 해요
   if (l.enabled === false || (l.risu && 'enabled' in l.risu)) out.enabled = l.enabled !== false;
   else delete out.enabled;

@@ -1,3 +1,4 @@
+// 공방 봇 만들기 — 더스크 스튜디오처럼: 홈(만들기 입력 + 내 작품) → 작업판(카드 | 지도) + 아래 AI 입력줄 + 시험 대화
 import * as db from './db.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf } from './card.js';
 import * as ai from './ai.js';
@@ -9,6 +10,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = v;
@@ -19,9 +21,9 @@ function h(tag, props = {}, ...kids) {
 }
 const $app = document.getElementById('app');
 let toastTimer;
-function toast(msg, ms = 2500) {
+function toast(msg, ms = 2500, action) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
+  t.replaceChildren(msg, action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -32,7 +34,7 @@ function download(blob, name) {
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
-function safeName(s) { return (s || '봇').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60); }
+const safeName = (s) => (s || '봇').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
 const urls = new Map();
 function blobUrl(img) {
   if (!urls.has(img.id)) urls.set(img.id, URL.createObjectURL(img.blob));
@@ -45,18 +47,88 @@ function pickFile(accept, multiple = false) {
     inp.click();
   });
 }
+const cut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
+const clip = (s, n = 80) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+// 시트가 닫히면 작업판 다시 그리기
+function onClose(fn) {
+  const root = document.querySelector('.sheet-bg:last-of-type');
+  if (!root) return;
+  const obs = new MutationObserver(() => { if (!root.isConnected) { obs.disconnect(); fn(); } });
+  obs.observe(document.body, { childList: true });
+}
+
+// ---------- 로어북 모양 (더스크와 같은 표시: extentions.da_*) ----------
+const KINDS = { person: '인물', setting: '설정', place: '장소', system: '시스템' };
+const GKINDS = { group: '그룹', aff: '소속', region: '지역', setting: '설정' };
+const COLORS = ['#8ea2ff', '#c4b1ff', '#f2b8d6', '#9fd8c2', '#f4c98b', '#a8c8f0'];
+const extOf = (l) => (l.ext ||= {});
+const groupIdOf = (l) => (extOf(l).da_folder && extOf(l).da_folder.id) || (l.folder && l.risu && l.risu.key) || null;
+const parentOf = (l) => extOf(l).da_parent || (l.risu && l.risu.folder) || null;
+const kindOf = (l) => extOf(l).da_kind || (extOf(l).da_place ? 'place' : 'setting');
+function groupsOf(bot) {
+  const gs = [];
+  for (const l of bot.lore) {
+    const id = groupIdOf(l);
+    const f = extOf(l).da_folder || {};
+    if (id) gs.push({ id, l, name: l.name.replace(/^\[(소속|장소|지역)\]\s*/, '') || '(이름 없는 묶음)', color: f.color || '#c9c6d6', kind: f.kind || 'group', parent: parentOf(l) });
+  }
+  return gs;
+}
+function setParent(l, gid) {
+  const e = extOf(l);
+  if (l.risu && l.risu.folder) l.risu = { ...l.risu, folder: '' };
+  if (gid) e.da_parent = gid; else delete e.da_parent;
+}
+function addGroup(bot, name, kind = 'group') {
+  const l = newLore();
+  l.name = name;
+  l.ext = { da_folder: { id: crypto.randomUUID(), color: COLORS[groupsOf(bot).length % COLORS.length], kind } };
+  bot.lore.push(l);
+  return l;
+}
+function findGroupByName(bot, name) {
+  if (!name) return null;
+  const n = String(name).trim();
+  return groupsOf(bot).find((g) => g.name === n) || null;
+}
+const stripCbs = (s) => String(s || '').replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
+// 미리보기용: 장식 줄·CBS 태그를 걷어낸 글
+function plain(s) {
+  let t = stripCbs(s).replace(/^@@.*$/gm, '');
+  for (let i = 0; i < 4; i++) t = t.replace(/\{\{[^{}]*\}\}/g, '');
+  return t.replace(/<[^>]+>/g, ' ');
+}
+// 더스크 규칙 항목은 리스용으로 '언제나'가 켜져 있지만 실제로는 키·조건으로 켜져요
+function isAlways(l) {
+  const r = extOf(l).da_rule;
+  if (r) return !l.keys.length && !(r.cond || []).length;
+  return !!l.constant;
+}
+// 시험 문장에 켜지는 항목
+function litBy(l, text) {
+  if (!text || groupIdOf(l)) return false;
+  const t = text.toLowerCase();
+  return l.keys.some((k) => k && t.includes(k.toLowerCase()));
+}
 
 // ---------- 상태 ----------
-const state = { bot: null, tab: 'basic', settings: {}, nav: 0 };
-let saveTimer;
+const state = { bot: null, view: 'card', settings: {}, nav: 0, probe: '', undo: null };
+let saveTimer, syncTimer;
 function touch() {
+  if (!state.bot) return;
   state.bot.updated = Date.now();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
   clearTimeout(syncTimer);
   syncTimer = setTimeout(runSync, 5000);
 }
-let syncTimer;
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (state.bot) await db.putBot(state.bot);
+}
+async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'vertex', region: 'global', model: '' }; }
+async function saveSettings() { await db.setKv('settings', state.settings); }
+
 async function runSync({ quiet = true } = {}) {
   if (!sync.enabled(state.settings)) return;
   await saveNow();
@@ -71,7 +143,7 @@ async function runSync({ quiet = true } = {}) {
   }
 }
 function cloudBtn() {
-  const b = h('button', { class: 'btn icon cloud', 'aria-label': '동기화', onclick: () => sync.enabled(state.settings) ? runSync({ quiet: false }) : settingsSheet() });
+  const b = h('button', { class: 'btn ghost cloud', 'aria-label': '동기화', onclick: () => sync.enabled(state.settings) ? runSync({ quiet: false }) : settingsSheet() });
   const paint = (st) => {
     const on = sync.enabled(state.settings);
     b.textContent = !on ? '☁︎ 꺼짐' : st.state === 'busy' ? '☁︎ …' : st.state === 'error' ? '☁︎ ⚠' : '☁︎ ✓';
@@ -81,40 +153,47 @@ function cloudBtn() {
   const off = sync.onStatus((st) => { if (!b.isConnected) return off(); paint(st); });
   return b;
 }
-async function saveNow() {
-  clearTimeout(saveTimer);
-  if (state.bot) await db.putBot(state.bot);
-}
-async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'vertex', region: 'global', model: '' }; }
-async function saveSettings() { await db.setKv('settings', state.settings); }
 
-// ---------- 화면: 홈 ----------
+// ---------- 홈 ----------
+let homeFilter = '';
 async function home({ noSync = false } = {}) {
   await saveNow();
   state.bot = null;
   state.nav++;
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (!noSync) setTimeout(runSync, 0);
-  location.hash = '';
   const bots = (await db.listBots()).sort((a, b) => b.updated - a.updated);
+  const prompt = h('textarea', { class: 'hero-in', rows: 3, placeholder: '어떤 봇을 만들까요?\n예) 조선 궁궐 배경, 무뚝뚝하지만 다정한 호위무사. 궁궐 인물들 로어북도.' });
+  const go = h('button', { class: 'btn primary' }, '✨ AI로 만들기');
+  go.onclick = () => aiCreate(prompt.value, go);
+  const list = h('div', { class: 'list' });
+  const draw = () => {
+    const q = homeFilter.trim().toLowerCase();
+    const shown = bots.filter((b) => !q || (b.name || '').toLowerCase().includes(q));
+    list.replaceChildren(...(shown.length ? shown.map((b) => {
+      const icon = b.images.find((i) => i.kind === 'icon');
+      return h('div', { class: 'botcard', onclick: () => openBot(b.id) },
+        icon ? h('img', { src: blobUrl(icon), alt: '' }) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
+        h('div', { class: 'grow' },
+          h('div', { class: 't' }, b.name || '(이름 없음)'),
+          h('div', { class: 's' }, `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${new Date(b.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)));
+    }) : [h('div', { class: 'empty' }, bots.length ? '찾는 봇이 없어요.' : '아직 봇이 없어요. 위에 적어서 AI로 만들거나 파일을 가져오세요.')]));
+  };
+  draw();
   $app.replaceChildren(
-    h('header', {}, h('h1', {}, '공방 봇 만들기'), cloudBtn(), h('button', { class: 'btn icon', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
-    h('main', { class: 'botlist-root' },
-      h('div', { class: 'row', style: 'margin-bottom:12px' },
-        h('button', { class: 'btn primary grow', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '+ 새 봇'),
-        h('button', { class: 'btn ai grow', onclick: () => draftSheet(null) }, '✨ AI로 새 봇'),
-        h('button', { class: 'btn grow', onclick: doImport }, '불러오기'),
+    h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), cloudBtn(), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
+    h('main', { class: 'home' },
+      h('section', { class: 'hero' },
+        h('div', { class: 'hero-t' }, '봇 만들기'),
+        prompt,
+        h('div', { class: 'row' }, go, h('div', { class: 'grow' }),
+          h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
+          h('button', { class: 'btn', onclick: doImport }, '파일 가져오기')),
+        !state.settings.sa && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 Vertex AI JSON을 넣어 주세요.'),
       ),
-      bots.length
-        ? h('div', { class: 'list' }, bots.map((b) => {
-            const icon = b.images.find((i) => i.kind === 'icon');
-            return h('div', { class: 'botcard', onclick: () => openBot(b.id) },
-              icon ? h('img', { src: blobUrl(icon), alt: '' }) : h('div', { class: 'ph' }),
-              h('div', { class: 'grow' },
-                h('div', { class: 't' }, b.name || '(이름 없음)'),
-                h('div', { class: 's' }, `로어북 ${b.lore.length}개 · 그림 ${b.images.length}장 · ${new Date(b.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)));
-          }))
-        : h('div', { class: 'empty' }, '아직 봇이 없어요.', h('br'), '새로 만들거나 charx·png·json 봇을 불러오세요.'),
-      h('p', { class: 'hint', style: 'margin-top:24px' }, '봇은 이 폰 브라우저 안에만 저장돼요. 다른 기기로 옮기려면 charx로 내보내세요.'),
+      h('div', { class: 'row sec-h' }, h('b', { class: 'grow' }, '내 작품'), h('input', { type: 'search', class: 'mini', placeholder: '찾기', value: homeFilter, oninput: (e) => { homeFilter = e.target.value; draw(); } })),
+      list,
+      h('p', { class: 'hint', style: 'margin-top:24px' }, sync.enabled(state.settings) ? '☁︎ 동기화 켜짐: 같은 설정을 넣은 기기끼리 봇이 맞춰져요.' : '봇은 이 브라우저에만 저장돼요. 다른 기기와 이어 쓰려면 ⚙︎ 설정에서 동기화를 켜세요.'),
     ),
   );
 }
@@ -127,7 +206,7 @@ async function doImport() {
       const bot = await importFile(f);
       await db.putBot(bot);
       last = bot;
-      toast(`${bot.name || f.name} 불러왔어요`);
+      toast(`${bot.name || f.name} 가져왔어요`);
     } catch (e) {
       toast(`${f.name}: ${e.message}`, 5000);
     }
@@ -136,291 +215,470 @@ async function doImport() {
   else home();
 }
 
-// ---------- 화면: 봇 편집 ----------
+// ---------- 작업판 ----------
 async function openBot(id) {
   state.nav++;
   const bot = await db.getBot(id);
   if (!bot) return home();
+  bot.lore.forEach((l) => { l.ext ||= {}; });
   state.bot = bot;
-  location.hash = 'bot/' + id;
+  state.probe = '';
+  state.undo = null;
+  if (location.hash !== '#bot/' + id) location.hash = 'bot/' + id;
   renderBot();
 }
 
-const TABS = [['basic', '기본'], ['greet', '인사말'], ['lore', '로어북'], ['img', '그림'], ['more', '더보기'], ['out', '내보내기']];
-
 function renderBot() {
   const b = state.bot;
-  const title = h('h1', {}, b.name || '(이름 없음)');
+  const body = h('div', { class: 'board' });
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : cardView());
+  const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
+  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  drawBody();
   $app.replaceChildren(
-    h('header', {},
-      h('button', { class: 'btn icon', onclick: home, 'aria-label': '뒤로' }, '‹'),
-      title,
+    h('header', { class: 'top' },
+      h('button', { class: 'btn ghost', onclick: () => home(), 'aria-label': '홈' }, '‹ 홈'),
+      h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
       cloudBtn(),
-      h('button', { class: 'btn ai small', onclick: () => draftSheet(b) }, '✨ AI'),
+      h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
+      h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
-    h('nav', { class: 'tabs' }, TABS.map(([k, label]) => h('button', { class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; renderBot(); } }, label))),
-    h('main', {}, tabBody(state.tab)),
+    h('div', { class: 'subbar' }, seg, probe),
+    body,
+    aiBar(),
+  );
+}
+function redraw() { if (state.bot && document.querySelector('.board')) renderBot(); }
+
+// ----- 카드 보기 -----
+function cardView() {
+  const b = state.bot;
+  const sec = (title, onAdd, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sec-h row' }, h('b', { class: 'grow' }, title), onAdd && h('button', { class: 'btn small', onclick: onAdd }, '+ 추가')), ...kids);
+  const fcard = (key, label) => h('div', { class: 'fcard', onclick: () => fieldSheet(key) },
+    h('div', { class: 'fl' }, label), h('div', { class: 'fv' + (b[key] ? '' : ' none') }, b[key] ? clip(b[key], 140) : '비어 있어요'));
+  const icon = b.images.find((i) => i.kind === 'icon');
+  const groups = groupsOf(b);
+  const nodes = b.lore.filter((l) => !groupIdOf(l));
+  const byGroup = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
+  for (const l of nodes) { const p = parentOf(l); (byGroup.has(p) ? byGroup.get(p) : byGroup.get(null)).push(l); }
+  const loreBox = (title, color, arr, g) => h('div', { class: 'gbox', style: { borderColor: color } },
+    h('div', { class: 'gbox-h row', onclick: g ? () => groupSheet(g) : null }, h('span', { class: 'gdot', style: { background: color } }), h('b', { class: 'grow' }, title), g && h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹'), h('span', { class: 'cnt' }, arr.length)),
+    arr.length ? arr.map((l) => nodeCard(l)) : h('div', { class: 'hint' }, '비어 있어요'),
+  );
+  return h('div', { class: 'cards' },
+    sec('봇 정보', null,
+      h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '12px' } },
+        h('div', { class: 'avatar', onclick: () => imagesSheet() }, icon ? h('img', { src: blobUrl(icon), alt: '' }) : '그림'),
+        h('div', { class: 'grow' }, fcard('description', '설명'))),
+      fcard('personality', '성격 요약'), fcard('scenario', '상황 설정')),
+    sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
+      fcard('first_mes', '첫 메시지'),
+      b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
+    sec(`로어북 ${nodes.length}`, () => loreSheet(null),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목')),
+      groups.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
+      (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
+    sec(`그림 ${b.images.length}`, () => addImages(),
+      h('div', { class: 'thumbs', onclick: () => imagesSheet() }, b.images.length ? b.images.slice(0, 8).map((im) => h('img', { src: blobUrl(im), alt: im.name })) : h('div', { class: 'hint' }, '대표 그림·감정 그림을 넣어요'))),
+    sec('더 보기', null,
+      fcard('mes_example', '대화 예시'), fcard('system_prompt', '시스템 프롬프트'), fcard('post_history_instructions', '마지막 지시'),
+      fcard('creator_notes', '제작자 메모 (봇 소개)'),
+      h('div', { class: 'fcard', onclick: () => tagsSheet() }, h('div', { class: 'fl' }, '태그 · 제작자 · 버전'), h('div', { class: 'fv' }, [b.tags.join(', ') || '태그 없음', b.creator, b.character_version].filter(Boolean).join(' · ')))),
+    h('div', { style: { height: '90px' } }),
   );
 }
 
-function field(label, key, { tall = false, hint = '', single = false } = {}) {
+function nodeCard(l) {
+  const lit = litBy(l, state.probe);
+  const off = l.enabled === false;
+  const cls = 'node' + (lit ? ' lit' : '') + (off ? ' off' : '') + (isAlways(l) && !off ? ' always' : '');
+  return h('div', { class: cls, onclick: (e) => { e.stopPropagation(); loreSheet(l); } },
+    h('div', { class: 'row' }, h('span', { class: 'nn grow' }, l.name || '(이름 없음)'), h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정')),
+    h('div', { class: 'nk' }, isAlways(l) ? '언제나 활성화' : l.keys.length ? l.keys.join(', ') : '키 없음'),
+    h('div', { class: 'nc' }, clip(plain(l.content), 70)),
+  );
+}
+
+// ----- 지도 보기 -----
+const mapState = { x: 12, y: 12, z: innerWidth < 600 ? 0.6 : 0.85 };
+function mapView() {
   const b = state.bot;
-  const count = h('div', { class: 'count' }, `${(b[key] || '').length}자`);
+  const groups = groupsOf(b);
+  const nodes = b.lore.filter((l) => !groupIdOf(l));
+  const kids = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
+  const subs = new Map(groups.map((g) => [g.id, []]));
+  for (const g of groups) if (g.parent && subs.has(g.parent)) subs.get(g.parent).push(g);
+  for (const l of nodes) { const p = parentOf(l); (kids.has(p) ? kids.get(p) : kids.get(null)).push(l); }
+  const box = (g) => h('div', { class: 'mbox', style: { borderColor: g.color, background: g.color + '1f' } },
+    h('div', { class: 'mbox-h row', onclick: g.l ? (e) => { e.stopPropagation(); groupSheet(g); } : null }, h('span', { class: 'gdot', style: { background: g.color } }), h('b', { class: 'grow' }, g.name), h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹')),
+    h('div', { class: 'mgrid' }, (kids.get(g.id) || []).map((l) => nodeCard(l)), (subs.get(g.id) || []).map(box)),
+  );
+  const roots = groups.filter((g) => !g.parent || !subs.has(g.parent));
+  const plane = h('div', { class: 'plane' },
+    roots.map(box),
+    kids.get(null).length && box({ id: null, name: '묶음 없음', color: '#b9b5c8', kind: 'group' }),
+  );
+  const vp = h('div', { class: 'viewport' }, plane);
+  const zl = h('span', { class: 'zl' });
+  const apply = () => { plane.style.transform = `translate(${mapState.x}px,${mapState.y}px) scale(${mapState.z})`; zl.textContent = Math.round(mapState.z * 100) + '%'; };
+  apply();
+  // 끌어서 옮기기 + 두 손가락 확대
+  const pts = new Map();
+  let start = null;
+  vp.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { ...mapState, pts: new Map(pts), moved: false }; });
+  vp.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const arr = [...pts.values()], s0 = [...start.pts.values()];
+    if (arr.length === 1 && s0.length === 1) {
+      const dx = arr[0].x - s0[0].x, dy = arr[0].y - s0[0].y;
+      if (!start.moved && Math.abs(dx) + Math.abs(dy) > 6) { start.moved = true; try { vp.setPointerCapture(e.pointerId); } catch {} }
+      if (start.moved) { mapState.x = start.x + dx; mapState.y = start.y + dy; apply(); }
+    } else if (arr.length === 2 && s0.length === 2) {
+      start.moved = true;
+      const d = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      mapState.z = Math.min(2, Math.max(0.25, start.z * d(arr) / d(s0)));
+      apply();
+    }
+  });
+  let justMoved = false;
+  const end = (e) => { if (start && start.moved) { justMoved = true; setTimeout(() => (justMoved = false), 50); } pts.delete(e.pointerId); start = pts.size ? { ...mapState, pts: new Map(pts), moved: true } : null; };
+  vp.addEventListener('pointerup', end);
+  vp.addEventListener('pointercancel', end);
+  vp.addEventListener('click', (e) => { if (justMoved) { e.stopPropagation(); e.preventDefault(); } }, true);
+  vp.addEventListener('wheel', (e) => { e.preventDefault(); mapState.z = Math.min(2, Math.max(0.25, mapState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
+  const zoom = (f) => { mapState.z = Math.min(2, Math.max(0.25, mapState.z * f)); apply(); };
+  return h('div', { class: 'mapwrap' }, vp,
+    h('div', { class: 'legend' }, h('span', { class: 'lg lit' }, '이번에 활성화'), h('span', { class: 'lg always' }, '언제나'), h('span', { class: 'lg idle' }, '키 대기'), h('span', { class: 'lg off' }, '꺼 둠')),
+    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 12, y: 12, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 24) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '전체')),
+    h('div', { class: 'fab-row' }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
+  );
+}
+
+// ---------- 시트 ----------
+function sheet(title, ...body) {
+  const bg = h('div', { class: 'sheet-bg', onclick: (e) => { if (e.target === bg) close(); } });
+  const close = () => { bg.remove(); };
+  bg.append(h('div', { class: 'sheet' }, h('div', { class: 'row sheet-h' }, h('h2', { class: 'grow' }, title), h('button', { class: 'btn small', onclick: close }, '닫기')), ...body));
+  document.body.append(bg);
+  return close;
+}
+function busy(btn, on, label) {
+  btn.disabled = on;
+  btn.replaceChildren(...(on ? [h('span', { class: 'spin' }), ' 쓰는 중…'] : [label]));
+}
+const FIELDS = { name: '이름', description: '설명', personality: '성격 요약', scenario: '상황 설정', first_mes: '첫 메시지', mes_example: '대화 예시', system_prompt: '시스템 프롬프트', post_history_instructions: '마지막 지시', creator_notes: '제작자 메모' };
+const HINTS = { description: '외모·성격·말투·배경·관계. {{char}}·{{user}} 쓸 수 있어요', mes_example: '<START>로 나눠요', system_prompt: '비우면 리스 기본값', creator_notes: '봇 소개글' };
+
+function fieldSheet(key) {
+  const b = state.bot;
+  const single = key === 'name';
+  const count = h('span', { class: 'count' }, `${(b[key] || '').length}자`);
   const input = single
-    ? h('input', { type: 'text', value: b[key] || '', oninput: (e) => { b[key] = e.target.value; touch(); if (key === 'name') document.querySelector('header h1').textContent = b.name || '(이름 없음)'; } })
-    : h('textarea', { class: tall ? 'tall' : '', value: b[key] || '', oninput: (e) => { b[key] = e.target.value; count.textContent = `${b[key].length}자`; touch(); } });
-  return [
-    h('label', { class: 'f' }, label, hint && h('small', {}, ' · ' + hint)),
-    input,
-    !single && h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => rewriteSheet(label, () => b[key], (v) => { b[key] = v; touch(); renderBot(); }) }, '✨ 다듬기'), h('div', { class: 'grow' }), count),
-  ];
+    ? h('input', { type: 'text', value: b[key] || '', oninput: (e) => { b[key] = e.target.value; touch(); } })
+    : h('textarea', { class: 'tall', value: b[key] || '', oninput: (e) => { b[key] = e.target.value; count.textContent = `${b[key].length}자`; touch(); } });
+  const close = sheet(FIELDS[key], HINTS[key] && h('p', { class: 'hint' }, HINTS[key]), input,
+    !single && h('div', { class: 'row', style: { marginTop: '8px' } },
+      h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet(FIELDS[key], () => b[key], (v) => { b[key] = v; touch(); redraw(); }); } }, '✨ 다듬기'),
+      h('div', { class: 'grow' }), count));
+  onClose(redraw);
+  setTimeout(() => input.focus(), 50);
 }
 
-function tabBody(tab) {
+function greetingSheet(i) {
   const b = state.bot;
-  if (tab === 'basic') {
-    return [
-      field('이름', 'name', { single: true }),
-      field('설명', 'description', { tall: true, hint: '캐릭터 외모·성격·배경. {{char}}·{{user}} 사용 가능' }),
-      field('성격 요약', 'personality'),
-      field('상황 설정', 'scenario'),
-    ];
-  }
-  if (tab === 'greet') {
-    const list = h('div', {});
-    const draw = () => list.replaceChildren(...b.alternate_greetings.map((g, i) => h('div', { class: 'card greet' },
-      h('div', { class: 'row' }, h('b', { class: 'grow' }, `다른 인사말 ${i + 1}`), h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 인사말을 지울까요?')) { b.alternate_greetings.splice(i, 1); touch(); draw(); } } }, '지우기')),
-      h('textarea', { class: 'tall', value: g, oninput: (e) => { b.alternate_greetings[i] = e.target.value; touch(); } }),
-    )));
-    draw();
-    return [
-      field('첫 메시지', 'first_mes', { tall: true }),
-      list,
-      h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => { b.alternate_greetings.push(''); touch(); draw(); } }, '+ 다른 인사말 추가'),
-    ];
-  }
-  if (tab === 'lore') return loreTab();
-  if (tab === 'img') return imgTab();
-  if (tab === 'more') {
-    return [
-      field('대화 예시', 'mes_example', { hint: '<START>로 구분' }),
-      field('시스템 프롬프트', 'system_prompt', { hint: '비우면 리스 기본값' }),
-      field('탈옥/마지막 지시', 'post_history_instructions'),
-      field('제작자 메모', 'creator_notes', { hint: '봇 소개글' }),
-      field('제작자', 'creator', { single: true }),
-      field('버전', 'character_version', { single: true }),
-      h('label', { class: 'f' }, '태그', h('small', {}, ' · 쉼표로 구분')),
-      h('input', { type: 'text', value: b.tags.join(', '), oninput: (e) => { b.tags = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); touch(); } }),
-      h('div', { style: 'margin-top:30px' },
-        h('button', { class: 'btn', onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); } }, '사본 만들기'),
-        ' ',
-        h('button', { class: 'btn danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await sync.markDeleted(b.id); state.bot = null; home(); } } }, '봇 지우기'),
-      ),
-    ];
-  }
-  if (tab === 'out') return outTab();
-}
-
-// ---------- 로어북 ----------
-let openLore = null;
-let loreFilter = '';
-function loreTab() {
-  const b = state.bot;
-  const wrap = h('div', {});
-  const draw = () => {
-    const q = loreFilter.trim().toLowerCase();
-    const items = b.lore
-      .map((l, i) => [l, i])
-      .filter(([l]) => !q || l.name.toLowerCase().includes(q) || l.keys.join(',').toLowerCase().includes(q) || l.content.toLowerCase().includes(q));
-    wrap.replaceChildren(...items.map(([l, i]) => loreItem(l, i, draw)));
-  };
-  draw();
-  return [
-    h('div', { class: 'row' },
-      h('button', { class: 'btn primary', onclick: () => { const l = newLore(); b.lore.push(l); openLore = l.id; touch(); draw(); setTimeout(() => wrap.lastChild && wrap.lastChild.scrollIntoView({ behavior: 'smooth' }), 50); } }, '+ 항목 추가'),
-      h('button', { class: 'btn ai', onclick: () => loreAiSheet(draw) }, '✨ AI로 항목 만들기'),
-    ),
-    h('input', { type: 'text', placeholder: '검색', value: loreFilter, style: 'margin-top:10px', oninput: (e) => { loreFilter = e.target.value; draw(); } }),
-    h('p', { class: 'hint' }, `${b.lore.length}개 · 대화에 '불러올 낱말'이 나오면 그 항목이 AI에게 전달돼요. '항상'은 늘 전달.`),
-    wrap,
-  ];
-}
-
-function loreItem(l, i, redraw) {
-  const b = state.bot;
-  const isOpen = openLore === l.id;
-  const head = h('div', { class: 'lore-h', onclick: () => { openLore = isOpen ? null : l.id; redraw(); } },
-    h('span', { class: 'n' }, l.name || '(이름 없음)'),
-    l.folder && h('span', { class: 'tag' }, '폴더'),
-    l.constant && h('span', { class: 'tag on' }, '항상'),
-    !l.enabled && h('span', { class: 'tag' }, '꺼짐'),
-    h('span', {}, isOpen ? '▴' : '▾'),
-  );
-  const sub = h('div', { class: 'k' }, l.constant ? '' : (l.keys.join(', ') || '낱말 없음'));
-  if (!isOpen) return h('div', { class: 'card' + (l.enabled ? '' : ' off') }, head, sub);
-  return h('div', { class: 'card' },
-    head,
-    h('label', { class: 'f' }, '이름'),
-    h('input', { type: 'text', value: l.name, oninput: (e) => { l.name = e.target.value; head.querySelector('.n').textContent = l.name || '(이름 없음)'; touch(); } }),
-    h('label', { class: 'f' }, '불러올 낱말', h('small', {}, ' · 쉼표로 구분')),
-    h('input', { type: 'text', value: l.keys.join(', '), oninput: (e) => { l.keys = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); touch(); } }),
-    h('label', { class: 'f' }, '내용'),
-    h('textarea', { class: 'tall', value: l.content, oninput: (e) => { l.content = e.target.value; touch(); } }),
-    h('div', { class: 'row', style: 'margin-top:8px' },
-      h('label', {}, h('input', { type: 'checkbox', checked: l.constant, onchange: (e) => { l.constant = e.target.checked; touch(); } }), ' 항상'),
-      h('label', {}, h('input', { type: 'checkbox', checked: l.enabled, onchange: (e) => { l.enabled = e.target.checked; touch(); } }), ' 켜짐'),
-      h('label', {}, '순서 ', h('input', { type: 'number', value: l.order, style: 'width:80px', oninput: (e) => { l.order = Number(e.target.value) || 0; touch(); } })),
-    ),
-    h('div', { class: 'row', style: 'margin-top:10px' },
-      h('button', { class: 'btn small', onclick: () => rewriteSheet('로어북: ' + (l.name || ''), () => l.content, (v) => { l.content = v; touch(); redraw(); }) }, '✨ 다듬기'),
-      h('button', { class: 'btn small', disabled: i === 0, onclick: () => { [b.lore[i - 1], b.lore[i]] = [b.lore[i], b.lore[i - 1]]; touch(); redraw(); } }, '▲'),
-      h('button', { class: 'btn small', disabled: i === b.lore.length - 1, onclick: () => { [b.lore[i + 1], b.lore[i]] = [b.lore[i], b.lore[i + 1]]; touch(); redraw(); } }, '▼'),
+  const ta = h('textarea', { class: 'tall', value: b.alternate_greetings[i] || '', oninput: (e) => { b.alternate_greetings[i] = e.target.value; touch(); } });
+  const close = sheet(`다른 첫 메시지 ${i + 1}`, ta,
+    h('div', { class: 'row', style: { marginTop: '8px' } },
+      h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet('다른 첫 메시지', () => b.alternate_greetings[i], (v) => { b.alternate_greetings[i] = v; touch(); redraw(); }); } }, '✨ 다듬기'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 항목을 지울까요?')) { b.lore.splice(i, 1); touch(); redraw(); } } }, '지우기'),
-    ),
-  );
+      h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 첫 메시지를 지울까요?')) { b.alternate_greetings.splice(i, 1); touch(); close(); } } }, '지우기')));
+  onClose(redraw);
 }
 
-// ---------- 그림 ----------
-const KIND = { icon: '대표', emotion: '감정', other: '기타' };
-function imgTab() {
+function groupOptions(cur) {
+  const gs = groupsOf(state.bot);
+  return [h('option', { value: '', selected: !cur }, '묶음 없음'), ...gs.map((g) => h('option', { value: g.id, selected: cur === g.id }, g.name)), h('option', { value: '__new' }, '+ 새 묶음…')];
+}
+
+function loreSheet(l) {
+  const b = state.bot;
+  const isNew = !l;
+  if (isNew) { l = newLore(); l.ext.da_kind = 'setting'; b.lore.push(l); touch(); }
+  const e = extOf(l);
+  const gsel = h('select', { onchange: (ev) => {
+    let v = ev.target.value;
+    if (v === '__new') { const n = prompt('새 묶음 이름'); if (!n) { ev.target.value = parentOf(l) || ''; return; } v = addGroup(b, n).ext.da_folder.id; gsel.replaceChildren(...groupOptions(v)); }
+    setParent(l, v || null); touch();
+  } }, groupOptions(parentOf(l)));
+  const close = sheet(isNew ? '새 로어북' : '로어북',
+    h('label', { class: 'f' }, '이름'),
+    h('input', { type: 'text', value: l.name, placeholder: '예) 강운, 경복궁', oninput: (ev) => { l.name = ev.target.value; touch(); } }),
+    h('div', { class: 'row two' },
+      h('div', { class: 'grow' }, h('label', { class: 'f' }, '종류'), h('select', { onchange: (ev) => { e.da_kind = ev.target.value; touch(); } }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: kindOf(l) === k }, v)))),
+      h('div', { class: 'grow' }, h('label', { class: 'f' }, '묶음'), gsel)),
+    h('label', { class: 'f' }, '활성화 키', h('small', {}, ' · 대화에 나오면 켜져요. 쉼표로 구분')),
+    h('input', { type: 'text', value: l.keys.join(', '), oninput: (ev) => { l.keys = ev.target.value.split(',').map((s) => s.trim()).filter(Boolean); touch(); } }),
+    h('label', { class: 'f' }, '프롬프트 (내용)'),
+    h('textarea', { class: 'tall', value: l.content, oninput: (ev) => { l.content = ev.target.value; touch(); } }),
+    h('div', { class: 'row', style: { marginTop: '8px' } },
+      h('label', {}, h('input', { type: 'checkbox', checked: l.constant, onchange: (ev) => { l.constant = ev.target.checked; touch(); } }), ' 언제나 활성화'),
+      h('label', {}, h('input', { type: 'checkbox', checked: l.enabled !== false, onchange: (ev) => { l.enabled = ev.target.checked; touch(); } }), ' 켜짐'),
+      h('label', {}, '배치 순서 ', h('input', { type: 'number', value: l.order, style: { width: '76px' }, oninput: (ev) => { l.order = Number(ev.target.value) || 0; touch(); } }))),
+    (e.da_rule || /\{\{#if|@@/.test(l.content)) && h('p', { class: 'hint' }, '더스크 규칙·장식(@@, {{#if}})이 들어 있는 항목이에요. 그 줄은 건드리지 않는 게 좋아요.'),
+    h('div', { class: 'row', style: { marginTop: '12px' } },
+      h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet('로어북: ' + l.name, () => l.content, (v) => { l.content = v; touch(); redraw(); }); } }, '✨ 다듬기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn small danger', onclick: () => { if (confirm(`"${l.name || '이 항목'}"을 지울까요?`)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); close(); } } }, '지우기')),
+  );
+  onClose(() => { if (isNew && !l.name && !l.content && b.lore.includes(l)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); } redraw(); });
+}
+
+function newGroup() {
+  const n = prompt('새 묶음 이름 (예: 궁궐 사람들, 장소)');
+  if (!n) return;
+  addGroup(state.bot, n);
+  touch();
+  redraw();
+}
+
+function groupSheet(g) {
+  const b = state.bot;
+  const l = g.l;
+  const f = extOf(l).da_folder || (extOf(l).da_folder = { id: g.id, color: g.color, kind: g.kind });
+  const close = sheet('묶음',
+    h('label', { class: 'f' }, '이름'),
+    h('input', { type: 'text', value: l.name, oninput: (ev) => { l.name = ev.target.value; touch(); } }),
+    h('label', { class: 'f' }, '종류'),
+    h('select', { onchange: (ev) => { f.kind = ev.target.value; touch(); } }, Object.entries(GKINDS).map(([k, v]) => h('option', { value: k, selected: f.kind === k }, v))),
+    h('label', { class: 'f' }, '색'),
+    h('div', { class: 'row' }, COLORS.map((c) => h('button', { class: 'swatch' + (f.color === c ? ' on' : ''), style: { background: c }, onclick: (ev) => { f.color = c; touch(); ev.currentTarget.parentNode.querySelectorAll('.swatch').forEach((x) => x.classList.remove('on')); ev.currentTarget.classList.add('on'); } }))),
+    h('label', { class: 'f' }, '어디 안에 둘까요'),
+    h('select', { onchange: (ev) => { setParent(l, ev.target.value || null); touch(); } }, [h('option', { value: '' }, '맨 위'), ...groupsOf(b).filter((x) => x.id !== g.id).map((x) => h('option', { value: x.id, selected: parentOf(l) === x.id }, x.name))]),
+    h('div', { class: 'row', style: { marginTop: '14px' } }, h('div', { class: 'grow' }),
+      h('button', { class: 'btn small danger', onclick: () => {
+        if (!confirm('묶음만 지우고 안의 항목은 한 칸 바깥으로 옮길까요?')) return;
+        for (const x of b.lore) if (parentOf(x) === g.id) setParent(x, parentOf(l));
+        b.lore.splice(b.lore.indexOf(l), 1); touch(); close();
+      } }, '묶음 지우기')),
+  );
+  onClose(redraw);
+}
+
+function tagsSheet() {
+  const b = state.bot;
+  sheet('태그 · 제작자 · 버전',
+    h('label', { class: 'f' }, '태그', h('small', {}, ' · 쉼표로 구분')),
+    h('input', { type: 'text', value: b.tags.join(', '), oninput: (e) => { b.tags = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); touch(); } }),
+    h('label', { class: 'f' }, '제작자'),
+    h('input', { type: 'text', value: b.creator, oninput: (e) => { b.creator = e.target.value; touch(); } }),
+    h('label', { class: 'f' }, '버전'),
+    h('input', { type: 'text', value: b.character_version, oninput: (e) => { b.character_version = e.target.value; touch(); } }));
+  onClose(redraw);
+}
+
+// ----- 그림 -----
+const IKIND = { icon: '대표', emotion: '감정', other: '기타' };
+async function addImages() {
+  const b = state.bot;
+  const files = await pickFile('image/*', true);
+  for (const f of files) {
+    const ext = (f.name.split('.').pop() || 'png').toLowerCase();
+    const kind = b.images.some((x) => x.kind === 'icon') ? 'emotion' : 'icon';
+    b.images.push({ id: crypto.randomUUID(), kind, name: kind === 'icon' ? '대표' : f.name.replace(/\.[^.]+$/, ''), ext, blob: new Blob([await f.arrayBuffer()], { type: f.type || mimeOf(ext) }) });
+  }
+  if (files.length) { touch(); redraw(); }
+}
+function imagesSheet() {
   const b = state.bot;
   const grid = h('div', { class: 'imgs' });
-  const draw = () => grid.replaceChildren(...b.images.map((im, i) => h('div', { class: 'card' },
+  const draw = () => grid.replaceChildren(...b.images.map((im, i) => h('div', { class: 'imgcard' },
     h('img', { src: blobUrl(im), alt: im.name, loading: 'lazy' }),
-    h('select', { style: 'margin-top:6px', onchange: (e) => {
-      if (e.target.value === 'icon') b.images.forEach((o) => { if (o.kind === 'icon') o.kind = 'other'; });
-      im.kind = e.target.value; touch(); draw();
-    } }, Object.entries(KIND).map(([k, v]) => h('option', { value: k, selected: im.kind === k }, v))),
-    h('input', { type: 'text', value: im.name, placeholder: '이름 (예: 웃음)', style: 'margin-top:6px', oninput: (e) => { im.name = e.target.value; touch(); } }),
-    h('button', { class: 'btn small danger', style: 'margin-top:6px;width:100%', onclick: () => { if (confirm('이 그림을 지울까요?')) { b.images.splice(i, 1); touch(); draw(); } } }, '지우기'),
-  )));
+    h('select', { onchange: (e) => { if (e.target.value === 'icon') b.images.forEach((o) => { if (o.kind === 'icon') o.kind = 'other'; }); im.kind = e.target.value; touch(); draw(); } }, Object.entries(IKIND).map(([k, v]) => h('option', { value: k, selected: im.kind === k }, v))),
+    h('input', { type: 'text', value: im.name, placeholder: '이름 (예: 웃음)', oninput: (e) => { im.name = e.target.value; touch(); } }),
+    h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 그림을 지울까요?')) { b.images.splice(i, 1); touch(); draw(); } } }, '지우기'))));
   draw();
-  return [
+  sheet('그림',
     h('div', { class: 'row' },
-      h('button', { class: 'btn primary', onclick: async () => {
-        const files = await pickFile('image/*', true);
-        for (const f of files) {
-          const ext = (f.name.split('.').pop() || 'png').toLowerCase();
-          const kind = b.images.some((x) => x.kind === 'icon') ? 'emotion' : 'icon';
-          b.images.push({ id: crypto.randomUUID(), kind, name: kind === 'icon' ? '대표' : f.name.replace(/\.[^.]+$/, ''), ext, blob: new Blob([await f.arrayBuffer()], { type: f.type || mimeOf(ext) }) });
-        }
-        touch(); draw();
-      } }, '+ 폰에서 그림 넣기'),
-      h('button', { class: 'btn', disabled: true, title: '곧 추가돼요' }, '🎨 공방에서 그리기 (준비 중)'),
-    ),
-    h('p', { class: 'hint' }, '대표 그림은 봇 프로필이에요. 감정 그림은 이름(예: 웃음, 화남)으로 리스 감정 표시에 쓰여요.'),
-    grid,
-  ];
+      h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
+      h('button', { class: 'btn', disabled: true }, '🎨 공방에서 그리기 (준비 중)')),
+    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요.'),
+    grid);
+  onClose(redraw);
 }
 
-// ---------- 내보내기 ----------
-function outTab() {
+// ----- ⋯ 메뉴 -----
+function moreMenu() {
   const b = state.bot;
   const run = (fn, ext) => async () => {
     try { await saveNow(); download(await fn(b), safeName(b.name) + ext); }
     catch (e) { toast(e.message, 5000); }
   };
-  return [
-    h('div', { class: 'card' },
-      h('b', {}, 'charx (추천)'),
-      h('p', { class: 'hint' }, '그림·로어북까지 다 들어가요. 리스·포켓리스·더스크 스튜디오에서 그대로 불러와요.'),
+  const close = sheet('더 보기',
+    h('div', { class: 'menu' },
+      h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
+      h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
+      h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
       b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
-      h('button', { class: 'btn primary', onclick: run(exportCharx, '.charx') }, 'charx 내려받기')),
-    h('div', { class: 'card' },
-      h('b', {}, 'PNG 카드'),
-      h('p', { class: 'hint' }, '대표 그림 안에 봇 정보를 넣은 파일이에요. 다른 앱과도 잘 맞아요.'),
-      h('button', { class: 'btn', onclick: run(exportPng, '.png') }, 'PNG 내려받기')),
-    h('div', { class: 'card' },
-      h('b', {}, 'JSON'),
-      h('p', { class: 'hint' }, '글만 들어가요 (그림 빠짐).'),
-      h('button', { class: 'btn', onclick: run(async (x) => exportJson(x), '.json') }, 'JSON 내려받기')),
-  ];
+      h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
+      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.syncedAt = 0; c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID(), up: false })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
+      h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await sync.markDeleted(b.id); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+    ));
 }
 
-// ---------- 시트(아래에서 올라오는 창) ----------
-function sheet(title, ...body) {
-  const bg = h('div', { class: 'sheet-bg', onclick: (e) => { if (e.target === bg) close(); } });
-  const close = () => bg.remove();
-  bg.append(h('div', { class: 'sheet' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, title), h('button', { class: 'btn small', onclick: close }, '닫기')), ...body));
-  document.body.append(bg);
-  return close;
-}
-
-function busy(btn, on, label) {
-  btn.disabled = on;
-  btn.replaceChildren(...(on ? [h('span', { class: 'spin' }), ' 쓰는 중…'] : [label]));
-}
-
+// ---------- AI ----------
 function botContext(b) {
-  return `이름: ${b.name}\n설명:\n${b.description}\n성격: ${b.personality}\n상황: ${b.scenario}\n로어북 항목: ${b.lore.map((l) => l.name).join(', ')}`;
+  const lore = b.lore.filter((l) => !groupIdOf(l));
+  const gname = new Map(groupsOf(b).map((g) => [g.id, g.name]));
+  return [
+    `이름: ${b.name}`,
+    `설명:\n${b.description}`,
+    `성격: ${b.personality}`,
+    `상황: ${b.scenario}`,
+    `첫 메시지:\n${clip(b.first_mes, 600)}`,
+    `묶음: ${[...gname.values()].join(', ') || '없음'}`,
+    `로어북 항목 (${lore.length}개):\n` + lore.map((l) => `- ${l.name} [${KINDS[kindOf(l)]}${parentOf(l) && gname.get(parentOf(l)) ? ' / ' + gname.get(parentOf(l)) : ''}] 키: ${l.keys.join(', ')} :: ${clip(stripCbs(l.content), 160)}`).join('\n'),
+  ].join('\n');
 }
 
-function draftSheet(existing) {
-  const ta = h('textarea', { placeholder: '예) 조선시대 궁궐을 배경으로, 무뚝뚝하지만 다정한 호위무사 남캐. {{user}}는 몰락한 왕족. 로어북에 궁궐 인물들 넣어줘.' });
-  const go = h('button', { class: 'btn ai', style: 'margin-top:10px;width:100%' }, '✨ 초안 만들기');
-  const note = existing ? h('p', { class: 'hint' }, '지금 봇의 이름·설명·성격·상황·첫 메시지를 새로 쓰고, 로어북 항목은 뒤에 더해요.') : h('p', { class: 'hint' }, '새 봇을 만들어요.');
-  const close = sheet(existing ? 'AI로 봇 다시 쓰기' : 'AI로 새 봇', note, ta, go);
-  go.onclick = async () => {
-    if (!ta.value.trim()) return toast('어떤 봇인지 적어 주세요');
-    busy(go, true);
-    try {
-      const prompt = (existing ? `지금 봇 설정:\n${botContext(existing)}\n\n요청: ` : '') + ta.value;
-      const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM, prompt));
-      const b = existing || newBot();
-      for (const k of ['name', 'description', 'personality', 'scenario', 'first_mes']) if (typeof j[k] === 'string' && j[k]) b[k] = j[k];
-      if (Array.isArray(j.alternate_greetings)) b.alternate_greetings.push(...j.alternate_greetings.filter((x) => typeof x === 'string' && x));
-      addLore(b, j.lore);
-      b.updated = Date.now();
-      await db.putBot(b);
-      close();
-      toast('초안을 만들었어요');
-      state.tab = 'basic';
-      openBot(b.id);
-    } catch (e) {
-      toast(e.message, 6000);
-      busy(go, false, '✨ 초안 만들기');
-    }
-  };
+function aiBar() {
+  const inp = h('textarea', { rows: 1, placeholder: 'AI에게 말로 시키기 — "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
+  const send = h('button', { class: 'send', 'aria-label': '보내기' }, '↑');
+  send.onclick = () => aiEdit(inp.value, send, inp);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
+  return h('div', { class: 'aibar' }, h('span', { class: 'chip' }, '전체'), inp, send);
+}
+function aiPrefill(text) {
+  const inp = document.querySelector('.aibar textarea');
+  if (inp) { inp.value = text; inp.focus(); inp.setSelectionRange(text.length, text.length); }
 }
 
-function addLore(b, arr) {
-  if (!Array.isArray(arr)) return 0;
-  let n = 0;
-  for (const x of arr) {
-    if (!x || typeof x.content !== 'string') continue;
-    b.lore.push({ ...newLore(), name: String(x.name || ''), keys: Array.isArray(x.keys) ? x.keys.map(String) : [], content: x.content, constant: !!x.constant });
-    n++;
+async function aiCreate(text, btn) {
+  if (!text.trim()) return toast('어떤 봇인지 적어 주세요');
+  busy(btn, true);
+  try {
+    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT, text));
+    const b = newBot();
+    for (const k of ['name', 'description', 'personality', 'scenario', 'first_mes']) if (typeof j[k] === 'string' && j[k]) b[k] = j[k];
+    if (Array.isArray(j.alternate_greetings)) b.alternate_greetings.push(...j.alternate_greetings.filter((x) => typeof x === 'string' && x));
+    for (const x of j.lore || []) applyChange(b, { op: 'lore_add', ...x });
+    b.updated = Date.now();
+    await db.putBot(b);
+    toast('초안을 만들었어요');
+    openBot(b.id);
+  } catch (e) {
+    toast(e.message, 6000);
+    busy(btn, false, '✨ AI로 만들기');
   }
-  return n;
 }
 
-function loreAiSheet(redraw) {
+function findLore(b, name) {
+  const n = String(name || '').trim();
+  return b.lore.find((l) => !groupIdOf(l) && l.name === n) || b.lore.find((l) => !groupIdOf(l) && l.name.replace(/\s/g, '') === n.replace(/\s/g, ''));
+}
+function groupIdFor(b, name) {
+  if (!name) return null;
+  const g = findGroupByName(b, name);
+  return g ? g.id : addGroup(b, String(name).trim()).ext.da_folder.id;
+}
+function applyChange(b, c) {
+  const keys = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : String(v || '').split(',').map((s) => s.trim()).filter(Boolean));
+  if (c.op === 'set' && FIELDS[c.field] && typeof c.value === 'string') b[c.field] = c.value;
+  else if (c.op === 'greeting_add' && c.value) b.alternate_greetings.push(String(c.value));
+  else if (c.op === 'group_add' && c.name) { if (!findGroupByName(b, c.name)) addGroup(b, c.name, GKINDS[c.kind] ? c.kind : 'group'); }
+  else if (c.op === 'lore_add' && typeof c.content === 'string') {
+    const l = { ...newLore(), name: String(c.name || ''), keys: keys(c.keys), content: c.content, constant: !!c.constant };
+    l.ext.da_kind = KINDS[c.kind] ? c.kind : 'setting';
+    const gid = groupIdFor(b, c.group);
+    if (gid) l.ext.da_parent = gid;
+    b.lore.push(l);
+  } else if (c.op === 'lore_edit') {
+    const l = findLore(b, c.target || c.name);
+    if (!l) return false;
+    if (c.name && c.target && c.name !== c.target) l.name = String(c.name);
+    if (c.keys) l.keys = keys(c.keys);
+    if (typeof c.content === 'string') l.content = c.content;
+    if (typeof c.constant === 'boolean') l.constant = c.constant;
+    if (c.kind && KINDS[c.kind]) extOf(l).da_kind = c.kind;
+    if (c.group !== undefined) setParent(l, groupIdFor(b, c.group));
+  } else if (c.op === 'lore_delete') {
+    const l = findLore(b, c.target || c.name);
+    if (!l) return false;
+    b.lore.splice(b.lore.indexOf(l), 1);
+  } else return false;
+  return true;
+}
+function describe(b, c) {
+  if (c.op === 'set') return { t: `${FIELDS[c.field] || c.field} 바꾸기`, before: b[c.field] || '', after: c.value };
+  if (c.op === 'greeting_add') return { t: '다른 첫 메시지 추가', before: '', after: c.value };
+  if (c.op === 'group_add') return { t: `묶음 추가: ${c.name}`, before: '', after: GKINDS[c.kind] || '그룹' };
+  if (c.op === 'lore_add') return { t: `로어북 추가: ${c.name}`, before: '', after: `[${KINDS[c.kind] || '설정'}${c.group ? ' / ' + c.group : ''}] 키: ${[].concat(c.keys || []).join(', ')}\n${c.content}` };
+  if (c.op === 'lore_edit') { const l = findLore(b, c.target || c.name); return { t: `로어북 고치기: ${c.target || c.name}${l ? '' : ' (못 찾음)'}`, before: l ? `키: ${l.keys.join(', ')}\n${l.content}` : '', after: `키: ${[].concat(c.keys || (l ? l.keys : [])).join(', ')}\n${typeof c.content === 'string' ? c.content : l ? l.content : ''}` }; }
+  if (c.op === 'lore_delete') { const l = findLore(b, c.target || c.name); return { t: `로어북 지우기: ${c.target || c.name}${l ? '' : ' (못 찾음)'}`, before: l ? l.content : '', after: '' }; }
+  return { t: '알 수 없는 변경', before: '', after: JSON.stringify(c) };
+}
+
+function snapshot() { state.undo = structuredClone(state.bot); }
+function undoNow() {
+  if (!state.undo) return;
+  state.bot = state.undo;
+  state.undo = null;
+  touch();
+  redraw();
+  toast('되돌렸어요');
+}
+
+async function aiEdit(text, btn, inp) {
   const b = state.bot;
-  const ta = h('textarea', { placeholder: '예) 궁궐의 주요 장소 5곳, 또는 {{char}}의 과거 사건' });
-  const go = h('button', { class: 'btn ai', style: 'margin-top:10px;width:100%' }, '✨ 항목 만들기');
-  const close = sheet('AI로 로어북 항목 만들기', ta, go);
-  go.onclick = async () => {
-    if (!ta.value.trim()) return toast('무엇을 만들지 적어 주세요');
-    busy(go, true);
-    try {
-      const prompt = `봇 설정:\n${botContext(b)}\n\n요청: ${ta.value}`;
-      const j = ai.extractJson(await ai.chat(state.settings, ai.LORE_SYSTEM, prompt));
-      const n = addLore(b, j.lore);
-      touch();
-      close();
-      toast(`${n}개 항목을 더했어요`);
-      redraw();
-    } catch (e) {
-      toast(e.message, 6000);
-      busy(go, false, '✨ 항목 만들기');
-    }
-  };
+  if (!text.trim()) return toast('무엇을 할지 적어 주세요');
+  btn.disabled = true;
+  btn.replaceChildren(h('span', { class: 'spin' }));
+  try {
+    const j = ai.extractJson(await ai.chat(state.settings, ai.EDIT_SYSTEM, `지금 봇:\n${botContext(b)}\n\n요청: ${text}`));
+    const changes = Array.isArray(j.changes) ? j.changes : [];
+    if (!changes.length) throw new Error('AI가 바꿀 내용을 안 줬어요' + (j.summary ? ': ' + j.summary : ''));
+    inp.value = '';
+    if (state.settings.autoApply) {
+      snapshot();
+      let n = 0;
+      for (const c of changes) if (applyChange(b, c)) n++;
+      touch(); redraw();
+      toast(`${n}가지 바꿨어요`, 8000, ['되돌리기', undoNow]);
+    } else reviewSheet(j.summary || '', changes);
+  } catch (e) {
+    toast(e.message, 6000);
+  }
+  btn.disabled = false;
+  btn.replaceChildren('↑');
+}
+
+function reviewSheet(summary, changes) {
+  const b = state.bot;
+  const picks = changes.map(() => true);
+  const close = sheet('AI가 바꿀 내용',
+    summary && h('p', {}, summary),
+    changes.map((c, i) => {
+      const d = describe(b, c);
+      return h('div', { class: 'diff' },
+        h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { picks[i] = e.target.checked; } }), h('b', { class: 'grow' }, d.t)),
+        d.before && h('pre', { class: 'del' }, cut(d.before, 1500)),
+        d.after && h('pre', { class: 'add' }, cut(d.after, 3000)));
+    }),
+    h('label', { class: 'row', style: { margin: '10px 0' } }, h('input', { type: 'checkbox', checked: !!state.settings.autoApply, onchange: (e) => { state.settings.autoApply = e.target.checked; saveSettings(); } }), ' 다음부터 바로 적용 (확인 없이)'),
+    h('button', { class: 'btn primary', style: { width: '100%' }, onclick: () => {
+      snapshot();
+      let n = 0;
+      changes.forEach((c, i) => { if (picks[i] && applyChange(b, c)) n++; });
+      touch(); close(); redraw();
+      toast(`${n}가지 적용했어요`, 8000, ['되돌리기', undoNow]);
+    } }, '적용'),
+  );
 }
 
 function rewriteSheet(label, get, set) {
-  const ta = h('textarea', { placeholder: '예) 더 길고 자세하게 / 말투를 반말로 / 문장 다듬기' });
-  const go = h('button', { class: 'btn ai', style: 'margin-top:10px;width:100%' }, '✨ 다듬기');
+  const ta = h('textarea', { placeholder: '예) 더 길고 자세하게 / 반말로 / 문장만 다듬기' });
+  const go = h('button', { class: 'btn ai', style: { marginTop: '10px', width: '100%' } }, '✨ 다듬기');
   const close = sheet(`다듬기: ${label}`, ta, go);
   go.onclick = async () => {
     busy(go, true);
@@ -431,8 +689,7 @@ function rewriteSheet(label, get, set) {
       const before = get();
       set(text);
       close();
-      toast('다듬었어요');
-      showUndo(() => set(before));
+      toast('다듬었어요', 8000, ['되돌리기', () => { set(before); }]);
     } catch (e) {
       toast(e.message, 6000);
       busy(go, false, '✨ 다듬기');
@@ -440,58 +697,108 @@ function rewriteSheet(label, get, set) {
   };
 }
 
-function showUndo(fn) {
-  const t = document.getElementById('toast');
-  setTimeout(() => {
-    t.replaceChildren('다듬었어요 ', h('button', { class: 'btn small', onclick: () => { fn(); t.hidden = true; } }, '되돌리기'));
-    t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.hidden = true), 8000);
-  }, 50);
+// ---------- 시험 대화 (간이: 키워드 로어북 + 글 조립) ----------
+const CHAT_RULES = '너는 아래 캐릭터를 연기하는 롤플레이 작가야. {{user}}의 대사나 행동은 쓰지 말고, {{char}}와 세계의 반응만 소설체로 써.';
+const fill = (s, b, user) => String(s || '').replace(/\{\{char\}\}/gi, b.name || '캐릭터').replace(/\{\{user\}\}/gi, user);
+function buildPrompt(b, msgs, user) {
+  const recent = msgs.slice(-6).map((m) => m.text).join('\n');
+  const active = b.lore.filter((l) => !groupIdOf(l) && l.enabled !== false && (isAlways(l) || litBy(l, recent)))
+    .sort((x, y) => (y.order || 0) - (x.order || 0));
+  const lore = active.map((l) => stripCbs(l.content).replace(/^@@.*$/gm, '').trim()).filter(Boolean);
+  const sys = [b.system_prompt || CHAT_RULES, `# {{char}}\n${b.description}`, b.personality && `성격: ${b.personality}`, b.scenario && `상황: ${b.scenario}`,
+    lore.length && `# 참고 설정\n${lore.join('\n\n')}`, b.mes_example && `# 대화 예시\n${b.mes_example}`, b.post_history_instructions].filter(Boolean).join('\n\n');
+  return { sys: fill(sys, b, user), active };
+}
+function testChat() {
+  const b = state.bot;
+  const user = state.settings.persona || '나';
+  const greets = [b.first_mes, ...b.alternate_greetings].filter(Boolean);
+  let gi = 0;
+  const msgs = greets.length ? [{ role: 'assistant', text: greets[0] }] : [];
+  const log = h('div', { class: 'chatlog' });
+  const info = h('div', { class: 'hint' });
+  const draw = () => {
+    log.replaceChildren(...msgs.map((m, i) => h('div', { class: 'msg ' + m.role },
+      h('div', { class: 'who' }, m.role === 'user' ? user : b.name || '봇',
+        i === 0 && m.role === 'assistant' && greets.length > 1 && msgs.length === 1 && h('span', { class: 'gsw' },
+          h('button', { class: 'btn small', onclick: () => { gi = (gi - 1 + greets.length) % greets.length; msgs[0].text = greets[gi]; draw(); } }, '‹'), ` ${gi + 1}/${greets.length} `,
+          h('button', { class: 'btn small', onclick: () => { gi = (gi + 1) % greets.length; msgs[0].text = greets[gi]; draw(); } }, '›'))),
+      h('div', { class: 'txt' }, fill(m.text, b, user).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p)>/gi, '\n').replace(/<[^>]+>/g, '')))));
+    log.scrollTop = log.scrollHeight;
+  };
+  const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기` });
+  const send = h('button', { class: 'btn primary' }, '보내기');
+  const reply = async () => {
+    const { sys, active } = buildPrompt(b, msgs, user);
+    info.textContent = `켜진 로어북: ${active.map((l) => l.name).join(', ') || '없음'}`;
+    send.disabled = true;
+    const wait = { role: 'assistant', text: '…' };
+    msgs.push(wait); draw();
+    try {
+      const turns = msgs.slice(0, -1).map((m) => ({ role: m.role, text: fill(m.text, b, user) }));
+      if (!turns.length || turns[0].role !== 'user') turns.unshift({ role: 'user', text: '(대화 시작)' });
+      wait.text = (await ai.chat(state.settings, sys, turns, { maxTokens: 2000 })).trim() || '(빈 답)';
+    } catch (e) { msgs.pop(); toast(e.message, 6000); }
+    send.disabled = false; draw();
+  };
+  send.onclick = () => { if (!inp.value.trim()) return; msgs.push({ role: 'user', text: inp.value }); inp.value = ''; draw(); reply(); };
+  sheet(`시험 대화 · ${b.name || '봇'}`,
+    h('p', { class: 'hint' }, '간이 시험이에요: 키워드로 로어북을 켜고 글을 조립해 Vertex AI로 답해요. 리스의 정규식·트리거·더스크 규칙은 돌지 않아요.'),
+    log, info,
+    h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
+    h('div', { class: 'row', style: { marginTop: '6px' } },
+      h('button', { class: 'btn small', onclick: () => { if (msgs.length > 1 && msgs[msgs.length - 1].role === 'assistant') { msgs.pop(); reply(); } } }, '↻ 다시 생성'),
+      h('button', { class: 'btn small', onclick: () => { msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[gi] }] : [])); info.textContent = ''; draw(); } }, '처음부터')));
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
+  draw();
 }
 
 // ---------- 설정 ----------
 function settingsSheet() {
   const s = state.settings;
+  s.provider = 'vertex';
   const saInfo = h('p', { class: 'hint' }, s.sa ? `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})` : '아직 안 넣었어요.');
-  const vertexBox = h('div', {},
-    h('label', { class: 'f' }, '서비스 계정 JSON'),
-    saInfo,
-    h('button', { class: 'btn', onclick: async () => {
-      const [f] = await pickFile('.json,application/json');
-      if (!f) return;
-      try { s.sa = ai.parseServiceAccount(await f.text()); await saveSettings(); saInfo.textContent = `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})`; toast('넣었어요'); }
-      catch (e) { toast(e.message, 5000); }
-    } }, 'JSON 파일 고르기'),
-    h('label', { class: 'f' }, '지역', h('small', {}, ' · 보통 global, 안 되면 us-east5 등')),
-    h('input', { type: 'text', value: s.region || 'global', oninput: (e) => { s.region = e.target.value; saveSettings(); } }),
-    h('label', { class: 'f' }, '모델 이름', h('small', {}, ' · Vertex 모델 정원에서 쓰는 이름 그대로')),
-    h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro (Claude 모델도 이름 그대로 적으면 돼요)', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
-    h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))),
-  );
-  const syncBox = h('div', { class: 'card', style: 'margin-top:18px' },
-    h('b', {}, '☁︎ 기기 간 동기화'),
-    h('p', { class: 'hint' }, '같은 JSON과 버킷 이름을 폰·집 PC·회사 PC에 넣으면 봇이 자동으로 맞춰져요. 비우면 이 기기에만 저장해요.'),
-    h('label', { class: 'f' }, '구글 클라우드 저장소 버킷 이름'),
-    h('input', { type: 'text', value: s.bucket || '', placeholder: '예) gongbang-bots-1234', oninput: (e) => { s.bucket = e.target.value.trim(); saveSettings(); } }),
-    h('button', { class: 'btn', style: 'margin-top:8px', onclick: async (e) => {
-      const btn = e.currentTarget; busy(btn, true);
-      try { await sync.testBucket(s); await runSync({ quiet: false }); }
-      catch (err) { toast(err.message, 7000); }
-      busy(btn, false, '지금 동기화');
-    } }, '지금 동기화'),
-  );
-  const test = h('button', { class: 'btn ai', style: 'margin-top:16px;width:100%' }, '연결 시험');
+  const test = h('button', { class: 'btn ai', style: { marginTop: '12px', width: '100%' } }, '연결 시험');
   test.onclick = async () => {
     busy(test, true);
     try { const r = await ai.chat(s, '짧게 답해.', '안녕? 한 문장으로 인사해 줘.', { maxTokens: 200 }); toast('연결됨: ' + r.slice(0, 60), 5000); }
     catch (e) { toast(e.message, 7000); }
     busy(test, false, '연결 시험');
   };
-  s.provider = 'vertex';
-  sheet('설정 · AI 연결 (Vertex AI)',
-    vertexBox, test, syncBox,
-    h('p', { class: 'hint', style: 'margin-top:16px' }, '서비스 계정 JSON은 이 브라우저에만 저장되고, 구글 말고 다른 곳으로 보내지 않아요.'),
+  sheet('설정',
+    h('div', { class: 'card' },
+      h('b', {}, 'AI 연결 (Vertex AI)'),
+      h('label', { class: 'f' }, '서비스 계정 JSON'),
+      saInfo,
+      h('button', { class: 'btn', onclick: async () => {
+        const [f] = await pickFile('.json,application/json');
+        if (!f) return;
+        try { s.sa = ai.parseServiceAccount(await f.text()); await saveSettings(); saInfo.textContent = `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})`; toast('넣었어요'); }
+        catch (e) { toast(e.message, 5000); }
+      } }, 'JSON 파일 고르기'),
+      h('label', { class: 'f' }, '지역', h('small', {}, ' · 보통 global, Claude 모델은 us-east5 등')),
+      h('input', { type: 'text', value: s.region || 'global', oninput: (e) => { s.region = e.target.value; saveSettings(); } }),
+      h('label', { class: 'f' }, '모델 이름', h('small', {}, ' · Vertex 모델 정원에 적힌 이름 그대로')),
+      h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
+      h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))),
+      test),
+    h('div', { class: 'card' },
+      h('b', {}, '☁︎ 기기 간 동기화'),
+      h('p', { class: 'hint' }, '같은 JSON과 버킷 이름을 폰·집 PC·회사 PC에 넣으면 봇이 자동으로 맞춰져요. 비우면 이 기기에만 저장해요.'),
+      h('label', { class: 'f' }, '구글 클라우드 저장소 버킷 이름'),
+      h('input', { type: 'text', value: s.bucket || '', placeholder: '예) gongbang-bots-1234', oninput: (e) => { s.bucket = e.target.value.trim(); saveSettings(); } }),
+      h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
+        const btn = e.currentTarget; busy(btn, true);
+        try { await sync.testBucket(s); await runSync({ quiet: false }); }
+        catch (err) { toast(err.message, 7000); }
+        busy(btn, false, '지금 동기화');
+      } }, '지금 동기화')),
+    h('div', { class: 'card' },
+      h('b', {}, '작업'),
+      h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
+      h('input', { type: 'text', value: s.persona || '', placeholder: '나', oninput: (e) => { s.persona = e.target.value; saveSettings(); } }),
+      h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoApply, onchange: (e) => { s.autoApply = e.target.checked; saveSettings(); } }), ' AI 바꿀 내용을 확인 없이 바로 적용')),
+    h('p', { class: 'hint' }, '서비스 계정 JSON은 이 브라우저에만 저장되고, 구글 말고 다른 곳으로 보내지 않아요.'),
   );
 }
 

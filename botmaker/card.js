@@ -27,7 +27,7 @@ export function newBot() {
 }
 
 export function newLore() {
-  return { id: crypto.randomUUID(), name: '', keys: [], content: '', enabled: true, constant: false, order: 100 };
+  return { id: crypto.randomUUID(), name: '', keys: [], content: '', enabled: true, constant: false, order: 100, ext: {} };
 }
 
 // 리스·포켓은 enabled:false를 무시해서 '끔'은 본문 맨 앞 @@dont_activate 로도 적어요 (더스크와 같은 방식)
@@ -75,7 +75,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
       extensions: ((extra.data && extra.data.character_book) || {}).extensions || {},
       entries: bot.lore.map((l, i) => {
         const r = l.risu || {};
-        const ext = { ...((l.raw && l.raw.extensions) || r.extentions || {}) };
+        const ext = { ...(l.ext || (l.raw && l.raw.extensions) || r.extentions || {}) };
         return {
           ...(l.raw || {}),
           keys: l.keys,
@@ -142,6 +142,7 @@ export function fromCardJson(card, files = {}) {
       constant: !!e.constant,
       order: Number(e.insertion_order) || 0,
       folder: e.mode === 'folder',
+      ext: { ...(e.extensions || {}) },
       raw: e,
     }; });
   }
