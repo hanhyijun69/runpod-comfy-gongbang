@@ -3,7 +3,7 @@
 // 트리거가 그 꼬리표를 읽어 채팅 안 상태를 고치고, 채팅 로어북에 "최신" 항목을 써 넣고, 꼬리표는 지워요.
 // AI를 따로 부르지 않아요 (lowLevelAccess 필요 없음).
 
-const TAGS = { items: 'gb-item', tier: 'gb-tier' };
+const TAGS = { items: 'gb-item', tier: 'gb-tier', status: 'gb-status' };
 
 function luaLong(s) {
   let eq = '==';
@@ -27,6 +27,14 @@ export function autoRuleEntry(kind, seed) {
       '- new: 처음 나온 아이템·장비·스킬',
       '- learn: 누군가 스킬을 새로 익히거나 이어받음',
     ].join('\n');
+  } else if (kind === 'status') {
+    const f = seed.fields || [];
+    content = [
+      '[인물 상태 자동 기록]',
+      `이야기에서 인물의 ${f.join('·')}이(가) 바뀐 답변에만, 답변 맨 끝에 아래 꼬리표를 한 번 붙여. 바뀐 인물·바뀐 칸만 써. 바뀐 게 없으면 붙이지 마. 꼬리표는 화면에 보이지 않으니 본문에서 말하지 마.`,
+      `<${tag}>{"인물 이름":{${f.map((x) => `"${x}":"짧게"`).join(',')}}}</${tag}>`,
+      '각 칸은 열 글자 안팎으로 짧게. 다 나았거나 없어졌으면 빈 칸("")으로.',
+    ].join('\n');
   } else {
     content = [
       '[티어 자동 기록]',
@@ -36,7 +44,7 @@ export function autoRuleEntry(kind, seed) {
     ].join('\n');
   }
   return {
-    key: '', secondkey: '', comment: kind === 'items' ? '[도감] 자동 기록 규칙' : '[티어] 자동 기록 규칙',
+    key: '', secondkey: '', comment: { items: '[도감] 자동 기록 규칙', tier: '[티어] 자동 기록 규칙', status: '[상태] 자동 기록 규칙' }[kind],
     content, mode: 'normal', insertorder: 900, alwaysActive: true, selective: false, useRegex: false,
     extentions: { gongbang_rule: kind },
   };
@@ -45,7 +53,7 @@ export function autoRuleEntry(kind, seed) {
 // 모듈 trigger 배열에 넣을 항목
 export function autoTrigger(kind, seed) {
   return {
-    comment: kind === 'items' ? '공방 도감 자동 반영' : '공방 티어 자동 반영',
+    comment: { items: '공방 도감 자동 반영', tier: '공방 티어 자동 반영', status: '공방 인물 상태판' }[kind],
     type: 'output',
     conditions: [],
     effect: [{ type: 'triggerlua', code: luaCode(kind, seed) }],
@@ -76,10 +84,14 @@ local function stripTags(text)
   return text
 end
 
-listenEdit('editDisplay', function(id, value)
+listenEdit('editDisplay', function(id, value, meta)
   if type(value) ~= 'string' then return value end
   local v = stripTags(value)
   v = v:gsub('%s*<${pat}>.*$', '')
+  if extraDisplay then
+    local ok, r = pcall(extraDisplay, id, v, meta)
+    if ok and type(r) == 'string' then v = r end
+  end
   return v
 end)
 
@@ -219,6 +231,75 @@ function writeLore(id, s)
       upsertLocalLoreBook(id, '[도감·최신] ' .. it.name, '(최신) ' .. itemText(it), { alwaysActive = false, insertOrder = 950, key = it.name })
     end
   end
+end
+`;
+  if (kind === 'status') return common + `
+local function has(list, n) for _, x in ipairs(list) do if x == n then return true end end return false end
+
+function apply(s, op)
+  local c = false
+  s.people = type(s.people) == 'table' and s.people or {}
+  s.order = type(s.order) == 'table' and s.order or {}
+  for who, vals in pairs(op) do
+    who = trim(who)
+    if who ~= '' and type(vals) == 'table' then
+      local cur = s.people[who]
+      if type(cur) ~= 'table' then cur = {} end
+      for k, v in pairs(vals) do
+        k = trim(k)
+        if has(s.fields, k) then
+          v = trim(v)
+          if str(cur[k]) ~= v then cur[k] = v c = true end
+        end
+      end
+      s.people[who] = cur
+      if not has(s.order, who) then s.order[#s.order + 1] = who end
+    end
+  end
+  return c
+end
+
+local function rows(s)
+  local out = {}
+  for _, who in ipairs(s.order or {}) do
+    local p = (s.people or {})[who]
+    if type(p) == 'table' then
+      local parts = {}
+      for _, f in ipairs(s.fields) do
+        if str(p[f]) ~= '' then parts[#parts + 1] = { f, str(p[f]) } end
+      end
+      if #parts > 0 then out[#out + 1] = { who, parts } end
+    end
+  end
+  return out
+end
+
+function writeLore(id, s)
+  local lines = { '인물 상태 최신 (이야기 진행으로 바뀐 내용, 이걸 따라):' }
+  for _, r in ipairs(rows(s)) do
+    local p = {}
+    for _, x in ipairs(r[2]) do p[#p + 1] = x[1] .. ' ' .. x[2] end
+    lines[#lines + 1] = '- ' .. r[1] .. ': ' .. table.concat(p, ' / ')
+  end
+  upsertLocalLoreBook(id, '[상태·최신] 인물 상태', table.concat(lines, '\\n'), { alwaysActive = true, insertOrder = 950, key = '' })
+end
+
+local function esc(x) return (str(x):gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;')) end
+function extraDisplay(id, v, meta)
+  if type(meta) ~= 'table' or meta.index == nil then return v end
+  if tonumber(meta.index) ~= getChatLength(id) - 1 then return v end
+  local s = loadState(id)
+  if s.show == false then return v end
+  local rs = rows(s)
+  if #rs == 0 then return v end
+  local html = { '<div style="margin-top:12px;border:1px solid rgba(142,125,255,.45);border-radius:12px;padding:8px 12px;font-size:.88em;line-height:1.6;background:rgba(142,125,255,.08)"><div style="font-weight:700;margin-bottom:2px">📋 인물 상태</div>' }
+  for _, r in ipairs(rs) do
+    local p = {}
+    for _, x in ipairs(r[2]) do p[#p + 1] = '<span style="opacity:.7">' .. esc(x[1]) .. '</span> ' .. esc(x[2]) end
+    html[#html + 1] = '<div><b>' .. esc(r[1]) .. '</b> · ' .. table.concat(p, ' · ') .. '</div>'
+  end
+  html[#html + 1] = '</div>'
+  return v .. '\\n\\n' .. table.concat(html, '')
 end
 `;
   return common + `
