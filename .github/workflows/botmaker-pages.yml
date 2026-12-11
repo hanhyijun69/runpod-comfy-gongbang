@@ -16,11 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # 만들기와 올리기를 나눠요: 한 작업 안에서 바로 올리면 GitHub가 방금 올린 묶음을 아직 못 찾아 가끔 실패해요.
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,5 +30,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: botmaker
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 묶음이 보일 때까지 잠깐 기다리기
+        run: sleep 20
       - id: deployment
         uses: actions/deploy-pages@v4
