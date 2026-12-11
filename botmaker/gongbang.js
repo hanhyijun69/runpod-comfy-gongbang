@@ -1,0 +1,75 @@
+// 런팟 Comfy공방에 그림 맡기기 (런팟을 켰을 때만).
+// 공방 8080 주소의 /api/dusk/* 통로(patches/dusk_bridge.py)를 비밀번호 헤더로 불러요.
+// 런팟 auth_proxy 가 이 페이지 주소(github.io)에서 오는 요청을 허락해야 해요(GONGBANG_CORS_ORIGINS).
+
+export const SCENES = [
+  { name: '대표', prompt: 'upper body, looking at viewer, smile, simple background', kind: 'icon' },
+  { name: '기본', prompt: 'upper body, looking at viewer, neutral expression, simple background', kind: 'emotion' },
+  { name: '웃음', prompt: 'upper body, looking at viewer, smile, happy, simple background', kind: 'emotion' },
+  { name: '화남', prompt: 'upper body, looking at viewer, angry, frown, simple background', kind: 'emotion' },
+  { name: '슬픔', prompt: 'upper body, looking at viewer, sad, tears, simple background', kind: 'emotion' },
+  { name: '놀람', prompt: 'upper body, looking at viewer, surprised, open mouth, simple background', kind: 'emotion' },
+  { name: '부끄러움', prompt: 'upper body, looking at viewer, blush, embarrassed, simple background', kind: 'emotion' },
+  { name: '전신', prompt: 'full body, standing, looking at viewer, simple background', kind: 'other' },
+];
+
+function base(s) {
+  const u = String(s.podUrl || '').trim().replace(/\/+$/, '');
+  if (!u) throw new Error('⚙︎ 설정에서 공방 주소를 넣어 주세요');
+  return /^https?:\/\//.test(u) ? u : 'https://' + u;
+}
+async function call(s, path, opts = {}) {
+  let res;
+  try {
+    res = await fetch(base(s) + path, { ...opts, headers: { ...(opts.headers || {}), 'X-Gongbang-Password': s.podPassword || '' } });
+  } catch {
+    throw new Error('공방에 닿지 않아요. 런팟이 켜져 있는지, 주소가 맞는지 봐 주세요');
+  }
+  if (res.status === 401) throw new Error('공방 비밀번호가 맞지 않아요');
+  if (res.status === 502 || res.status === 503) throw new Error('공방이 아직 켜지는 중이에요. 잠시 뒤 다시 해 주세요');
+  return res;
+}
+async function json(s, path, opts) {
+  const res = await call(s, path, opts);
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.success === false) throw new Error(j.error || `공방 오류 (${res.status})`);
+  return j;
+}
+
+export async function health(s) { return json(s, '/api/dusk/health'); }
+
+// look: {appearance: "태그, 태그", outfits: [{name, tags}]}
+export async function startJob(s, { character, look, outfit, scenes, meta }) {
+  const o = (look.outfits || []).find((x) => x.name === outfit) || { name: outfit || 'default', tags: '' };
+  return json(s, '/api/dusk/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      character,
+      appearance: look.appearance || '',
+      outfits: [{ name: o.name || 'default', tags: o.tags || '' }],
+      scenes: scenes.map((sc) => ({ name: sc.name, prompt: sc.prompt, size: 'portrait' })),
+      meta: { from: 'botmaker', ...(meta || {}) },
+    }),
+  });
+}
+
+export async function jobStatus(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id)); }
+export async function cancelJob(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); }
+
+export async function fetchImage(s, character, item) {
+  const file = item.file || (item.result && item.result.filename);
+  if (!file) throw new Error('그림 파일 이름이 없어요');
+  const seg = (x) => encodeURIComponent(String(x));
+  const path = `/api/asset_mode/characters/${seg(character)}/outfits/${seg(item.outfit)}/expressions/${seg(item.scene)}/images/${seg(String(file).split('/').pop())}`;
+  const res = await call(s, path);
+  if (!res.ok) throw new Error(`그림을 받지 못했어요 (${res.status})`);
+  return res.blob();
+}
+
+export const LOOK_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 캐릭터 태그 작가야.
+캐릭터 설정을 읽고 그 인물의 겉모습 태그를 영어 Danbooru 태그로 만들어.
+반드시 JSON 하나만 답해: {"appearance": "1girl, long hair, silver hair, blue eyes, ...", "outfits": [{"name": "평소", "tags": "school uniform, red ribbon, holding sword, ..."}]}
+- appearance: 성별·나이대·머리(길이·색·모양)·눈 색·체형·피부·종족 특징처럼 옷을 갈아입어도 안 바뀌는 것만.
+- outfits: 상황별 옷차림 1~3개. 이름은 한국어(평소, 전투, 잠옷 등). 들고 다니는 무기·장신구·소품(sword, earrings, glasses 등)도 그 옷차림 태그에 넣어.
+- 설정에 없는 건 지어내지 말고, 정보가 적으면 무난한 태그로.`;
