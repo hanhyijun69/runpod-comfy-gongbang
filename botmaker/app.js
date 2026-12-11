@@ -210,9 +210,9 @@ async function openBot(id) {
 function renderBot() {
   const b = state.bot;
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -335,6 +335,194 @@ function mapView() {
   );
 }
 
+// ----- 💡 보드: 아이디어 메모·인물/장소를 자유롭게 놓고 관계를 선으로 잇기 -----
+// 저장: b.board = { notes:[{id,text,x,y,color}], pos:{[로어북 id]:{x,y}}, links:[{id,a,b,label}] }
+// 관계 선은 "🔗 인물 관계" 로어북으로 리스에도 들어가요(그 인물 이름이 나오면 켜짐).
+const NOTE_COLORS = ['#fff3b0', '#ffd8c2', '#d4f5dd', '#d6e8ff', '#eadcff'];
+const bidOf = (l) => (extOf(l).gongbang_bid ||= l.id);
+const boardOf = (b) => { const bd = (b.board ||= {}); bd.notes ||= []; bd.pos ||= {}; bd.links ||= []; return bd; };
+const boardState = { x: 16, y: 56, z: innerWidth < 600 ? 0.75 : 1, linking: null, linkMode: false, all: false };
+function boardItems(b) {
+  const bd = boardOf(b);
+  const lore = b.lore.filter((l) => !groupIdOf(l) && !extOf(l).gongbang_era_rule && !extOf(l).gongbang_place_rule && !extOf(l).gongbang_links_rule
+    && (boardState.all || ['person', 'place'].includes(kindOf(l)) || bd.pos[bidOf(l)]));
+  const people = peopleFor(b);
+  const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
+  let auto = 0;
+  const place = (id, kind) => {
+    if (!bd.pos[id]) { const n = auto++; bd.pos[id] = { x: 20 + (n % 4) * 190, y: (kind === 'place' ? 300 : 20) + Math.floor(n / 4) * 150 }; }
+    return bd.pos[id];
+  };
+  const main = people[0];
+  const mainItem = { id: '@main', kind: 'main', img: main.img, pos: place('@main', 'person'), name: main.name };
+  const items = [mainItem, ...lore.map((l) => ({ id: bidOf(l), kind: kindOf(l), l, img: kindOf(l) === 'person' ? img(l) : null, pos: place(bidOf(l), kindOf(l)) }))];
+  for (const n of bd.notes) items.push({ id: n.id, kind: 'note', n, pos: n });
+  return items;
+}
+function boardView() {
+  const b = state.bot;
+  const bd = boardOf(b);
+  const items = boardItems(b);
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const plane = h('div', { class: 'bplane' });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'blinks'); svg.setAttribute('width', '4000'); svg.setAttribute('height', '4000');
+  const els = new Map();
+  const nameOf = (it) => it.kind === 'main' ? it.name : it.kind === 'note' ? clip(it.n.text, 20) : it.l.name || '(이름 없음)';
+  const center = (id) => { const el = els.get(id), it = byId.get(id); return el && it ? { x: it.pos.x + el.offsetWidth / 2, y: it.pos.y + el.offsetHeight / 2 } : null; };
+  const drawLinks = () => {
+    svg.replaceChildren();
+    for (const k of bd.links) {
+      const a = center(k.a), c = center(k.b);
+      if (!a || !c) continue;
+      const line = document.createElementNS(svg.namespaceURI, 'line');
+      Object.entries({ x1: a.x, y1: a.y, x2: c.x, y2: c.y, class: 'bline' }).forEach(([key, v]) => line.setAttribute(key, v));
+      svg.append(line);
+    }
+    plane.querySelectorAll('.blabel').forEach((x) => x.remove());
+    for (const k of bd.links) {
+      const a = center(k.a), c = center(k.b);
+      if (!a || !c) continue;
+      plane.append(h('button', { class: 'blabel', style: { left: (a.x + c.x) / 2 + 'px', top: (a.y + c.y) / 2 + 'px' }, onclick: (e) => { e.stopPropagation(); linkSheet(k); } }, k.label || '관계'));
+    }
+  };
+  const status = h('div', { class: 'bstatus' });
+  const setStatus = () => {
+    status.textContent = boardState.linkMode ? (boardState.linking ? `"${nameOf(byId.get(boardState.linking))}" 와 이을 것을 누르세요` : '🔗 이을 첫 번째를 누르세요') : '';
+    status.style.display = boardState.linkMode ? '' : 'none';
+    plane.querySelectorAll('.bitem').forEach((el) => el.classList.toggle('picked', el.dataset.id === boardState.linking));
+  };
+  const tapItem = (it) => {
+    if (boardState.linkMode) {
+      if (!boardState.linking) { boardState.linking = it.id; setStatus(); return; }
+      if (boardState.linking === it.id) { boardState.linking = null; setStatus(); return; }
+      const a = boardState.linking; boardState.linking = null;
+      if (bd.links.some((k) => (k.a === a && k.b === it.id) || (k.a === it.id && k.b === a))) { toast('이미 이어져 있어요'); setStatus(); return; }
+      const label = prompt(`"${nameOf(byId.get(a))}" ↔ "${nameOf(it)}" 관계 (예: 라이벌, 스승과 제자, 소속)`, '');
+      if (label !== null) { bd.links.push({ id: crypto.randomUUID(), a, b: it.id, label: label.trim() }); syncStoryRules(b); touch(); drawLinks(); }
+      setStatus();
+      return;
+    }
+    if (it.kind === 'note') noteSheet(it.n);
+    else if (it.kind === 'main') lookSheet(null);
+    else loreSheet(it.l);
+  };
+  for (const it of items) {
+    const el = h('div', { class: `bitem b-${it.kind}`, 'data-id': it.id, style: { left: it.pos.x + 'px', top: it.pos.y + 'px', ...(it.kind === 'note' ? { background: it.n.color || NOTE_COLORS[0] } : {}) } },
+      it.kind === 'note'
+        ? h('div', { class: 'btext' }, it.n.text || '(빈 메모)')
+        : [
+          (it.kind === 'person' || it.kind === 'main') && (it.img ? h('img', { src: blobUrl(it.img), alt: '' }) : h('div', { class: 'bnoimg' }, '🎨')),
+          it.kind === 'place' && h('div', { class: 'bnoimg' }, '🏞'),
+          h('div', { class: 'bname' }, nameOf(it)),
+          h('div', { class: 'bkind' }, it.kind === 'main' ? '주인공' : KINDS[it.kind] || '설정'),
+        ]);
+    els.set(it.id, el);
+    // 끌어서 옮기기 / 눌러서 열기
+    let drag = null;
+    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); drag = { sx: e.clientX, sy: e.clientY, x: it.pos.x, y: it.pos.y, moved: false, id: e.pointerId }; });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx = (e.clientX - drag.sx) / boardState.z, dy = (e.clientY - drag.sy) / boardState.z;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 6 / boardState.z) { drag.moved = true; try { el.setPointerCapture(e.pointerId); } catch {} }
+      if (drag.moved) { it.pos.x = Math.round(drag.x + dx); it.pos.y = Math.round(drag.y + dy); el.style.left = it.pos.x + 'px'; el.style.top = it.pos.y + 'px'; drawLinks(); }
+    });
+    const up = () => { if (!drag) return; const moved = drag.moved; drag = null; if (moved) touch(); else tapItem(it); };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', () => { drag = null; });
+    plane.append(el);
+  }
+  plane.prepend(svg);
+  // 화면 끌기·두 손가락 확대
+  const vp = h('div', { class: 'viewport' }, plane);
+  const zl = h('span', { class: 'zl' });
+  const apply = () => { plane.style.transform = `translate(${boardState.x}px,${boardState.y}px) scale(${boardState.z})`; zl.textContent = Math.round(boardState.z * 100) + '%'; };
+  apply();
+  const pts = new Map();
+  let start = null;
+  vp.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { ...boardState, pts: new Map(pts) }; });
+  vp.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const arr = [...pts.values()], s0 = [...start.pts.values()];
+    if (arr.length === 1 && s0.length === 1) { boardState.x = start.x + arr[0].x - s0[0].x; boardState.y = start.y + arr[0].y - s0[0].y; apply(); }
+    else if (arr.length === 2 && s0.length === 2) { const d = (q) => Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y); boardState.z = Math.min(2, Math.max(0.3, start.z * d(arr) / d(s0))); apply(); }
+  });
+  const end = (e) => { pts.delete(e.pointerId); start = pts.size ? { ...boardState, pts: new Map(pts) } : null; };
+  vp.addEventListener('pointerup', end);
+  vp.addEventListener('pointercancel', end);
+  vp.addEventListener('wheel', (e) => { e.preventDefault(); boardState.z = Math.min(2, Math.max(0.3, boardState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
+  const zoom = (f) => { boardState.z = Math.min(2, Math.max(0.3, boardState.z * f)); apply(); };
+  const addNote = () => {
+    const r = vp.getBoundingClientRect();
+    const x = Math.round((r.width / 2 - boardState.x) / boardState.z - 85);
+    let y = Math.round((r.height / 3 - boardState.y) / boardState.z);
+    while (items.some((it) => Math.abs(it.pos.x - x) < 170 && Math.abs(it.pos.y - y) < 120)) y += 60;
+    const n = { id: crypto.randomUUID(), text: '', x, y, color: NOTE_COLORS[bd.notes.length % NOTE_COLORS.length] };
+    bd.notes.push(n); touch();
+    noteSheet(n, true);
+  };
+  const linkBtn = h('button', { class: 'btn small' + (boardState.linkMode ? ' primary' : ''), onclick: () => { boardState.linkMode = !boardState.linkMode; boardState.linking = null; linkBtn.classList.toggle('primary', boardState.linkMode); setStatus(); } }, '🔗 관계 잇기');
+  const wrap = h('div', { class: 'mapwrap' }, vp, status,
+    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+')),
+    h('div', { class: 'fab-row' },
+      h('button', { class: 'btn small', onclick: () => { boardState.all = !boardState.all; redraw(); } }, boardState.all ? '인물·장소만' : '설정도 보기'),
+      linkBtn,
+      h('button', { class: 'btn small primary', onclick: addNote }, '+ 아이디어')),
+    !bd.notes.length && !bd.links.length && h('div', { class: 'bhelp' }, '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
+  setStatus();
+  requestAnimationFrame(drawLinks);
+  return wrap;
+}
+function noteSheet(n, fresh = false) {
+  const b = state.bot;
+  const bd = boardOf(b);
+  const ta = h('textarea', { class: 'tall', value: n.text, placeholder: '아이디어 (예: 10년 후 도윤은 길드장이 된다. 연화는 그를 원망한다)', oninput: (e) => { n.text = e.target.value; touch(); } });
+  const chips = h('div', { class: 'row' });
+  const drawChips = () => chips.replaceChildren(...NOTE_COLORS.map((c) => h('button', { class: 'chip' + (n.color === c ? ' on' : ''), style: { background: c }, 'aria-label': '색 ' + c, onclick: () => { n.color = c; touch(); drawChips(); } })));
+  drawChips();
+  const remove = () => { bd.notes.splice(bd.notes.indexOf(n), 1); bd.links = bd.links.filter((k) => k.a !== n.id && k.b !== n.id); touch(); };
+  const close = sheet(fresh ? '💡 새 아이디어' : '💡 아이디어',
+    ta,
+    h('label', { class: 'f' }, '색'), chips,
+    h('div', { class: 'menu', style: { marginTop: '12px' } },
+      h('button', { onclick: () => { if (!n.text.trim()) return toast('아이디어를 먼저 적어 주세요'); close(); aiPrefill(`이 아이디어를 봇에 반영해 줘. 필요한 로어북 항목(인물·장소·설정)을 만들거나 고쳐 줘:\n${n.text.trim()}`); toast('아래 AI 칸에 넣었어요. ↑ 를 누르면 고칠 내용을 보여 줘요', 5000); } },
+        h('b', {}, '✨ AI로 펼치기'), h('small', {}, '이 아이디어로 로어북 항목을 만들거나 고쳐요 (적용 전에 보여 줘요)')),
+      h('button', { onclick: () => {
+        if (!n.text.trim()) return toast('아이디어를 먼저 적어 주세요');
+        const l = newLore(); const lines = n.text.trim().split('\n');
+        l.name = clip(lines[0], 30); l.content = n.text.trim(); l.ext.da_kind = 'setting';
+        b.lore.push(l); bd.pos[bidOf(l)] = { x: n.x, y: n.y };
+        for (const k of bd.links) { if (k.a === n.id) k.a = bidOf(l); if (k.b === n.id) k.b = bidOf(l); }
+        bd.notes.splice(bd.notes.indexOf(n), 1); touch(); close(); loreSheet(l);
+      } }, h('b', {}, '📘 로어북 항목으로 바꾸기'), h('small', {}, '메모를 그대로 로어북 "설정" 항목으로 옮겨요')),
+      h('button', { class: 'danger', onclick: () => { if (!n.text.trim() || confirm('이 메모를 지울까요?')) { remove(); close(); } } }, h('b', {}, '지우기'))));
+  setTimeout(() => ta.focus(), 50);
+  onClose(() => { if (fresh && !n.text.trim() && bd.notes.includes(n)) remove(); redraw(); });
+}
+function linkSheet(k) {
+  const b = state.bot;
+  const bd = boardOf(b);
+  const inp = h('input', { type: 'text', value: k.label, placeholder: '예: 라이벌, 스승과 제자, 첫사랑', oninput: (e) => { k.label = e.target.value; touch(); } });
+  const close = sheet('🔗 관계',
+    h('label', { class: 'f' }, '관계 이름'), inp,
+    h('p', { class: 'hint' }, '인물끼리의 관계는 "🔗 인물 관계" 로어북에 모여서, 리스 대화에 그 인물 이름이 나오면 AI가 참고해요.'),
+    h('button', { class: 'btn danger', style: { width: '100%', marginTop: '10px' }, onclick: () => { bd.links.splice(bd.links.indexOf(k), 1); touch(); close(); } }, '관계 지우기'));
+  onClose(() => { syncStoryRules(b); redraw(); });
+}
+// 보드의 관계 선 → "🔗 인물 관계" 로어북 (그 인물 이름·키가 나오면 켜져요)
+function syncLinksRule(b) {
+  const bd = boardOf(b);
+  const nameOfId = (id) => id === '@main' ? { name: b.name || '주인공', keys: [] } : (b.lore.find((l) => bidOf(l) === id) || null);
+  const rows = bd.links.map((k) => ({ a: nameOfId(k.a), b: nameOfId(k.b), label: k.label })).filter((r) => r.a && r.b && r.a.name && r.b.name);
+  const i = b.lore.findIndex((l) => extOf(l).gongbang_links_rule);
+  if (!rows.length) { if (i >= 0) b.lore.splice(i, 1); return; }
+  const l = i >= 0 ? b.lore[i] : (() => { const n = { ...newLore(), name: '🔗 인물 관계', order: 200 }; extOf(n).gongbang_links_rule = true; b.lore.push(n); return n; })();
+  l.keys = [...new Set(rows.flatMap((r) => [r.a.name, r.b.name, ...(r.a.keys || []), ...(r.b.keys || [])]).filter(Boolean))];
+  l.content = '[인물 관계]\n' + rows.map((r) => `- ${r.a.name} ↔ ${r.b.name}${r.label ? `: ${r.label}` : ''}`).join('\n');
+  l.enabled = true;
+}
+
 // ---------- 시트 ----------
 function sheet(title, ...body) {
   const bg = h('div', { class: 'sheet-bg', onclick: (e) => { if (e.target === bg) close(); } });
@@ -391,11 +579,13 @@ function loreSheet(l) {
     if (v === '__new') { const n = prompt('새 묶음 이름'); if (!n) { ev.target.value = parentOf(l) || ''; return; } v = addGroup(b, n).ext.da_folder.id; gsel.replaceChildren(...groupOptions(v)); }
     setParent(l, v || null); touch();
   } }, groupOptions(parentOf(l)));
+  const placeBox = placeSection(l);
+  placeBox.style.display = kindOf(l) === 'place' ? '' : 'none';
   const close = sheet(isNew ? '새 로어북' : '로어북',
     h('label', { class: 'f' }, '이름'),
     h('input', { type: 'text', value: l.name, placeholder: '예) 강운, 경복궁', oninput: (ev) => { l.name = ev.target.value; touch(); } }),
     h('div', { class: 'row two' },
-      h('div', { class: 'grow' }, h('label', { class: 'f' }, '종류'), h('select', { onchange: (ev) => { e.da_kind = ev.target.value; touch(); } }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: kindOf(l) === k }, v)))),
+      h('div', { class: 'grow' }, h('label', { class: 'f' }, '종류'), h('select', { onchange: (ev) => { e.da_kind = ev.target.value; placeBox.style.display = ev.target.value === 'place' ? '' : 'none'; touch(); } }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: kindOf(l) === k }, v)))),
       h('div', { class: 'grow' }, h('label', { class: 'f' }, '묶음'), gsel)),
     h('label', { class: 'f' }, '활성화 키', h('small', {}, ' · 대화에 나오면 켜져요. 쉼표로 구분')),
     h('input', { type: 'text', value: l.keys.join(', '), oninput: (ev) => { l.keys = ev.target.value.split(',').map((s) => s.trim()).filter(Boolean); touch(); } }),
@@ -405,6 +595,7 @@ function loreSheet(l) {
       h('label', {}, h('input', { type: 'checkbox', checked: l.constant, onchange: (ev) => { l.constant = ev.target.checked; touch(); } }), ' 언제나 활성화'),
       h('label', {}, h('input', { type: 'checkbox', checked: l.enabled !== false, onchange: (ev) => { l.enabled = ev.target.checked; touch(); } }), ' 켜짐'),
       h('label', {}, '배치 순서 ', h('input', { type: 'number', value: l.order, style: { width: '76px' }, oninput: (ev) => { l.order = Number(ev.target.value) || 0; touch(); } }))),
+    placeBox,
     h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn small', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·의상 · 공방에서 그리기')),
     (e.da_rule || /\{\{#if|@@/.test(l.content)) && h('p', { class: 'hint' }, '더스크 규칙·장식(@@, {{#if}})이 들어 있는 항목이에요. 그 줄은 건드리지 않는 게 좋아요.'),
     h('div', { class: 'row', style: { marginTop: '12px' } },
@@ -412,7 +603,39 @@ function loreSheet(l) {
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small danger', onclick: () => { if (confirm(`"${l.name || '이 항목'}"을 지울까요?`)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); close(); } } }, '지우기')),
   );
-  onClose(() => { if (isNew && !l.name && !l.content && b.lore.includes(l)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); } redraw(); });
+  onClose(() => { if (isNew && !l.name && !l.content && b.lore.includes(l)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); } syncStoryRules(b); redraw(); });
+}
+// 🏞 장소 카드: 장소 로어북에 배경 태그를 적어 두면 📤 로 공방에 같이 가서 그 장소 배경이 매번 같게 그려져요
+const placeOf = (l) => (extOf(l).gongbang_place ||= { tags: '' });
+const placesFor = (b) => b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'place' && l.name && String((extOf(l).gongbang_place || {}).tags || '').trim());
+function placeSection(l) {
+  const pl = placeOf(l);
+  const tags = h('textarea', { value: pl.tags, placeholder: '예: guild hall, indoors, wooden counter, quest board, chandelier, crowd', oninput: (ev) => { pl.tags = ev.target.value; touch(); } });
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설명에서 배경 태그 뽑기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const j = ai.extractJson(await ai.chat(state.settings, ib.PLACE_SYSTEM, `세계관 요약: ${clip(state.bot.scenario || state.bot.description, 500)}\n\n장소: ${l.name}\n${plain(l.content)}`, { maxTokens: 800 }));
+      if (typeof j.tags === 'string' && j.tags.trim()) { pl.tags = j.tags.trim(); tags.value = pl.tags; touch(); toast('배경 태그를 채웠어요'); }
+    } catch (err) { toast(err.message, 6000); }
+    busy(aiBtn, false, '✨ 설명에서 배경 태그 뽑기');
+  };
+  return h('div', { class: 'card', style: { marginTop: '10px' } },
+    h('div', { class: 'row' }, h('b', { class: 'grow' }, '🏞 삽화 배경'), aiBtn),
+    tags,
+    h('small', { class: 'hint' }, '리스 대화에 이 장소 이름·키가 나오거나 [장소: 이름] 표시가 있으면, 공방이 이 태그로 배경을 그려요. 📤 공방으로 보낼 때 같이 가요.'));
+}
+// 시기·장소 표시 규칙 로어북을 지금 연표·장소에 맞춰요
+function syncStoryRules(b) {
+  syncEraRule(b);
+  syncLinksRule(b);
+  const places = placesFor(b);
+  const i = b.lore.findIndex((l) => extOf(l).gongbang_place_rule);
+  if (!places.length) { if (i >= 0) b.lore.splice(i, 1); return; }
+  const l = i >= 0 ? b.lore[i] : (() => { const n = { ...newLore(), name: '📍 장소 표시 규칙', constant: true, order: 998 }; extOf(n).gongbang_place_rule = true; b.lore.push(n); return n; })();
+  l.content = ib.placeRuleText(places.map((x) => x.name), erasOf(b).filter((e) => e.name.trim()).length > 1);
+  l.constant = true;
+  l.enabled = true;
 }
 
 function newGroup() {
@@ -477,13 +700,14 @@ function imagesSheet() {
     h('img', { src: blobUrl(im), alt: im.name, loading: 'lazy' }),
     h('select', { onchange: (e) => { if (e.target.value === 'icon') b.images.forEach((o) => { if (o.kind === 'icon') o.kind = 'other'; }); im.kind = e.target.value; touch(); draw(); } }, Object.entries(IKIND).map(([k, v]) => h('option', { value: k, selected: im.kind === k }, v))),
     h('input', { type: 'text', value: im.name, placeholder: '이름 (예: 웃음)', oninput: (e) => { im.name = e.target.value; touch(); } }),
+    im.who && h('button', { class: 'btn small' + (im.face ? ' primary' : ''), onclick: () => { setFace(im); draw(); } }, im.face ? '⭐ 얼굴 기준' : '☆ 얼굴 기준으로'),
     h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 그림을 지울까요?')) { b.images.splice(i, 1); touch(); draw(); } } }, '지우기'))));
   draw();
   sheet('그림',
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
       h('button', { class: 'btn', onclick: () => pickPersonSheet() }, '🎨 공방에서 그리기')),
-    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요.'),
+    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 대표 그림이 되고, 다음 그림부터 같은 시드로 그려요. 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
     grid);
   onClose(redraw);
 }
@@ -541,7 +765,7 @@ function erasSheet() {
     list,
     h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' }, onclick: () => { eras.push({ id: crypto.randomUUID(), name: '', note: '' }); touch(); draw(); } }, '+ 시기 추가'),
     h('p', { class: 'hint' }, '시기마다 인물 모습은 🎨 인물 그림 화면의 "시기별 모습"에서 적어요. 모습을 안 적은 인물은 모든 시기에 처음 모습 그대로 그려져요.'));
-  onClose(() => { b.eras = eras.filter((e) => e.name.trim()); syncEraRule(b); touch(); redraw(); });
+  onClose(() => { b.eras = eras.filter((e) => e.name.trim()); syncStoryRules(b); touch(); redraw(); });
 }
 function outfitEditor(outfits) {
   const box = h('div', {});
@@ -630,6 +854,33 @@ function lookSheet(target) {
   );
   onClose(redraw);
 }
+// ⭐ 얼굴 기준: 공방에서 그린 그림 하나를 그 인물(시기)의 대표 그림으로 삼고 시드를 기억해요
+function personByName(b, who, main) {
+  if (main) return null;
+  return b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && (l.name || '') === who) || undefined;
+}
+function setFace(im) {
+  const b = state.bot;
+  const target = personByName(b, im.who, im.main);
+  if (target === undefined) return toast(`로어북에서 "${im.who}" 인물을 찾지 못했어요 (이름이 바뀌었나요?)`, 5000);
+  const era = im.era ? erasOf(b).find((e) => e.name === im.era) : null;
+  if (im.era && !era) return toast(`연표에 "${im.era}" 시기가 없어요`, 5000);
+  const look = era ? eraLookOf(lookOf(target), era) : lookOf(target);
+  if (Number.isInteger(im.seed)) look.seed = im.seed; else delete look.seed;
+  const sameFace = (x) => x !== im && x.face && x.who === im.who && (x.era || '') === (im.era || '') && !!x.main === !!im.main;
+  for (const x of b.images) if (sameFace(x)) x.face = false;
+  im.face = true;
+  if (im.main && !era) {
+    for (const x of b.images) if (x.kind === 'icon' && x !== im) x.kind = 'other';
+    im.kind = 'icon';
+  } else {
+    const repName = era ? `${im.who}_${era.name}_대표` : `${im.who}_대표`;
+    for (const x of b.images) if (x !== im && x.name === repName) x.name = `${repName} (이전)`;
+    im.name = repName;
+  }
+  touch();
+  toast(`${im.who}${era ? ` · ${era.name}` : ''} 얼굴 기준으로 정했어요${Number.isInteger(im.seed) ? ' (다음 그림부터 같은 시드)' : ''}`, 5000);
+}
 function drawSheet(target, era = null) {
   const base = lookOf(target);
   const look = era ? eraLookOf(base, era) : base;
@@ -637,6 +888,8 @@ function drawSheet(target, era = null) {
   const picks = new Set(target || era ? ['기본'] : ['대표']);
   const osel = h('select', {}, look.outfits.map((o) => h('option', { value: o.name }, o.name || '(이름 없음)')));
   const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '그리기 시작');
+  const hasSeed = Number.isInteger(look.seed);
+  const useSeed = h('input', { type: 'checkbox', checked: hasSeed });
   const close = sheet(`공방에서 그리기 · ${who}`,
     h('p', { class: 'hint' }, era
       ? `"${era.name}" 시기 모습으로 그려요. 다 그려지면 "${charName(target)}_${era.name}_장면" 이름으로 봇 그림에 들어가고, 📤 공방으로 보낼 때 이 시기 대표 그림으로 쓰여요.`
@@ -644,6 +897,9 @@ function drawSheet(target, era = null) {
     h('label', { class: 'f' }, '옷차림'), osel,
     h('label', { class: 'f' }, '그릴 장면'),
     h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picks.has(sc.name), onchange: (e) => { if (e.target.checked) picks.add(sc.name); else picks.delete(sc.name); } }), ' ' + sc.name))),
+    hasSeed
+      ? h('label', { class: 'row', style: { marginTop: '10px' } }, useSeed, h('span', { class: 'grow' }, ' ⭐ 얼굴 고정 (고른 그림과 같은 시드)'))
+      : h('p', { class: 'hint' }, '마음에 드는 그림이 나오면 그림 목록에서 ☆ 얼굴 기준을 눌러 주세요. 그다음부터 그 얼굴에 맞춰 그려요.'),
     go);
   go.onclick = async () => {
     if (!picks.size) return toast('장면을 하나 이상 골라 주세요');
@@ -652,7 +908,7 @@ function drawSheet(target, era = null) {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
       const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
-      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, meta: { bot: state.bot.name, era: era ? era.name : '' } });
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
@@ -712,7 +968,7 @@ async function addDrawn(job, it, blob) {
     else if (sc.kind === 'emotion') { kind = 'emotion'; name = it.scene; }
   }
   const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-  b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob });
+  b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob, who: job.character, main: !!job.main, era: job.era || '', ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
   b.updated = Date.now();
   if (live) { await saveNow(); redraw(); } else await db.putBot(b);
 }
@@ -784,11 +1040,13 @@ function illustSheet() {
         ? `외형 ${ready.split(',').length}개 태그 · 옷차림 ${(p.look.outfits || []).filter((o) => o.tags).length}벌${p.eras ? ` · ⏳ 시기 ${p.eras.length + 1}개 (${[p.firstEra.name, ...p.eras.map((e) => e.name)].join(' → ')})` : ''}`
         : '⚠ 외형 태그가 비어 있어요. 🎨에서 먼저 채우면 그림이 일관돼요'));
   });
+  const placeList = () => placesFor(b).map((l) => ({ name: l.name, keys: l.keys, tags: extOf(l).gongbang_place.tags.trim() }));
+  const nPlaces = placesFor(b).length;
   const goPush = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '공방에 바로 넣기 (런팟 켜져 있을 때)');
   const goFile = h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' } }, '파일로 받기 (공방 화면에서 가져오기)');
   const collect = async () => {
     if (!ib.validName(conf.name)) throw new Error('봇 영문 이름은 영문·숫자·_ - . 만 돼요');
-    syncEraRule(b);
+    syncStoryRules(b);
     const picked = people.filter((p) => !conf.skip[p.key]);
     if (!picked.length) throw new Error('보낼 인물을 하나 이상 골라 주세요');
     const out = [];
@@ -806,7 +1064,7 @@ function illustSheet() {
     busy(goPush, true);
     try {
       await saveNow();
-      const r = await ib.pushToWorkshop(state.settings, conf.name, await collect());
+      const r = await ib.pushToWorkshop(state.settings, conf.name, await collect(), { places: placeList() });
       close();
       toast(`공방에 "${r.name}" 삽화 봇을 넣고 활성 봇으로 골랐어요${r.renamed ? ' (같은 이름이 있어 새 이름으로)' : ''}`, 6000);
     } catch (e) { toast(e.message, 7000); busy(goPush, false, '공방에 바로 넣기 (런팟 켜져 있을 때)'); }
@@ -814,7 +1072,7 @@ function illustSheet() {
   goFile.onclick = async () => {
     busy(goFile, true);
     try {
-      const { zip } = await ib.buildZip(conf.name, await collect(), await ib.workshopDefaults(state.settings));
+      const { zip } = await ib.buildZip(conf.name, await collect(), { ...(await ib.workshopDefaults(state.settings)), places: placeList() });
       download(zip, conf.name + '.zip');
       toast('공방 → 삽화 → 봇 → 가져오기에서 이 파일을 넣으세요', 6000);
     } catch (e) { toast(e.message, 6000); }
@@ -824,6 +1082,7 @@ function illustSheet() {
     h('p', { class: 'hint' }, '공방은 봇·인물 이름을 영문으로만 저장해요. 한글 이름과 로어북 키워드는 별명으로 같이 들어가서, 리스 대화에 그 이름이 나오면 공방이 같은 외형·옷차림으로 그려요. 옷차림마다 카드가 하나씩 생겨요.'),
     h('label', { class: 'f' }, '삽화 봇 이름 (영문)'), nameIn,
     h('label', { class: 'f' }, '보낼 인물'), rows,
+    h('p', { class: 'hint' }, nPlaces ? `🏞 배경 태그가 있는 장소 ${nPlaces}곳도 같이 보내요: ${placesFor(b).map((l) => l.name).join(', ')}` : '🏞 장소 로어북에 배경 태그를 적어 두면 그 장소 배경도 매번 같게 그려져요.'),
     goPush, goFile,
     h('p', { class: 'hint' }, '같은 이름의 봇이 이미 있으면 덮어쓰지 않고 새 이름(예: 이름_import)으로 넣어요. 그림 설정·시스템 지침은 공방 기본 봇 것을 빌려 써요. 런팟이 꺼진 채 파일로 받았다면 공방 화면에서 이 봇의 시스템 지침 프리셋(예: 공방-다인)을 골라 주세요.'));
 }

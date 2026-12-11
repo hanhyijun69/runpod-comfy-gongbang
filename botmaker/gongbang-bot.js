@@ -63,7 +63,7 @@ export function eraGuide(person, era, note, outfit, tags, kind) {
   return `${kind === 'default' ? 'Default' : 'Main'} profile for ${person}${when} (${outfit || 'everyday outfit'}). Use this unless another profile clearly fits the scene better.${mark}`;
 }
 
-export function buildBotDoc(botName, people, template = {}) {
+export function buildBotDoc(botName, people, template = {}, places = []) {
   const used = new Set();
   const characters = people.map((p, i) => {
     let id = p.id && validName(p.id) ? p.id : storageName(p.name, `Character_${i + 1}`);
@@ -127,13 +127,17 @@ export function buildBotDoc(botName, people, template = {}) {
       'genre_crossover_background', 'genre_crossover_works'].includes(k)) base[k] = v;
   }
   return {
-    bot: { ...base, name: botName, persona_character_name: '', genre: '', characters: characters.map((c) => c.doc) },
+    bot: {
+      ...base, name: botName, persona_character_name: '', genre: '', characters: characters.map((c) => c.doc),
+      // 런팟 공방의 장소 카드 패치(patches/place_cards.py)가 읽어요. 원본 공방은 모르는 칸이라 그대로 둬요.
+      ...(places && places.length ? { gongbang_places: places.map((p) => ({ name: p.name, keys: p.keys || [], tags: p.tags, note: p.note || '' })) } : {}),
+    },
     characters,
   };
 }
 
-export async function buildZip(botName, people, { template, systemPrompt } = {}) {
-  const { bot, characters } = buildBotDoc(botName, people, template);
+export async function buildZip(botName, people, { template, systemPrompt, places } = {}) {
+  const { bot, characters } = buildBotDoc(botName, people, template, places);
   const enc = (o) => new TextEncoder().encode(JSON.stringify(o, null, 2));
   const manifest = {
     format: 'soya-illustration-bot',
@@ -208,10 +212,10 @@ export async function workshopDefaults(s) {
 }
 
 // 넣고 나서 리스 플러그인이 이 봇을 쓰도록 '활성 봇'으로 골라요
-export async function pushToWorkshop(s, botName, people, { activate = true } = {}) {
+export async function pushToWorkshop(s, botName, people, { activate = true, places = [] } = {}) {
   const bots = await remoteBots(s);
   const { template, systemPrompt } = await templateFrom(s, bots);
-  const { zip } = await buildZip(botName, people, { template, systemPrompt });
+  const { zip } = await buildZip(botName, people, { template, systemPrompt, places });
   if (zip.size > 11.5 * 1024 * 1024) throw new Error('그림이 너무 커요. 인물 수를 줄이거나 그림을 빼고 보내 주세요');
   const form = new FormData();
   form.append('file', new File([zip], `${botName}.zip`, { type: 'application/zip' }));
@@ -253,3 +257,18 @@ export const ERA_LOOK_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그
 - 눈 색·머리 색·얼굴 특징처럼 같은 사람임을 알려 주는 태그는 그대로 두고, 나이·체격·머리 길이·흉터·수염·주름처럼 시간이 지나 바뀌는 것만 고쳐.
 - 나이대 태그를 꼭 넣어(예: child, teenage, young adult, mature male, mature female, old man, old woman).
 - outfits: 그 시기에 어울리는 옷차림 1~3개(한국어 이름, 영어 태그).`;
+
+// ---------- 장소 ----------
+export function placeRuleText(names, withEra) {
+  return [
+    '[장소 표시 규칙]',
+    `이 이야기의 주요 장소: ${names.join(', ')}.`,
+    `- 장면이 위 장소 중 하나에서 벌어지면 답변 맨 마지막 줄에 [장소: 장소이름] 을 적는다.${withEra ? ' 시기 표시와 같은 줄에 적는다. 예: [시기: ' + '…] [장소: ' + names[0] + ']' : ' 예: [장소: ' + names[0] + ']'}`,
+    '- 장소 이름은 위 목록 그대로 쓴다. 목록에 없는 곳이면 장소 표시는 적지 않는다.',
+  ].join('\n');
+}
+export const PLACE_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 배경 태그 작가야.
+장소 설명을 읽고 그 장소 배경을 그릴 영어 Danbooru 태그를 만들어.
+반드시 JSON 하나만 답해: {"tags": "indoors, guild hall, wooden counter, ..."}
+- 실내/실외(indoors/outdoors), 장소 종류, 눈에 띄는 물건·건축, 조명·분위기 순서로 8~15개.
+- 사람·인물 태그는 넣지 마. 설정에 없는 건 지어내지 말고 무난하게.`;

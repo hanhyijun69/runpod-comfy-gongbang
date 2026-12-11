@@ -7,7 +7,7 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
   GET  /api/dusk/health
   POST /api/dusk/batch               {character, appearance?, items:[{key, outfit, scene, prompt, outfit_tags?,
                                       negative?, seed?, w?, h?, ...}], options?, meta?}
-                                     또는 예전 모양 {character, appearance, outfits:[{name,tags}], scenes:[{name,prompt,size?}]}
+                                     또는 예전 모양 {character, appearance, outfits:[{name,tags}], scenes:[{name,prompt,size?,seed?}], seed?}
   GET  /api/dusk/batch/{id}          진행 상태(current = 지금 그리는 항목)
   POST /api/dusk/batch/{id}/cancel
   POST /api/dusk/batch/{id}/retry    {keys?} 없으면 실패한 것만 다시
@@ -100,7 +100,8 @@ def _items(body: dict) -> list[dict]:
                 w, h = _wh(None, None, s.get("size") or "")
                 raw.append({"key": f"{_name(o.get('name'), 'default')}|{_name(s.get('name'), '')}",
                             "outfit": o.get("name"), "scene": s.get("name"), "prompt": s.get("prompt") or "",
-                            "outfit_tags": o.get("tags") or "", "w": w, "h": h})
+                            "outfit_tags": o.get("tags") or "", "w": w, "h": h,
+                            "seed": s.get("seed") if s.get("seed") not in (None, "") else body.get("seed")})
     items = []
     for n, x in enumerate(raw):
         if not isinstance(x, dict) or not _name(x.get("scene"), ""):

@@ -39,8 +39,11 @@ async function json(s, path, opts) {
 export async function health(s) { return json(s, '/api/dusk/health'); }
 
 // look: {appearance: "태그, 태그", outfits: [{name, tags}]}
-export async function startJob(s, { character, look, outfit, scenes, meta }) {
+// seed: 얼굴 고정 시드(⭐ 고른 그림의 시드). 없으면 장면마다 새 시드를 정해서 보내고, 결과에 그 시드가 남아요.
+export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+export async function startJob(s, { character, look, outfit, scenes, meta, seed }) {
   const o = (look.outfits || []).find((x) => x.name === outfit) || { name: outfit || 'default', tags: '' };
+  const fixed = Number.isInteger(seed) && seed >= 0 ? seed : null;
   return json(s, '/api/dusk/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -48,7 +51,7 @@ export async function startJob(s, { character, look, outfit, scenes, meta }) {
       character,
       appearance: look.appearance || '',
       outfits: [{ name: o.name || 'default', tags: o.tags || '' }],
-      scenes: scenes.map((sc) => ({ name: sc.name, prompt: sc.prompt, size: 'portrait' })),
+      scenes: scenes.map((sc) => ({ name: sc.name, prompt: sc.prompt, size: 'portrait', seed: fixed ?? newSeed() })),
       meta: { from: 'botmaker', ...(meta || {}) },
     }),
   });

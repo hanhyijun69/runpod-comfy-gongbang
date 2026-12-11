@@ -49,6 +49,31 @@ function assetUri(img) {
   return `embeded://assets/${img.kind}/${img.id}.${img.ext}`;
 }
 
+// ---------- 시기·장소 배지 (리스 정규식, 화면에만 적용) ----------
+// 봇이 적은 [시기: 10년 후] [장소: 헌터 길드] 를 채팅 화면에서 작은 배지로 바꿔 보여 줘요.
+// 화면 표시(editdisplay)만 바꾸므로 원래 글은 그대로 남아 공방 삽화가 그 표시를 읽어요.
+const BADGE = 'display:inline-block;padding:1px 9px;margin:2px 4px 0 0;border-radius:999px;font-size:0.8em;line-height:1.6;background:rgba(124,92,255,0.14);color:#6b4fe0;border:1px solid rgba(124,92,255,0.35)';
+export const SCRIPT_TAG = '[공방] ';
+export function storyScripts(bot) {
+  const out = [];
+  if ((bot.eras || []).filter((e) => e && e.name).length > 1) {
+    out.push({ comment: SCRIPT_TAG + '시기 배지', in: '\\[\\s*(?:시기|era)\\s*[:：]\\s*([^\\]\\n]{1,40}?)\\s*\\]', out: `<span style="${BADGE}">⏳ $1</span>`, type: 'editdisplay', ableFlag: false });
+  }
+  const hasPlaces = bot.lore.some((l) => l.ext && (l.ext.da_kind === 'place' || (!l.ext.da_kind && l.ext.da_place)) && l.ext.gongbang_place && String(l.ext.gongbang_place.tags || '').trim());
+  if (hasPlaces) {
+    out.push({ comment: SCRIPT_TAG + '장소 배지', in: '\\[\\s*(?:장소|place)\\s*[:：]\\s*([^\\]\\n]{1,40}?)\\s*\\]', out: `<span style="${BADGE}">📍 $1</span>`, type: 'editdisplay', ableFlag: false });
+  }
+  return out;
+}
+function risuExt(extra, bot) {
+  const risuai = { ...(((extra.data && extra.data.extensions) || {}).risuai || {}) };
+  const scripts = mergeScripts(risuai.customScripts, bot);
+  if (!scripts.length && !risuai.customScripts) return {};
+  return { risuai: { ...risuai, customScripts: scripts } };
+}
+// 이미 있는 정규식은 두고, 이 도구가 넣은 것([공방] …)만 새로 바꿔요
+const mergeScripts = (list, bot) => [...(Array.isArray(list) ? list : []).filter((x) => !String((x && x.comment) || '').startsWith(SCRIPT_TAG)), ...storyScripts(bot)];
+
 export function toCardJson(bot, { withAssets = true } = {}) {
   const extra = bot.extra || {};
   const data = {
@@ -69,7 +94,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -172,6 +197,7 @@ export function fromCardJson(card, files = {}) {
   if (mark && mark.look && typeof mark.look === 'object') bot.look = mark.look;
   if (mark && mark.illust && typeof mark.illust === 'object') bot.illust = mark.illust;
   if (mark && Array.isArray(mark.eras)) bot.eras = mark.eras.filter((e) => e && e.id && e.name);
+  if (mark && mark.board && typeof mark.board === 'object') bot.board = mark.board;
   const { character_book, assets, ...rest } = data;
   const keepBook = character_book ? { ...character_book } : undefined;
   if (keepBook) delete keepBook.entries;
@@ -429,6 +455,7 @@ export async function exportCharx(bot) {
   if (bot.risum) {
     const module = {
       ...bot.risum.module,
+      regex: mergeScripts(bot.risum.module.regex, bot),
       lorebook: bot.lore.map((l) => {
         const r = loreToRisu({ ...l, content: contentOut(l) });
         if (l.risu && l.risu.content !== r.content) r.loreCache = null; // 내용이 바뀌면 옛 캐시는 버려요

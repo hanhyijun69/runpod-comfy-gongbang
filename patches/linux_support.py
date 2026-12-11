@@ -128,6 +128,44 @@ PATCHES: list[tuple[str, str, str, str]] = [
         "        visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n"
         "        visual_profiles = __import__(\"_gongbang_era\").apply(visual_profiles, {\"session_id\": session_id, \"chats\": chats}, active_bot)  " + MARK + "\n",
     ),
+    # ---- 장소 카드 (patches/place_cards.py → src/_gongbang_places.py) ----
+    # 지금 장면 장소의 배경 태그를 삽화 AI 공통 지침 끝에 붙인다. 실패하면 원래 지침 그대로.
+    # (심플 모드 두 곳은 같은 줄이 두 번 있어서, 바로 위 시기 패치 줄을 기준으로 붙인다.)
+    (
+        "장소 카드: 삽화 파이프라인",
+        "src/server.py",
+        "            extra_instruction = _timed_pre_character_step(\n"
+        "                \"build_active_lb_instruction\",\n"
+        "                build_active_lb_instruction,\n"
+        "                active_bot,\n"
+        "                pre_character_trace_id,\n"
+        "                lb_extra_request_cache,\n"
+        "            )\n",
+        "            extra_instruction = _timed_pre_character_step(\n"
+        "                \"build_active_lb_instruction\",\n"
+        "                build_active_lb_instruction,\n"
+        "                active_bot,\n"
+        "                pre_character_trace_id,\n"
+        "                lb_extra_request_cache,\n"
+        "            )\n"
+        "            extra_instruction = __import__(\"_gongbang_places\").inject(extra_instruction, payload, active_bot, _load_bot_data_readonly)  " + MARK + "\n",
+    ),
+    (
+        "장소 카드: 심플 모드",
+        "src/server.py",
+        "        effective_visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n"
+        "        effective_visual_profiles = __import__(\"_gongbang_era\").apply(effective_visual_profiles, payload, active_bot)  " + MARK + "\n",
+        "        effective_visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n"
+        "        effective_visual_profiles = __import__(\"_gongbang_era\").apply(effective_visual_profiles, payload, active_bot)  " + MARK + "\n"
+        "        extra_instruction = __import__(\"_gongbang_places\").inject(extra_instruction, payload, active_bot, _load_bot_data_readonly)  " + MARK + "\n",
+    ),
+    (
+        "장소 카드: 심플 라이브",
+        "src/server.py",
+        "        visual_profiles = __import__(\"_gongbang_era\").apply(visual_profiles, {\"session_id\": session_id, \"chats\": chats}, active_bot)  " + MARK + "\n",
+        "        visual_profiles = __import__(\"_gongbang_era\").apply(visual_profiles, {\"session_id\": session_id, \"chats\": chats}, active_bot)  " + MARK + "\n"
+        "        extra_instruction = __import__(\"_gongbang_places\").inject(extra_instruction, {\"session_id\": session_id, \"chats\": chats}, active_bot, _load_bot_data_readonly)  " + MARK + "\n",
+    ),
 ]
 
 # 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
@@ -136,6 +174,7 @@ COPIES = [
     (HERE / "linux_wheels.json", "src/comfy_installer/_runpod_linux_wheels.json"),
     (HERE / "dusk_bridge.py", "src/_gongbang_dusk_bridge.py"),
     (HERE / "era_cards.py", "src/_gongbang_era.py"),
+    (HERE / "place_cards.py", "src/_gongbang_places.py"),
 ]
 
 
