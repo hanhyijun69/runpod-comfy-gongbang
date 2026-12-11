@@ -1,5 +1,7 @@
 // 공방 봇 만들기 — 더스크 스튜디오처럼: 홈(만들기 입력 + 내 작품) → 작업판(카드 | 지도) + 아래 AI 입력줄 + 시험 대화
 import * as db from './db.js';
+import { readRisum, writeRisum, loreFromRisu } from './risum.js';
+import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
 import * as ai from './ai.js';
 import * as gb from './gongbang.js';
@@ -217,9 +219,9 @@ async function openBot(id) {
 function renderBot() {
   const b = state.bot;
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -229,7 +231,7 @@ function renderBot() {
       h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, state.view !== 'tier' && probe),
+    h('div', { class: 'subbar' }, seg, !['tier', 'items'].includes(state.view) && probe),
     body,
     aiBar(),
   );
@@ -1112,6 +1114,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); autoTestSheet(); } }, h('b', {}, '🤖 자동 시험'), h('small', {}, 'AI가 유저 역할로 여러 턴 대화해 보고 무너진 곳 찾기')),
       h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
       h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
+      h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
@@ -2033,7 +2036,7 @@ function tierView() {
   return h('div', { class: 'tierwrap' },
     h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, `🏆 ${t.title} 티어`),
     h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
-      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '줄·기준 고치기'), lore),
+      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '줄·기준 고치기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
     cast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
     h('div', { class: 'tside' }, h('span', {}, `↑ ${t.title} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
@@ -2046,6 +2049,271 @@ function tierView() {
     Object.keys(t.items).some((n) => cast.includes(n) && t.items[n].note) && h('div', { class: 'tnotes' },
       t.rows.flatMap((r) => cast.filter((n) => t.items[n] && t.items[n].tier === r.name && t.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, r.name), h('b', {}, n), ' ', t.items[n].note)))),
     h('div', { style: { height: '90px' } }));
+}
+
+// ---------- 📦 아이템 도감 ----------
+const GRADE_COLORS = ['#c9c6d6', '#7fbfff', '#c39bff', '#ffbf5f', '#ff7f9f'];
+const itemsOf = (b) => {
+  const t = (b.items ||= {});
+  t.grades ||= ['일반', '희귀', '영웅', '전설', '신화'].map((name, i) => ({ name, color: GRADE_COLORS[i] }));
+  t.list ||= [];
+  if (t.minLore == null) t.minLore = '전설';
+  return t;
+};
+const gradeIdx = (t, g) => t.grades.findIndex((x) => x.name === g);
+const ITEM_TYPES = [['아이템', '💎'], ['장비', '⚔️'], ['스킬', '✨']];
+const typeIcon = (ty) => (ITEM_TYPES.find((x) => x[0] === ty) || ITEM_TYPES[0])[1];
+const splitNames = (s) => String(s || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
+const itemType = (it) => it.type || '아이템';
+const isSkill = (it) => itemType(it) === '스킬';
+function itemText(it, main) {
+  const nm = (n) => (n === main ? '{{char}}' : n);
+  const sk = isSkill(it);
+  const owners = splitNames(it.owner).map(nm);
+  return [
+    `${it.name} (${itemType(it)} · ${it.grade})`,
+    it.origin && `${sk ? '창시자' : '만든 이'}: ${nm(it.origin)}`,
+    (it.history || []).length && `${sk ? '계승' : '거쳐 간 주인'}: ${it.history.map(nm).join(' → ')}`,
+    `${sk ? '지금 익힌 사람' : '지금 주인'}: ${owners.length ? owners.join(', ') : '없음'}`,
+    it.effect && `효과: ${it.effect}`,
+    it.desc,
+  ].filter(Boolean).join('\n');
+}
+// 도감 → 인물 로어북: "[소지·자동] 가진 것: …" 한 줄 ([관계·자동] 칸이 있으면 그 위)
+const OWN_LINE_RE = /\n*^\[소지·자동\].*$/m;
+function syncOwnLore(b) {
+  const t = itemsOf(b);
+  for (const l of b.lore) {
+    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    let body = String(l.content || '').replace(OWN_LINE_RE, '');
+    const mine = t.toLore ? t.list.filter((it) => splitNames(it.owner).includes(l.name)) : [];
+    const made = t.toLore ? t.list.filter((it) => it.origin === l.name && !splitNames(it.owner).includes(l.name)) : [];
+    if (mine.length || made.length) {
+      const parts = [mine.length && `가진 것: ${mine.map((it) => `${it.name}(${it.grade} ${itemType(it)})`).join(', ')}`, made.length && `만든/창시한 것: ${made.map((it) => it.name).join(', ')}`].filter(Boolean);
+      const line = `[소지·자동] ${parts.join(' / ')}`;
+      const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
+      body = m ? body.slice(0, m.index) + `\n\n${line}` + m[0] : `${body}\n\n${line}`;
+    }
+    l.content = body;
+  }
+}
+// 도감 → 로어북: 연동을 켜면 기준 등급 이상 아이템마다 "[아이템] 이름" 항목 하나
+function syncItemLore(b) {
+  syncOwnLore(b);
+  const t = itemsOf(b);
+  const main = b.name || '주인공';
+  const min = gradeIdx(t, t.minLore);
+  const want = t.toLore ? t.list.filter((it) => it.name && gradeIdx(t, it.grade) >= (min < 0 ? 0 : min)) : [];
+  const keep = new Set(want.map((it) => it.id));
+  for (let i = b.lore.length - 1; i >= 0; i--) { const g = extOf(b.lore[i]).gongbang_item; if (g && !keep.has(g.id)) b.lore.splice(i, 1); }
+  for (const it of want) {
+    let l = b.lore.find((x) => extOf(x).gongbang_item && extOf(x).gongbang_item.id === it.id);
+    if (!l) { l = { ...newLore() }; l.ext.da_kind = 'setting'; b.lore.push(l); }
+    l.name = `[${itemType(it)}] ${it.name}`;
+    l.keys = [it.name, ...(it.alias || [])].filter(Boolean);
+    l.content = itemText(it, main);
+    l.ext.gongbang_item = { ...it };
+  }
+}
+function itemSheet(b, it, after) {
+  const t = itemsOf(b);
+  const cur = it ? { ...it, history: [...(it.history || [])] } : { id: crypto.randomUUID(), type: itemFilterType || '아이템', name: '', grade: t.grades[Math.min(3, t.grades.length - 1)].name, owner: '', origin: '', history: [], effect: '', desc: '' };
+  const cast = castOf(b);
+  const typeSeg = h('div', { class: 'seg', style: { width: 'fit-content' } });
+  const labels = { owner: h('label', { class: 'f' }), origin: h('label', { class: 'f' }), history: h('label', { class: 'f' }) };
+  const drawType = () => {
+    typeSeg.replaceChildren(...ITEM_TYPES.map(([ty, ic]) => h('button', { class: itemType(cur) === ty ? 'on' : '', onclick: () => { cur.type = ty; drawType(); } }, `${ic} ${ty}`)));
+    const sk = isSkill(cur);
+    labels.owner.replaceChildren(sk ? '지금 익힌 사람' : '지금 주인', h('small', {}, ' · 여럿이면 쉼표'));
+    labels.origin.replaceChildren(sk ? '창시자' : '만든 이');
+    labels.history.replaceChildren(sk ? '계승 순서' : '거쳐 간 주인', h('small', {}, ' · 오래된 순서대로, 지금 주인은 빼고'));
+  };
+  drawType();
+  const name = h('input', { type: 'text', value: cur.name, placeholder: '예) 성검 엑스칼리버 / 화염검법' });
+  const grade = h('select', {}, t.grades.map((g) => h('option', { value: g.name, selected: g.name === cur.grade }, g.name)));
+  const owner = h('input', { type: 'text', value: cur.owner, list: 'castlist', placeholder: '없으면 비워요' });
+  const origin = h('input', { type: 'text', value: cur.origin || '', list: 'castlist', placeholder: '모르면 비워요' });
+  const hist = h('div', { class: 'chips' });
+  const histAdd = h('select', { onchange: (e) => { if (e.target.value) { cur.history.push(e.target.value); e.target.value = ''; drawHist(); } } });
+  const drawHist = () => {
+    hist.replaceChildren(...cur.history.map((n, i) => h('span', { class: 'chipx' }, i ? '→ ' : '', n, h('button', { onclick: () => { cur.history.splice(i, 1); drawHist(); } }, '✕'))), cur.history.length ? '' : h('span', { class: 'hint' }, '없음'));
+    histAdd.replaceChildren(h('option', { value: '' }, '+ 사람 더하기'), ...cast.map((n) => h('option', { value: n }, n)));
+  };
+  drawHist();
+  const effect = h('input', { type: 'text', value: cur.effect, placeholder: '효과 한 줄' });
+  const desc = h('textarea', { value: cur.desc, placeholder: '겉모습·내력' });
+  const close = sheet(it ? `${typeIcon(itemType(it))} ${it.name}` : '도감에 추가',
+    typeSeg,
+    h('div', { class: 'row', style: { gap: '8px', alignItems: 'flex-end' } }, h('div', { class: 'grow' }, h('label', { class: 'f' }, '이름'), name), h('div', {}, h('label', { class: 'f' }, '등급'), grade)),
+    labels.owner, owner, h('datalist', { id: 'castlist' }, cast.map((n) => h('option', { value: n }))),
+    labels.origin, origin,
+    labels.history, hist, histAdd,
+    h('label', { class: 'f' }, '효과'), effect, h('label', { class: 'f' }, '설명'), desc,
+    it && h('button', { class: 'btn small', style: { marginTop: '8px' }, onclick: () => {
+      const to = prompt(`"${cur.name}"을(를) 누구에게 넘길까요? (지금 주인은 이전 기록으로 옮겨요)`, '');
+      if (to == null || !to.trim()) return;
+      for (const n of splitNames(owner.value)) cur.history.push(n);
+      owner.value = to.trim(); drawHist();
+    } }, isSkill(cur) ? '🔁 계승하기' : '🔁 주인 바꾸기'),
+    h('div', { class: 'row', style: { marginTop: '10px' } },
+      it && h('button', { class: 'btn small danger', onclick: () => { if (!confirm('도감에서 지울까요?')) return; t.list.splice(t.list.indexOf(it), 1); syncItemLore(b); touch(); close(); after(); } }, '지우기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn primary', onclick: () => {
+        if (!name.value.trim()) return toast('이름을 적어 주세요');
+        Object.assign(cur, { name: name.value.trim(), grade: grade.value, owner: splitNames(owner.value).join(', '), origin: origin.value.trim(), effect: effect.value.trim(), desc: desc.value.trim() });
+        if (it) Object.assign(it, cur); else t.list.push(cur);
+        syncItemLore(b); touch(); close(); after();
+      } }, '저장')));
+}
+let itemFilterType = '';
+let itemFilter = '';
+function itemsView() {
+  const b = state.bot;
+  const t = itemsOf(b);
+  const main = b.name || '주인공';
+  const sorted = [...t.list].sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade) || x.name.localeCompare(y.name));
+  const shown = sorted.filter((it) => (!itemFilter || it.grade === itemFilter) && (!itemFilterType || itemType(it) === itemFilterType));
+  const color = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 찾기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const { text } = fullContext(b, 40000);
+      const j = ai.extractJson(await ai.chat(state.settings, ai.ITEMS_SYSTEM, `등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}\n인물: ${castOf(b).join(', ')}\n이미 있는 아이템: ${t.list.map((x) => x.name).join(', ') || '없음'}\n\n봇 설정:\n${text}`, { maxTokens: 6000 }));
+      const have = new Set(t.list.map((x) => x.name));
+      const got = (j.items || []).filter((x) => x && x.name && !have.has(x.name)).map((x) => ({ id: crypto.randomUUID(), type: ITEM_TYPES.some((y) => y[0] === x.type) ? x.type : '아이템', name: String(x.name), grade: gradeIdx(t, x.grade) >= 0 ? x.grade : t.grades[0].name, owner: splitNames(Array.isArray(x.owner) ? x.owner.join(',') : x.owner).join(', '), origin: String(x.origin || ''), history: (Array.isArray(x.history) ? x.history : []).map(String).filter(Boolean), effect: String(x.effect || ''), desc: String(x.desc || '') }));
+      if (!got.length) throw new Error('새 아이템을 못 찾았어요');
+      snapshot();
+      t.list.push(...got); syncItemLore(b); touch(); redraw();
+      toast(`아이템 ${got.length}개를 찾았어요`, 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 설정에서 찾기'); }
+  };
+  const minSel = h('select', { style: { width: 'auto', padding: '4px 8px', fontSize: '13px' }, title: '로어북에 넣을 등급', onchange: (e) => { t.minLore = e.target.value; syncItemLore(b); touch(); } }, t.grades.map((g) => h('option', { value: g.name, selected: g.name === t.minLore }, `${g.name} 이상`)));
+  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; syncItemLore(b); touch(); toast(t.toLore ? `${t.minLore} 이상은 로어북 "[아이템] 이름" 항목으로, 인물 로어북엔 "[소지·자동]" 한 줄로 들어가요. 도감을 고치면 같이 바뀌어요` : '로어북에서 뺐어요', 7000); } }), ' 로어북과 연동');
+  return h('div', { class: 'tierwrap' },
+    h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, `📦 도감 ${t.list.length}`),
+    h('div', { class: 'seg', style: { width: 'fit-content', marginBottom: '8px' } },
+      [['', '전체'], ...ITEM_TYPES.map(([ty, ic]) => [ty, `${ic} ${ty}`])].map(([ty, label]) => h('button', { class: itemFilterType === ty ? 'on' : '', onclick: () => { itemFilterType = ty; redraw(); } }, `${label} ${ty ? t.list.filter((x) => itemType(x) === ty).length : t.list.length}`))),
+    h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap', gap: '6px' } },
+      h('button', { class: 'btn small primary', onclick: () => itemSheet(b, null, redraw) }, '+ 추가'), aiBtn,
+      h('button', { class: 'btn small', onclick: () => moduleOutSheet('items') }, '📦 리스 모듈로')),
+    h('div', { class: 'row', style: { marginBottom: '8px', gap: '6px' } }, lore, minSel, h('span', { class: 'hint' }, '만 로어북 항목으로')),
+    h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '10px' } },
+      h('button', { class: 'btn small' + (itemFilter ? '' : ' on'), onclick: () => { itemFilter = ''; redraw(); } }, '전체'),
+      t.grades.slice().reverse().map((g) => h('button', { class: 'btn small gradebtn' + (itemFilter === g.name ? ' on' : ''), style: { borderColor: g.color }, onclick: () => { itemFilter = itemFilter === g.name ? '' : g.name; redraw(); } }, `${g.name} ${t.list.filter((x) => x.grade === g.name).length}`))),
+    shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemSheet(b, it, redraw) },
+      h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
+      h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
+      (it.origin || (it.history || []).length) && h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')),
+      it.effect && h('div', {}, it.effect),
+      it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
+      : h('p', { class: 'hint' }, t.list.length ? '여기엔 아직 없어요.' : '아이템·장비·스킬을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요.'),
+    h('div', { style: { height: '90px' } }));
+}
+
+// ---------- 📦 리스 모듈로 내보내기 / 가져오기 ----------
+// 티어표·아이템 도감을 따로 떼어 리스 모듈(.risum)로. 리스 채팅에 모듈로 붙이면 이야기 내내 반영돼요.
+function moduleFor(b, kind, auto = false) {
+  const main = b.name || '주인공';
+  const nm = (n) => (n === main ? '{{char}}' : n);
+  const entry = (comment, keys, content, ext, always = false) => ({ key: keys.filter(Boolean).join(', '), secondkey: '', comment, content, mode: 'normal', insertorder: 100, alwaysActive: always, selective: false, useRegex: false, extentions: ext || {} });
+  if (kind === 'tier') {
+    const t = tiersOf(b);
+    const ranked = t.rows.map((r) => ({ r, names: castOf(b).filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
+    if (!ranked.length) throw new Error('티어에 올린 인물이 없어요');
+    const lines = ranked.map((x) => `${x.r.name}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    const seed = { title: t.title, rows: t.rows.map((r) => r.name), items: Object.fromEntries(Object.entries(t.items).filter(([n, v]) => v && v.tier)) };
+    return {
+      name: `${main} · ${t.title} 티어표`,
+      description: `공방 봇 만들기에서 만든 ${t.title} 티어표 (위가 높음, 같은 줄은 동급)`,
+      ...(auto ? { trigger: [autoTrigger('tier', seed)] } : {}),
+      lorebook: [...(auto ? [autoRuleEntry('tier', seed)] : []), entry(`[티어] ${t.title} 순위`, [t.title, '티어', '순위', ...ranked.flatMap((x) => x.names).filter((n) => n !== main)], `${t.title} 순위 (위가 더 높음, 같은 줄은 동급. 이야기에서 이 순서를 지켜):\n${lines.join('\n')}`, { gongbang_module: { kind: 'tier', data: t } })],
+    };
+  }
+  const t = itemsOf(b);
+  if (!t.list.length) throw new Error('도감에 아이템이 없어요');
+  const sorted = [...t.list].sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
+  const seed = { grades: t.grades.map((g) => g.name), list: sorted.map((it) => ({ name: it.name, type: itemType(it), grade: it.grade, owner: it.owner || '', origin: it.origin || '', history: it.history || [], effect: it.effect || '', alias: it.alias || [] })) };
+  return {
+    name: `${main} · 도감`,
+    description: `공방 봇 만들기에서 만든 도감(아이템·장비·스킬) ${t.list.length}개`,
+    ...(auto ? { trigger: [autoTrigger('items', seed)] } : {}),
+    lorebook: [
+      ...(auto ? [autoRuleEntry('items', seed)] : []),
+      entry('[도감] 목록', ['도감', '아이템', '장비', '스킬', '보물', '기술'], '도감 (아이템·장비·스킬, 높은 등급부터):\n' + sorted.map((it) => `- ${it.name} [${itemType(it)}·${it.grade}] ${isSkill(it) ? '익힌 사람' : '주인'}: ${splitNames(it.owner).map(nm).join(', ') || '없음'}`).join('\n'), { gongbang_module: { kind: 'items', grades: t.grades } }),
+      ...sorted.map((it) => entry(`[${itemType(it)}] ${it.name}`, [it.name, ...(it.alias || [])], itemText(it, main), { gongbang_item: { ...it } })),
+    ],
+  };
+}
+function moduleOutSheet(kind) {
+  const b = state.bot;
+  let mod;
+  try { mod = moduleFor(b, kind); } catch (e) { return toast(e.message, 5000); }
+  const autoBox = h('input', { type: 'checkbox', checked: state.settings.moduleAuto !== false, onchange: (e) => { state.settings.moduleAuto = e.target.checked; saveSettings(); } });
+  const what = kind === 'items' ? '아이템이 다른 사람 손에 넘어가거나, 새 아이템·스킬이 나오거나, 누가 스킬을 이어받으면' : '누군가의 순위가 바뀌면';
+  const close = sheet('📦 리스 모듈로 내보내기',
+    h('p', {}, `"${mod.name}" · 로어북 ${mod.lorebook.length}개`),
+    h('p', { class: 'hint' }, '리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고, 채팅에서 이 모듈을 켜면 이야기 내내 반영돼요. 다른 봇에선 ⋯ → 📦 리스 모듈 가져오기로 넣어요.'),
+    h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, autoBox, ' 🔄 채팅하면서 자동으로 기록'),
+    h('p', { class: 'hint' }, `켜면 채팅 중에 ${what} 리스가 그 채팅의 로어북(채팅 로어북)에 "최신" 항목으로 알아서 적어요. AI를 따로 부르지 않아요. 새 채팅은 처음 내보낸 내용부터 다시 시작해요.`),
+    h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async () => {
+      try {
+        mod = moduleFor(b, kind, autoBox.checked);
+        const old = (b.moduleIds ||= {})[kind];
+        mod.id = old || crypto.randomUUID();
+        b.moduleIds[kind] = mod.id; touch();
+        const bytes = await writeRisum(mod);
+        const file = new File([bytes], safeName(mod.name) + '.risum', { type: 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+          try { await navigator.share({ files: [file], title: mod.name }); close(); return; } catch (e) { if (e.name === 'AbortError') return; }
+        }
+        download(file, file.name); close();
+        toast('리스 모듈 파일을 받았어요', 4000);
+      } catch (e) { toast(e.message, 5000); }
+    } }, '내보내기'));
+}
+async function moduleInSheet() {
+  const b = state.bot;
+  const [f] = await pickFile('.risum,application/octet-stream');
+  if (!f) return;
+  let mod;
+  try { mod = (await readRisum(new Uint8Array(await f.arrayBuffer()))).module; } catch (e) { return toast(e.message, 5000); }
+  const lore = (mod.lorebook || []).filter((l) => l && l.mode !== 'folder');
+  const tierEntry = lore.find((l) => l.extentions && l.extentions.gongbang_module && l.extentions.gongbang_module.kind === 'tier');
+  const itemEntries = lore.filter((l) => l.extentions && l.extentions.gongbang_item);
+  const ours = tierEntry || itemEntries.length;
+  const close = sheet('📦 리스 모듈 가져오기',
+    h('p', {}, `"${mod.name || f.name}" · 로어북 ${lore.length}개`),
+    ours ? h('p', { class: 'hint' }, tierEntry ? '공방에서 만든 티어표예요. 이 봇의 티어표를 이걸로 바꿔요.' : `공방에서 만든 도감이에요. 이름이 같은 아이템은 바꾸고, 새 아이템은 더해요(${itemEntries.length}개).`)
+      : h('p', { class: 'hint' }, '이 모듈의 로어북 항목을 이 봇 로어북에 더해요. 이름이 같은 항목은 내용을 바꿔요.'),
+    h('button', { class: 'btn primary', style: { width: '100%' }, onclick: () => {
+      snapshot();
+      let n = 0;
+      if (tierEntry) { b.tiers = structuredClone(tierEntry.extentions.gongbang_module.data); syncTierLore(b); n = 1; }
+      if (itemEntries.length) {
+        const t = itemsOf(b);
+        const gm = lore.find((l) => l.extentions && l.extentions.gongbang_module && l.extentions.gongbang_module.kind === 'items');
+        if (gm && Array.isArray(gm.extentions.gongbang_module.grades)) for (const g of gm.extentions.gongbang_module.grades) if (gradeIdx(t, g.name) < 0) t.grades.push(g);
+        for (const l of itemEntries) {
+          const it = { ...l.extentions.gongbang_item };
+          const was = t.list.find((x) => x.name === it.name);
+          if (was) Object.assign(was, it, { id: was.id }); else t.list.push({ ...it, id: it.id || crypto.randomUUID() });
+          n++;
+        }
+        syncItemLore(b);
+      }
+      if (!ours) {
+        for (const r of lore) {
+          const l = loreFromRisu(r);
+          l.id = crypto.randomUUID(); delete l.risu; l.folder = false;
+          const same = b.lore.find((x) => !groupIdOf(x) && x.name && x.name === l.name);
+          if (same) { same.keys = l.keys; same.content = l.content; } else b.lore.push(l);
+          n++;
+        }
+      }
+      touch(); close(); redraw();
+      toast(`${n}개를 넣었어요`, 8000, ['되돌리기', undoNow]);
+    } }, '이 봇에 넣기'));
 }
 
 // ---------- 설정 ----------
