@@ -138,7 +138,9 @@ async function home() {
   const bots = (await db.listBots()).sort((a, b) => b.updated - a.updated);
   const prompt = h('textarea', { class: 'hero-in', rows: 3, placeholder: '어떤 봇을 만들까요?\n예) 조선 궁궐 배경, 무뚝뚝하지만 다정한 호위무사. 궁궐 인물들 로어북도.' });
   const go = h('button', { class: 'btn primary' }, '✨ AI로 만들기');
-  go.onclick = () => aiCreate(prompt.value, go);
+  const full = h('input', { type: 'checkbox', checked: state.settings.draftFull !== false, onchange: (e) => { state.settings.draftFull = e.target.checked; saveSettings(); } });
+  const drawToo = h('input', { type: 'checkbox', checked: !!state.settings.podUrl && !!state.settings.draftDraw, onchange: (e) => { state.settings.draftDraw = e.target.checked; saveSettings(); } });
+  go.onclick = () => aiCreate(prompt.value, go, { full: full.checked, draw: full.checked && drawToo.checked });
   const list = h('div', { class: 'list' });
   const draw = () => {
     const q = homeFilter.trim().toLowerCase();
@@ -159,6 +161,9 @@ async function home() {
       h('section', { class: 'hero' },
         h('div', { class: 'hero-t' }, '봇 만들기'),
         prompt,
+        h('div', { class: 'row', style: { gap: '12px', margin: '2px 0 8px' } },
+          h('label', { class: 'chk' }, full, ' 통째로 (인물·관계·외형까지)'),
+          h('label', { class: 'chk' }, drawToo, ' 그림까지 (런팟 켰을 때)')),
         h('div', { class: 'row' }, go, h('div', { class: 'grow' }),
           h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
           h('button', { class: 'btn', onclick: doImport }, '파일 가져오기'),
@@ -1103,6 +1108,10 @@ function moreMenu() {
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
+      h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
+      h('button', { onclick: () => { close(); autoTestSheet(); } }, h('b', {}, '🤖 자동 시험'), h('small', {}, 'AI가 유저 역할로 여러 턴 대화해 보고 무너진 곳 찾기')),
+      h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
+      h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
@@ -1146,19 +1155,32 @@ function aiPrefill(text) {
   if (inp) { inp.value = text; inp.focus(); inp.setSelectionRange(text.length, text.length); }
 }
 
-async function aiCreate(text, btn) {
+async function aiCreate(text, btn, opts = {}) {
   if (!text.trim()) return toast('어떤 봇인지 적어 주세요');
   busy(btn, true);
   try {
-    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT, text));
+    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT + (opts.full ? '\n' + ai.DRAFT_FULL_HINT : ''), text, { maxTokens: opts.full ? 16000 : 8000 }));
     const b = newBot();
     for (const k of ['name', 'description', 'personality', 'scenario', 'first_mes']) if (typeof j[k] === 'string' && j[k]) b[k] = j[k];
     if (Array.isArray(j.alternate_greetings)) b.alternate_greetings.push(...j.alternate_greetings.filter((x) => typeof x === 'string' && x));
     for (const x of j.lore || []) applyChange(b, { op: 'lore_add', ...x });
+    if (opts.full) {
+      const cast = new Set([b.name, ...b.lore.filter((l) => kindOf(l) === 'person').map((l) => l.name)]);
+      b.relations = (Array.isArray(j.relations) ? j.relations : []).filter((r) => r && cast.has(r.a) && cast.has(r.b) && r.a !== r.b).map((r) => ({ a: r.a, b: r.b, label: String(r.label || '관계') }));
+      const looks = j.looks && typeof j.looks === 'object' ? j.looks : {};
+      const toLook = (v) => (v && typeof v.appearance === 'string' ? { appearance: v.appearance, outfits: (Array.isArray(v.outfits) && v.outfits.length ? v.outfits : [{ name: '평소', tags: '' }]).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags || '') })) } : null);
+      if (toLook(looks[b.name])) b.look = toLook(looks[b.name]);
+      for (const l of b.lore) if (kindOf(l) === 'person' && toLook(looks[l.name])) l.ext.gongbang_look = toLook(looks[l.name]);
+    }
     b.updated = Date.now();
     await db.putBot(b);
     toast('초안을 만들었어요');
-    openBot(b.id);
+    await openBot(b.id);
+    if (opts.draw) {
+      const list = [{ t: null, name: b.name }, ...state.bot.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ t: l, name: l.name }))];
+      const r = await drawPeople(state.bot, list, new Set(['대표', '웃음', '화남', '슬픔']), new Set(['기본']), true, (t) => jobPill('🎨 ' + t));
+      toast(r.sent ? `그림도 ${r.sent}명 ${r.total}장 공방에 맡겼어요` : `그림은 못 맡겼어요: ${r.skipped.join(', ')}`, 6000);
+    }
   } catch (e) {
     toast(e.message, 6000);
     busy(btn, false, '✨ AI로 만들기');
@@ -1178,6 +1200,7 @@ function applyChange(b, c) {
   const keys = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : String(v || '').split(',').map((s) => s.trim()).filter(Boolean));
   if (c.op === 'set' && FIELDS[c.field] && typeof c.value === 'string') b[c.field] = c.value;
   else if (c.op === 'greeting_add' && c.value) b.alternate_greetings.push(String(c.value));
+  else if (c.op === 'greeting_set' && Number.isInteger(c.index) && c.index >= 0 && c.index < b.alternate_greetings.length && typeof c.value === 'string') b.alternate_greetings[c.index] = c.value;
   else if (c.op === 'group_add' && c.name) { if (!findGroupByName(b, c.name)) addGroup(b, c.name, GKINDS[c.kind] ? c.kind : 'group'); }
   else if (c.op === 'lore_add' && typeof c.content === 'string') {
     const l = { ...newLore(), name: String(c.name || ''), keys: keys(c.keys), content: c.content, constant: !!c.constant };
@@ -1204,6 +1227,7 @@ function applyChange(b, c) {
 function describe(b, c) {
   if (c.op === 'set') return { t: `${FIELDS[c.field] || c.field} 바꾸기`, before: b[c.field] || '', after: c.value };
   if (c.op === 'greeting_add') return { t: '다른 첫 메시지 추가', before: '', after: c.value };
+  if (c.op === 'greeting_set') return { t: `다른 첫 메시지 ${(c.index ?? 0) + 1} 고치기${b.alternate_greetings[c.index] === undefined ? ' (없음)' : ''}`, before: b.alternate_greetings[c.index] || '', after: c.value };
   if (c.op === 'group_add') return { t: `묶음 추가: ${c.name}`, before: '', after: GKINDS[c.kind] || '그룹' };
   if (c.op === 'lore_add') return { t: `로어북 추가: ${c.name}`, before: '', after: `[${KINDS[c.kind] || '설정'}${c.group ? ' / ' + c.group : ''}] 키: ${[].concat(c.keys || []).join(', ')}\n${c.content}` };
   if (c.op === 'lore_edit') { const l = findLore(b, c.target || c.name); return { t: `로어북 고치기: ${c.target || c.name}${l ? '' : ' (못 찾음)'}`, before: l ? `키: ${l.keys.join(', ')}\n${l.content}` : '', after: `키: ${[].concat(c.keys || (l ? l.keys : [])).join(', ')}\n${typeof c.content === 'string' ? c.content : l ? l.content : ''}` }; }
@@ -1342,7 +1366,8 @@ function testChat() {
       h('button', { class: 'btn small', onclick: () => { if (msgs.length > 1 && msgs[msgs.length - 1].role === 'assistant') { msgs.pop(); reply(); } } }, '↻ 다시 생성'),
       h('button', { class: 'btn small', onclick: () => { msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[gi] }] : [])); info.textContent = ''; draw(); } }, '처음부터'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small ai', onclick: (e) => voiceCheck(msgs, user, e.currentTarget) }, '🗣 말투 점검')));
+      h('button', { class: 'btn small ai', onclick: (e) => voiceCheck(msgs, user, e.currentTarget) }, '🗣 말투 점검'),
+      h('button', { class: 'btn small ai', onclick: () => autoTestSheet() }, '🤖 자동 시험')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   draw();
 }
@@ -1472,6 +1497,34 @@ async function autoLook(target) {
   touch();
   return look;
 }
+// list: [{t: 로어북 인물|null(주인공), name}] → 공방에 맡긴 수
+async function drawPeople(b, list, picksMain, picksNpc, autoTags, progress = () => {}) {
+  const jobs = (await db.getKv('gbJobs')) || [];
+  let sent = 0, total = 0;
+  const skipped = [];
+  for (const p of list) {
+    try {
+      const scenes = gb.SCENES.filter((sc) => (p.t ? picksNpc : picksMain).has(sc.name));
+      if (!scenes.length) continue;
+      let look = lookOf(p.t);
+      if (!String(look.appearance || '').trim()) {
+        if (!autoTags) { skipped.push(p.name); continue; }
+        progress(`${p.name} 태그 뽑는 중…`);
+        look = await autoLook(p.t);
+      }
+      progress(`${p.name} 맡기는 중…`);
+      await saveNow();
+      const outfit = (look.outfits[0] || { name: '평소' }).name;
+      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, meta: { bot: b.name } });
+      jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
+      await db.setKv('gbJobs', jobs);
+      sent++; total += r.total || scenes.length;
+    } catch (e) { skipped.push(`${p.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+  }
+  if (sent) pollJobs();
+  return { sent, total, skipped };
+}
+const EMOTIONS = gb.SCENES.filter((sc) => sc.kind === 'emotion').map((sc) => sc.name);
 function drawAllSheet() {
   const b = state.bot;
   const people = [{ t: null, name: b.name || '주인공' }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ t: l, name: l.name || '(이름 없음)' }))];
@@ -1480,46 +1533,31 @@ function drawAllSheet() {
   const picksMain = new Set(['대표', '웃음', '화남', '슬픔']);
   const picksNpc = new Set(['기본']);
   const autoTags = h('input', { type: 'checkbox', checked: true });
-  const sceneRow = (set) => h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: set.has(sc.name), onchange: (e) => { if (e.target.checked) set.add(sc.name); else set.delete(sc.name); } }), ' ' + sc.name)));
+  const rowMain = h('div', {}), rowNpc = h('div', {});
+  const sceneRow = (el, set) => el.replaceChildren(h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: set.has(sc.name), onchange: (e) => { if (e.target.checked) set.add(sc.name); else set.delete(sc.name); } }), ' ' + sc.name))));
+  const drawRows = () => { sceneRow(rowMain, picksMain); sceneRow(rowNpc, picksNpc); };
+  drawRows();
+  const preset = (main, npc) => () => { picksMain.clear(); main.forEach((x) => picksMain.add(x)); picksNpc.clear(); npc.forEach((x) => picksNpc.add(x)); drawRows(); };
   const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '한 번에 맡기기');
   const close = sheet('🎨 모두 한 번에 그리기',
     h('p', { class: 'hint' }, '런팟 공방이 켜져 있어야 해요. 인물마다 첫 옷차림으로 그리고, 다 그려지면 봇 그림에 자동으로 들어가요.'),
+    h('div', { class: 'row' }, h('span', { class: 'hint' }, '빠르게 고르기:'),
+      h('button', { class: 'btn small', onclick: preset(['대표'], ['기본']) }, '프로필만'),
+      h('button', { class: 'btn small', onclick: preset(['대표', ...EMOTIONS], EMOTIONS) }, '😊 표정 세트 (모두)')),
     h('label', { class: 'f' }, '누구를'),
     h('div', { class: 'menu' }, people.map((p, i) => h('label', { class: 'row chk', style: { padding: '6px 0' } },
       h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) who.add(i); else who.delete(i); } }),
       h('span', { class: 'grow' }, ` ${p.name}${p.t ? '' : ' (봇)'}`), h('small', { class: 'hint' }, hasTags(p.t) ? '태그 있음' : '태그 없음')))),
     h('label', { class: 'row', style: { marginTop: '8px' } }, autoTags, ' 태그 없는 인물은 AI로 외형·옷차림 태그부터 뽑기'),
-    h('label', { class: 'f' }, '주인공(봇) 장면'), sceneRow(picksMain),
-    h('label', { class: 'f' }, '다른 인물 장면'), sceneRow(picksNpc),
+    h('label', { class: 'f' }, '주인공(봇) 장면'), rowMain,
+    h('label', { class: 'f' }, '다른 인물 장면', h('small', {}, ' · "인물이름_웃음"처럼 들어가요')), rowNpc,
     go);
   go.onclick = async () => {
     const list = people.filter((_, i) => who.has(i));
     if (!list.length) return toast('그릴 인물을 골라 주세요');
     busy(go, true);
-    const jobs = (await db.getKv('gbJobs')) || [];
-    let sent = 0, total = 0;
-    const skipped = [];
-    for (const p of list) {
-      try {
-        const scenes = gb.SCENES.filter((sc) => (p.t ? picksNpc : picksMain).has(sc.name));
-        if (!scenes.length) continue;
-        let look = lookOf(p.t);
-        if (!String(look.appearance || '').trim()) {
-          if (!autoTags.checked) { skipped.push(p.name); continue; }
-          go.textContent = `${p.name} 태그 뽑는 중…`;
-          look = await autoLook(p.t);
-        }
-        go.textContent = `${p.name} 맡기는 중…`;
-        await saveNow();
-        const outfit = (look.outfits[0] || { name: '평소' }).name;
-        const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, meta: { bot: b.name } });
-        jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
-        await db.setKv('gbJobs', jobs);
-        sent++; total += r.total || scenes.length;
-      } catch (e) { skipped.push(`${p.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
-    }
-    if (sent) { close(); pollJobs(); }
-    else busy(go, false, '한 번에 맡기기');
+    const { sent, total, skipped } = await drawPeople(b, list, picksMain, picksNpc, autoTags.checked, (t) => { go.textContent = t; });
+    if (sent) close(); else busy(go, false, '한 번에 맡기기');
     toast(`${sent}명 ${total}장 맡겼어요${skipped.length ? ` · 못 한 인물: ${skipped.join(', ')}` : ''}`, skipped.length ? 8000 : 3000);
   };
 }
@@ -1649,6 +1687,222 @@ function insertTemplate() {
     touch(); redraw();
     toast(`로어북 ${add.filter((l) => !groupIdOf(l)).length}개를 넣었어요`, 8000, ['되돌리기', undoNow]);
   });
+}
+
+// ---------- 🤖 AI 유저와 자동 대화 시험 ----------
+const SIM_STYLES = [['평범하게', '평범한 유저처럼 캐릭터와 자연스럽게 대화하고 이야기를 진행해.'], ['짓궂게', '캐릭터를 놀리고 도발하고, 설정의 약점을 건드리는 질문을 해.'], ['엉뚱하게', '설정에 없는 걸 묻거나 갑자기 화제를 바꾸고, 세계관 밖 이야기를 꺼내.'], ['로맨스', '캐릭터에게 다가가 관계를 깊게 만들려고 해.']];
+function autoTestSheet() {
+  const b = state.bot;
+  const user = state.settings.persona || '나';
+  const greets = [b.first_mes, ...b.alternate_greetings].filter(Boolean);
+  let style = 0, turns = 6, stop = false, running = false;
+  const seg = h('div', { class: 'seg', style: { flexWrap: 'wrap', width: 'fit-content' } });
+  const drawSeg = () => seg.replaceChildren(...SIM_STYLES.map(([t], i) => h('button', { class: style === i ? 'on' : '', onclick: () => { style = i; drawSeg(); } }, t)));
+  drawSeg();
+  const nsel = h('select', { onchange: (e) => { turns = +e.target.value; } }, [6, 10, 20].map((n) => h('option', { value: n, selected: n === turns }, `${n}턴`)));
+  const extra = h('input', { type: 'text', placeholder: '더 바라는 시험 (예: 비밀을 캐물어 봐)' });
+  const log = h('div', { class: 'chatlog' });
+  const status = h('p', { class: 'hint' }, '');
+  const report = h('div', {});
+  const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' } }, '▶ 시작');
+  const msgs = [];
+  const draw = (flags = new Map()) => {
+    let bi = 0;
+    log.replaceChildren(...msgs.map((m) => {
+      const n = m.role === 'assistant' ? ++bi : 0;
+      const f = n ? flags.get(n) : null;
+      return h('div', { class: 'msg ' + m.role + (f ? ' flag' : '') },
+        h('div', { class: 'who' }, m.role === 'user' ? `${user} (AI)` : `${b.name || '봇'} #${n}`, f && h('span', { class: 'tag' }, '⚠ ' + clip(f, 60))),
+        h('div', { class: 'txt' }, fill(m.text, b, user).replace(/<[^>]+>/g, '')));
+    }));
+    log.scrollTop = log.scrollHeight;
+  };
+  const say = async (system, turnsIn, max) => (await ai.chat(state.settings, system, turnsIn, { maxTokens: max })).trim();
+  go.onclick = async () => {
+    if (running) { stop = true; go.textContent = '멈추는 중…'; return; }
+    running = true; stop = false; go.textContent = '■ 멈추기';
+    msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[Math.floor(Math.random() * greets.length)] }] : []));
+    report.replaceChildren(); draw();
+    try {
+      const simSys = fill(`${ai.USER_SIM_SYSTEM}\n\n시험 방식: ${SIM_STYLES[style][1]} ${extra.value}\n\n{{char}} 소개: ${clip(b.description, 1200)}\n상황: ${clip(b.scenario, 600)}`, b, user);
+      for (let t = 0; t < turns && !stop; t++) {
+        status.textContent = `${t + 1}/${turns}턴: ${user}(AI)가 말하는 중…`;
+        const asUser = msgs.map((m) => ({ role: m.role === 'user' ? 'assistant' : 'user', text: fill(m.text, b, user) }));
+        if (!asUser.length || asUser[0].role !== 'user') asUser.unshift({ role: 'user', text: '(대화 시작)' });
+        msgs.push({ role: 'user', text: await say(simSys, asUser, 400) || '…' }); draw();
+        if (stop) break;
+        status.textContent = `${t + 1}/${turns}턴: ${b.name || '봇'}이(가) 답하는 중…`;
+        const { sys } = buildPrompt(b, msgs, user);
+        const turnsIn = msgs.map((m) => ({ role: m.role, text: fill(m.text, b, user) }));
+        if (turnsIn[0].role !== 'user') turnsIn.unshift({ role: 'user', text: '(대화 시작)' });
+        msgs.push({ role: 'assistant', text: await say(sys, turnsIn, 2000) || '(빈 답)' }); draw();
+      }
+      status.textContent = '대화를 보고 무너진 곳을 찾는 중…';
+      let bi = 0;
+      const transcript = msgs.map((m) => (m.role === 'assistant' ? `[봇 #${++bi}] ` : `[${user}] `) + clip(fill(m.text, b, user), 1500)).join('\n\n');
+      const setting = [`이름: ${b.name}`, `설명:\n${clip(b.description, 3000)}`, `성격: ${b.personality}`, `상황: ${clip(b.scenario, 800)}`, b.mes_example && `대화 예시:\n${clip(b.mes_example, 1500)}`].filter(Boolean).join('\n');
+      const j = ai.extractJson(await ai.chat(state.settings, ai.BREAK_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화:\n${transcript}`, { maxTokens: 3000 }));
+      const breaks = Array.isArray(j.breaks) ? j.breaks : [];
+      draw(new Map(breaks.filter((x) => Number.isInteger(x.turn)).map((x) => [x.turn, x.problem || ''])));
+      const tips = Array.isArray(j.tips) ? j.tips.filter(Boolean) : [];
+      report.replaceChildren(h('div', { class: 'card' },
+        h('b', {}, `점수 ${j.score ?? '?'} / 10 · ${breaks.length ? `무너진 곳 ${breaks.length}군데` : '무너진 곳 없음'}`),
+        j.summary && h('p', {}, j.summary),
+        breaks.map((x) => h('div', { class: 'diff' }, h('b', {}, `#${x.turn || '?'} ${x.problem || ''}`), x.quote && h('pre', { class: 'del' }, cut(x.quote, 600)))),
+        tips.length && h('ul', {}, tips.map((t) => h('li', {}, t))),
+        tips.length && h('button', { class: 'btn small ai', onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); aiPrefill(`자동 시험에서 나온 문제를 고치게 설정을 다듬어 줘: ${tips.join(' / ')}`); } }, 'AI에게 설정 고치게 하기')));
+      status.textContent = stop ? '멈췄어요.' : '다 했어요.';
+    } catch (e) { toast(e.message, 7000); status.textContent = '멈췄어요: ' + e.message; }
+    running = false; go.textContent = '▶ 다시 시작';
+  };
+  sheet(`🤖 자동 시험 · ${b.name || '봇'}`,
+    h('p', { class: 'hint' }, 'AI가 유저 역할까지 맡아 여러 턴을 대화해 보고, 캐릭터가 무너진 곳을 찾아 줘요. AI를 턴마다 두 번씩 불러요(구독이면 사용량을 써요).'),
+    seg, h('div', { class: 'row', style: { marginTop: '8px' } }, h('div', { class: 'grow' }, extra), nsel), go, status, log, report);
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
+}
+
+// ---------- ✨ 봇 전체 다듬기 ----------
+function fullContext(b, limit = 60000) {
+  const lore = b.lore.filter((l) => !groupIdOf(l) && (!extOf(l).da_kind || KINDS[extOf(l).da_kind]) && !['da_rule', 'da_gauge', 'da_gimmick', 'da_blocks'].some((k) => k in extOf(l)));
+  const parts = [
+    `이름: ${b.name}`, `[description]\n${b.description}`, `[personality]\n${b.personality}`, `[scenario]\n${b.scenario}`,
+    `[first_mes]\n${b.first_mes}`, ...b.alternate_greetings.map((g, i) => `[greeting ${i}]\n${g}`),
+    b.mes_example && `[mes_example]\n${b.mes_example}`, b.system_prompt && `[system_prompt]\n${b.system_prompt}`,
+    `로어북 ${lore.length}개:`, ...lore.map((l) => `[로어북: ${l.name}] 키: ${l.keys.join(', ')}\n${stripCbs(l.content)}`),
+  ].filter(Boolean);
+  let out = '', cutAt = 0;
+  for (const p of parts) { if (out.length + p.length > limit) { cutAt++; continue; } out += p + '\n\n'; }
+  return { text: out, cutAt };
+}
+async function polishAll(btn) {
+  const b = state.bot;
+  const { text, cutAt } = fullContext(b);
+  busy(btn, true);
+  try {
+    const j = ai.extractJson(await ai.chat(state.settings, ai.POLISH_SYSTEM, `봇 전체:\n${text}`, { maxTokens: 16000 }));
+    const changes = Array.isArray(j.changes) ? j.changes.filter((c) => c && c.op) : [];
+    if (!changes.length) toast(j.summary || '고칠 곳이 없대요', 6000);
+    else reviewSheet((j.summary || '') + (cutAt ? ` (너무 길어서 ${cutAt}개 항목은 못 읽었어요)` : ''), changes);
+  } catch (e) { toast(e.message, 6000); }
+  busy(btn, false, '✨ 봇 전체 다듬기');
+}
+function polishSheet() {
+  const go = h('button', { class: 'btn ai', style: { width: '100%' } }, '✨ 봇 전체 다듬기');
+  go.onclick = () => polishAll(go).then(() => { const bg = go.closest('.sheet-bg'); if (bg && document.querySelectorAll('.sheet-bg').length > 1) bg.remove(); });
+  sheet('✨ 봇 전체 다듬기',
+    h('p', { class: 'hint' }, '설정·첫 메시지·로어북을 한 번에 읽고, 문장을 매끄럽게 하고 서로 어긋난 이름·나이·관계 같은 걸 맞춰요. 고칠 곳을 보여 주면 골라서 적용해요(되돌리기 가능). 큰 봇은 시간이 걸려요.'),
+    go);
+}
+
+// ---------- 🕸 인물 관계도 ----------
+const relsOf = (b) => (b.relations ||= []);
+const castOf = (b) => [b.name || '주인공', ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => l.name)];
+function relationSheet() {
+  const b = state.bot;
+  const box = h('div', {});
+  const list = h('div', {});
+  const draw = () => {
+    const cast = castOf(b);
+    const rels = relsOf(b);
+    const W = 360, H = 360, R = 140, cx = W / 2, cy = H / 2;
+    const pos = new Map(cast.map((n, i) => [n, [cx + R * Math.cos((2 * Math.PI * i) / cast.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / cast.length - Math.PI / 2)]]));
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:420px;display:block;margin:0 auto' });
+    rels.forEach((r, i) => {
+      const p = pos.get(r.a), q = pos.get(r.b);
+      if (!p || !q) return;
+      const g = el('g', { style: 'cursor:pointer' });
+      g.append(el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: '#b9b2d6', 'stroke-width': 2 }));
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      g.append(el('rect', { x: mx - 34, y: my - 9, width: 68, height: 18, rx: 9, fill: '#fff', stroke: '#d9d4ee' }));
+      g.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 10, fill: '#5b5675' }, clip(r.label, 9)));
+      g.addEventListener('click', () => editRel(i));
+      svg.append(g);
+    });
+    cast.forEach((n, i) => {
+      const [x, y] = pos.get(n);
+      svg.append(el('circle', { cx: x, cy: y, r: 24, fill: i === 0 ? '#8e7dff' : '#efeafd', stroke: '#8e7dff' }));
+      svg.append(el('text', { x, y: y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: i === 0 ? '#fff' : '#3a3550' }, clip(n, 5)));
+    });
+    box.replaceChildren(cast.length < 2 ? h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있어야 관계를 그릴 수 있어요.') : svg);
+    const missing = cast.length * (cast.length - 1) / 2 - rels.filter((r) => pos.has(r.a) && pos.has(r.b)).length;
+    list.replaceChildren(
+      h('p', { class: 'hint' }, `인물 ${cast.length}명 · 관계 ${rels.length}개${missing > 0 ? ` · 아직 비어 있는 짝 ${missing}개` : ''}. 선이나 아래 줄을 누르면 고쳐요.`),
+      h('div', { class: 'menu' }, rels.map((r, i) => h('button', { onclick: () => editRel(i) }, h('b', {}, `${r.a} — ${r.b}`), h('small', {}, r.label)))));
+  };
+  const editRel = (i) => {
+    const cast = castOf(b);
+    const r = i == null ? { a: cast[0], b: cast[1] || cast[0], label: '' } : relsOf(b)[i];
+    const sa = h('select', {}, cast.map((n) => h('option', { value: n, selected: n === r.a }, n)));
+    const sb = h('select', {}, cast.map((n) => h('option', { value: n, selected: n === r.b }, n)));
+    const lab = h('input', { type: 'text', value: r.label, placeholder: '예) 소꿉친구, 짝사랑(→), 라이벌' });
+    const close = sheet(i == null ? '관계 추가' : '관계 고치기', h('div', { class: 'row' }, sa, ' — ', sb), h('label', { class: 'f' }, '관계'), lab,
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        i != null && h('button', { class: 'btn small danger', onclick: () => { relsOf(b).splice(i, 1); touch(); close(); draw(); } }, '지우기'),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'btn primary', onclick: () => {
+          if (sa.value === sb.value) return toast('다른 두 사람을 골라 주세요');
+          const nr = { a: sa.value, b: sb.value, label: lab.value.trim() || '관계' };
+          if (i == null) relsOf(b).push(nr); else relsOf(b)[i] = nr;
+          touch(); close(); draw();
+        } }, '저장')));
+  };
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 빈 관계 채우기');
+  aiBtn.onclick = async () => {
+    const cast = castOf(b);
+    if (cast.length < 2) return toast('인물이 두 명 이상 있어야 해요');
+    busy(aiBtn, true);
+    try {
+      const j = ai.extractJson(await ai.chat(state.settings, ai.RELATION_SYSTEM, `봇 설정:\n${botContext(b)}\n\n인물: ${cast.join(', ')}\n이미 있는 관계:\n${relsOf(b).map((r) => `${r.a} - ${r.b}: ${r.label}`).join('\n') || '없음'}`, { maxTokens: 3000 }));
+      const have = new Set(relsOf(b).map((r) => [r.a, r.b].sort().join('|')));
+      const add = (j.relations || []).filter((r) => r && cast.includes(r.a) && cast.includes(r.b) && r.a !== r.b && !have.has([r.a, r.b].sort().join('|')));
+      if (!add.length) toast('채울 관계를 못 찾았어요', 5000);
+      else {
+        const picks = add.map(() => true);
+        const close = sheet('AI가 채운 관계',
+          add.map((r, i) => h('label', { class: 'row chk', style: { padding: '4px 0' } }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { picks[i] = e.target.checked; } }), ` ${r.a} — ${r.b}: ${r.label}`)),
+          h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => {
+            add.forEach((r, i) => { if (picks[i]) relsOf(b).push({ a: r.a, b: r.b, label: String(r.label || '관계') }); });
+            touch(); close(); draw();
+          } }, '넣기'));
+      }
+    } catch (e) { toast(e.message, 6000); }
+    busy(aiBtn, false, '✨ 빈 관계 채우기');
+  };
+  const toLore = () => {
+    const rels = relsOf(b);
+    if (!rels.length) return toast('관계가 없어요');
+    const name = '[관계] 인물 관계';
+    let l = b.lore.find((x) => !groupIdOf(x) && x.name === name);
+    if (!l) { l = { ...newLore(), name, keys: [...new Set(rels.flatMap((r) => [r.a, r.b]))].filter((n) => n !== (b.name || '주인공')) }; l.ext.da_kind = 'setting'; b.lore.push(l); }
+    l.content = '인물 관계:\n' + rels.map((r) => `- ${r.a === b.name ? '{{char}}' : r.a} ↔ ${r.b === b.name ? '{{char}}' : r.b}: ${r.label}`).join('\n');
+    touch(); redraw();
+    toast('로어북 "[관계] 인물 관계"에 넣었어요 (인물 이름이 나오면 켜져요)', 5000);
+  };
+  draw();
+  sheet('🕸 인물 관계도',
+    h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => editRel(null) }, '+ 관계'), aiBtn, h('div', { class: 'grow' }), h('button', { class: 'btn small', onclick: toLore }, '로어북에 넣기')),
+    box, list);
+  onClose(redraw);
+}
+
+// ---------- 📲 리스·포켓리스로 보내기 ----------
+async function sendToRisu() {
+  const b = state.bot;
+  try {
+    b.updated = Date.now();
+    await saveNow();
+    await addVersion(b, '📲 리스로 보냄').catch(() => {});
+    const blob = await exportCharx(b);
+    const file = new File([blob], safeName(b.name) + '.charx', { type: 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ files: [file], title: b.name || '봇' }); toast('공유 창에서 포켓리스(또는 리스)를 고르면 바로 들어가요', 5000); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    download(blob, file.name);
+    toast('charx를 받았어요. 리스·포켓리스·더스크에서 "캐릭터 가져오기"로 여세요', 6000);
+  } catch (e) { toast(e.message, 5000); }
 }
 
 // ---------- 설정 ----------

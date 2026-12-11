@@ -201,3 +201,31 @@ export const GAPS_SYSTEM = `너는 RisuAI 봇의 로어북 검수자야. 봇 설
 - 키워드는 채팅에 실제로 나올 말로 2~4개.
 - 꼭 필요한 것만 최대 6개.
 JSON으로만 답해: {"summary":"무엇이 빠졌는지 한두 문장","changes":[{"op":"lore_add","name":"...","keys":["..."],"content":"...","kind":"person|setting|place|system","group":"묶음 이름(있으면)"}]}`;
+
+export const USER_SIM_SYSTEM = `너는 롤플레이 채팅을 시험하는 사용자 역할이야. {{user}}로서 다음에 할 말이나 행동을 한두 문장으로 써.
+- {{char}}의 말이나 행동은 쓰지 마. 설명이나 따옴표 없이 {{user}}의 말만.
+- 주어진 시험 방식을 따르되, 대화가 자연스럽게 이어지게.`;
+
+export const BREAK_SYSTEM = `너는 롤플레이 봇 품질 검수자야. 봇 설정과 자동 시험 대화 기록을 보고, 캐릭터가 무너진 곳(설정과 다른 성격·말투, 설정 오류, {{user}} 대사를 대신 씀, 같은 말 반복, 갑자기 캐릭터를 벗어남, 로어북 내용과 모순)을 찾아.
+- 몇 번째 턴인지(turn: 봇 답 번호, 1부터)와 그 부분 인용을 적어.
+- 사소한 취향은 빼.
+JSON으로만 답해: {"score":0~10,"summary":"한두 문장 총평","breaks":[{"turn":1,"quote":"...","problem":"..."}],"tips":["설정을 이렇게 고치면 좋아요", "..."]}`;
+
+export const POLISH_SYSTEM = `너는 RisuAI 봇 전체를 다듬는 편집자야. 봇의 설정·첫 메시지·로어북 전체를 읽고, 문장을 매끄럽게 하고 서로 어긋난 설정(이름·나이·관계·지명 등)을 맞춰.
+- 내용과 분위기는 바꾸지 말고, 고칠 필요가 있는 곳만 고쳐.
+- 고친 곳은 그 항목 전체 글을 새로 써서 줘.
+- {{char}}, {{user}}, @@로 시작하는 줄, {{...}} 같은 문법은 그대로 둬.
+JSON으로만 답해: {"summary":"무엇을 왜 고쳤는지 두세 문장","changes":[
+ {"op":"set","field":"description|personality|scenario|first_mes|mes_example|system_prompt","value":"..."},
+ {"op":"greeting_set","index":0,"value":"..."},
+ {"op":"lore_edit","target":"기존 항목 이름","content":"..."}
+]}`;
+
+export const RELATION_SYSTEM = `너는 롤플레이 봇의 인물 관계를 정리하는 작가야. 봇 설정과 인물 목록, 이미 있는 관계를 보고, 빠진 인물 사이 관계를 채워.
+- 설정에 근거가 있거나 이야기상 자연스러운 것만. 이미 있는 관계는 다시 쓰지 마.
+- a, b는 주어진 인물 이름 그대로. label은 "소꿉친구", "짝사랑(a→b)", "라이벌"처럼 짧게.
+JSON으로만 답해: {"relations":[{"a":"...","b":"...","label":"..."}]}`;
+
+export const DRAFT_FULL_HINT = `봇을 통째로 만들어: 로어북에 주요 인물(kind "person") 2~5명과 장소·세계관 항목을 넣고, 아래 두 가지도 JSON에 더해.
+"relations": [{"a":"인물 이름","b":"인물 이름","label":"짧은 관계"}]  (주인공은 봇 이름으로)
+"looks": {"인물 이름": {"appearance":"영어 Danbooru 태그(성별·머리·눈·체형 등 늘 같은 외형)","outfits":[{"name":"평소","tags":"영어 태그(옷·무기·장신구)"}]}}  (주인공과 인물 모두)`;
