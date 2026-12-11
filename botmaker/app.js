@@ -211,7 +211,7 @@ function renderBot() {
   const b = state.bot;
   const body = h('div', { class: 'board' });
   const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : cardView());
-  const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
+  const probe = h('input', { type: 'search', class: 'probe', placeholder: innerWidth < 600 ? '🔍 키워드 시험' : '🔍 시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', title: '대화 문장을 적으면 그 문장에 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
   const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
@@ -237,7 +237,8 @@ function cardView() {
     h('div', { class: 'fl' }, label), h('div', { class: 'fv' + (b[key] ? '' : ' none') }, b[key] ? clip(b[key], 140) : '비어 있어요'));
   const icon = b.images.find((i) => i.kind === 'icon');
   const groups = groupsOf(b);
-  const nodes = b.lore.filter((l) => !groupIdOf(l));
+  const nodes = b.lore.filter((l) => !groupIdOf(l) && !isAutoRule(l));
+  const autos = b.lore.filter(isAutoRule);
   const byGroup = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
   for (const l of nodes) { const p = parentOf(l); (byGroup.has(p) ? byGroup.get(p) : byGroup.get(null)).push(l); }
   const loreBox = (title, color, arr, g) => h('div', { class: 'gbox', style: { borderColor: color } },
@@ -257,7 +258,8 @@ function cardView() {
     sec(`로어북 ${nodes.length}`, () => loreSheet(null),
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목')),
       groups.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
-      (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
+      (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null),
+      autos.length > 0 && h('div', { class: 'autorow' }, h('span', {}, '⚙️ 자동 규칙'), autos.map((l) => h('button', { onclick: () => loreSheet(l) }, l.name)), h('small', {}, '시기·장소·관계에 맞춰 알아서 바뀌어요'))),
     sec(`그림 ${b.images.length}`, () => addImages(),
       h('div', { class: 'thumbs', onclick: () => imagesSheet() }, b.images.length ? b.images.slice(0, 8).map((im) => h('img', { src: blobUrl(im), alt: im.name })) : h('div', { class: 'hint' }, '대표 그림·감정 그림을 넣어요'))),
     sec('더 보기', null,
@@ -284,7 +286,7 @@ const mapState = { x: 12, y: 12, z: innerWidth < 600 ? 0.6 : 0.85 };
 function mapView() {
   const b = state.bot;
   const groups = groupsOf(b);
-  const nodes = b.lore.filter((l) => !groupIdOf(l));
+  const nodes = b.lore.filter((l) => !groupIdOf(l) && !isAutoRule(l));
   const kids = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
   const subs = new Map(groups.map((g) => [g.id, []]));
   for (const g of groups) if (g.parent && subs.has(g.parent)) subs.get(g.parent).push(g);
@@ -339,18 +341,19 @@ function mapView() {
 // 저장: b.board = { notes:[{id,text,x,y,color}], pos:{[로어북 id]:{x,y}}, links:[{id,a,b,label}] }
 // 관계 선은 "🔗 인물 관계" 로어북으로 리스에도 들어가요(그 인물 이름이 나오면 켜짐).
 const NOTE_COLORS = ['#fff3b0', '#ffd8c2', '#d4f5dd', '#d6e8ff', '#eadcff'];
+function isAutoRule(l) { const x = extOf(l); return !!(x.gongbang_era_rule || x.gongbang_place_rule || x.gongbang_links_rule); }
 const bidOf = (l) => (extOf(l).gongbang_bid ||= l.id);
 const boardOf = (b) => { const bd = (b.board ||= {}); bd.notes ||= []; bd.pos ||= {}; bd.links ||= []; return bd; };
 const boardState = { x: 16, y: 56, z: innerWidth < 600 ? 0.75 : 1, linking: null, linkMode: false, all: false };
 function boardItems(b) {
   const bd = boardOf(b);
-  const lore = b.lore.filter((l) => !groupIdOf(l) && !extOf(l).gongbang_era_rule && !extOf(l).gongbang_place_rule && !extOf(l).gongbang_links_rule
+  const lore = b.lore.filter((l) => !groupIdOf(l) && !isAutoRule(l)
     && (boardState.all || ['person', 'place'].includes(kindOf(l)) || bd.pos[bidOf(l)]));
   const people = peopleFor(b);
   const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
   let auto = 0;
   const place = (id, kind) => {
-    if (!bd.pos[id]) { const n = auto++; bd.pos[id] = { x: 20 + (n % 4) * 190, y: (kind === 'place' ? 300 : 20) + Math.floor(n / 4) * 150 }; }
+    if (!bd.pos[id]) { const n = auto++; const cols = innerWidth < 600 ? 2 : 4; bd.pos[id] = { x: 20 + (n % cols) * 190, y: (kind === 'place' ? 300 : 20) + Math.floor(n / cols) * 150 }; }
     return bd.pos[id];
   };
   const main = people[0];
@@ -479,7 +482,7 @@ function noteSheet(n, fresh = false) {
   const bd = boardOf(b);
   const ta = h('textarea', { class: 'tall', value: n.text, placeholder: '아이디어 (예: 10년 후 도윤은 길드장이 된다. 연화는 그를 원망한다)', oninput: (e) => { n.text = e.target.value; touch(); } });
   const chips = h('div', { class: 'row' });
-  const drawChips = () => chips.replaceChildren(...NOTE_COLORS.map((c) => h('button', { class: 'chip' + (n.color === c ? ' on' : ''), style: { background: c }, 'aria-label': '색 ' + c, onclick: () => { n.color = c; touch(); drawChips(); } })));
+  const drawChips = () => chips.replaceChildren(...NOTE_COLORS.map((c) => h('button', { class: 'cchip' + (n.color === c ? ' on' : ''), style: { background: c }, 'aria-label': '색 ' + c, onclick: () => { n.color = c; touch(); drawChips(); } })));
   drawChips();
   const remove = () => { bd.notes.splice(bd.notes.indexOf(n), 1); bd.links = bd.links.filter((k) => k.a !== n.id && k.b !== n.id); touch(); };
   const close = sheet(fresh ? '💡 새 아이디어' : '💡 아이디어',
@@ -707,7 +710,9 @@ function imagesSheet() {
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
       h('button', { class: 'btn', onclick: () => pickPersonSheet() }, '🎨 공방에서 그리기')),
-    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 대표 그림이 되고, 다음 그림부터 같은 시드로 그려요. 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
+    h('p', { class: 'hint' }, '마음에 드는 그림에 ☆를 누르면 그 얼굴로 고정돼요.'),
+    h('details', { class: 'more' }, h('summary', {}, '자세히'),
+      h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. ☆를 누른 그림은 그 인물(시기)의 대표 그림이 되고, 다음 그림부터 같은 시드로 그려요. 📤 공방에 보내면 리스 삽화도 이 얼굴에 맞춰요.')),
     grid);
   onClose(redraw);
 }
@@ -1025,7 +1030,7 @@ function illustSheet() {
   const people = peopleFor(b);
   for (const p of people) {
     if (!conf.ids[p.key]) conf.ids[p.key] = ib.storageName(p.name, 'Character');
-    if (conf.aliases[p.key] == null) conf.aliases[p.key] = [p.name, ...p.keys].filter(Boolean).join(', ');
+    if (conf.aliases[p.key] == null) conf.aliases[p.key] = [...new Set([p.name, ...p.keys].filter(Boolean))].join(', ');
   }
   const nameIn = h('input', { type: 'text', value: conf.name, oninput: (e) => { conf.name = e.target.value.trim(); touch(); } });
   const rows = people.map((p) => {
@@ -1034,8 +1039,10 @@ function illustSheet() {
       h('label', { class: 'row' },
         h('input', { type: 'checkbox', checked: !conf.skip[p.key], onchange: (e) => { conf.skip[p.key] = !e.target.checked; touch(); } }),
         h('b', { class: 'grow' }, ' ' + p.name), h('small', {}, p.img ? '🖼 대표 그림 있음' : '그림 없음')),
+      h('small', { class: 'fl2' }, '공방 저장 이름 (영문)'),
       h('input', { type: 'text', value: conf.ids[p.key], placeholder: '영문 이름', oninput: (e) => { conf.ids[p.key] = e.target.value.trim(); touch(); } }),
-      h('input', { type: 'text', value: conf.aliases[p.key], placeholder: '대화에서 부르는 이름들 (쉼표로)', style: { marginTop: '6px' }, oninput: (e) => { conf.aliases[p.key] = e.target.value; touch(); } }),
+      h('small', { class: 'fl2' }, '대화에서 부르는 이름 (쉼표로)'),
+      h('input', { type: 'text', value: conf.aliases[p.key], placeholder: '예) 도윤, 강도윤', oninput: (e) => { conf.aliases[p.key] = e.target.value; touch(); } }),
       h('small', { class: 'hint' }, ready
         ? `외형 ${ready.split(',').length}개 태그 · 옷차림 ${(p.look.outfits || []).filter((o) => o.tags).length}벌${p.eras ? ` · ⏳ 시기 ${p.eras.length + 1}개 (${[p.firstEra.name, ...p.eras.map((e) => e.name)].join(' → ')})` : ''}`
         : '⚠ 외형 태그가 비어 있어요. 🎨에서 먼저 채우면 그림이 일관돼요'));
@@ -1079,12 +1086,14 @@ function illustSheet() {
     busy(goFile, false, '파일로 받기 (공방 화면에서 가져오기)');
   };
   const close = sheet('📤 공방 삽화 봇으로 보내기',
-    h('p', { class: 'hint' }, '공방은 봇·인물 이름을 영문으로만 저장해요. 한글 이름과 로어북 키워드는 별명으로 같이 들어가서, 리스 대화에 그 이름이 나오면 공방이 같은 외형·옷차림으로 그려요. 옷차림마다 카드가 하나씩 생겨요.'),
+    h('p', { class: 'hint' }, '리스 대화에 이 인물 이름이 나오면 공방이 같은 얼굴·옷으로 그려요.'),
     h('label', { class: 'f' }, '삽화 봇 이름 (영문)'), nameIn,
     h('label', { class: 'f' }, '보낼 인물'), rows,
     h('p', { class: 'hint' }, nPlaces ? `🏞 배경 태그가 있는 장소 ${nPlaces}곳도 같이 보내요: ${placesFor(b).map((l) => l.name).join(', ')}` : '🏞 장소 로어북에 배경 태그를 적어 두면 그 장소 배경도 매번 같게 그려져요.'),
     goPush, goFile,
-    h('p', { class: 'hint' }, '같은 이름의 봇이 이미 있으면 덮어쓰지 않고 새 이름(예: 이름_import)으로 넣어요. 그림 설정·시스템 지침은 공방 기본 봇 것을 빌려 써요. 런팟이 꺼진 채 파일로 받았다면 공방 화면에서 이 봇의 시스템 지침 프리셋(예: 공방-다인)을 골라 주세요.'));
+    h('details', { class: 'more' }, h('summary', {}, '자세히'),
+      h('p', { class: 'hint' }, '공방은 이름을 영문으로만 저장해요. 한글 이름·로어북 키워드는 별명으로 같이 들어가요. 옷차림마다 카드가 하나씩 생겨요.'),
+      h('p', { class: 'hint' }, '같은 이름의 봇이 이미 있으면 덮어쓰지 않고 새 이름(예: 이름_import)으로 넣어요. 그림 설정·시스템 지침은 공방 기본 봇 것을 빌려 써요. 런팟이 꺼진 채 파일로 받았다면 공방 화면에서 이 봇의 시스템 지침 프리셋(예: 공방-다인)을 골라 주세요.')));
 }
 
 // ----- ⋯ 메뉴 -----
@@ -1094,19 +1103,21 @@ function moreMenu() {
     try { await saveNow(); download(await fn(b), safeName(b.name) + ext); }
     catch (e) { toast(e.message, 5000); }
   };
+  const exp = (fn, ext, label) => h('button', { class: 'btn' + (ext === '.charx' ? ' primary' : ''), onclick: run(fn, ext) }, label);
   const close = sheet('더 보기',
+    h('div', { class: 'mlabel' }, '🎨 공방 그림'),
     h('div', { class: 'menu' },
-      h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
-      h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
-      h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
-      h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
-      h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
-      b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
-      h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
-      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
-      h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
-    ));
+      h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 리스 삽화용으로 공방에 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어요')),
+      h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 인물 모습이 바뀌는 이야기'))),
+    h('div', { class: 'mlabel' }, '💾 내보내기'),
+    h('div', { class: 'mrow' }, exp(exportCharx, '.charx', 'charx (추천)'), exp(exportPng, '.png', 'PNG'), exp(async (x) => exportJson(x), '.json', 'JSON')),
+    h('p', { class: 'hint' }, b.risum ? '리스 모듈(정규식·트리거)까지 옮기려면 charx로 받으세요.' : 'charx는 리스·포켓리스에서 그대로 열려요. PNG는 대표 그림 안에, JSON은 글만.'),
+    h('div', { class: 'mlabel' }, '⚙️ 기타'),
+    h('div', { class: 'mrow' },
+      h('button', { class: 'btn', onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, '↩ 되돌리기'),
+      h('button', { class: 'btn', onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, '사본'),
+      h('button', { class: 'btn', onclick: () => { close(); settingsSheet(); } }, '설정'),
+      h('button', { class: 'btn danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); state.bot = null; close(); home(); } } }, '봇 지우기')));
 }
 
 // ---------- AI ----------
@@ -1125,7 +1136,7 @@ function botContext(b) {
 }
 
 function aiBar() {
-  const inp = h('textarea', { rows: 1, placeholder: 'AI에게 말로 시키기 — "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
+  const inp = h('textarea', { rows: 1, placeholder: innerWidth < 600 ? 'AI에게 말로 시키기…' : 'AI에게 말로 시키기 — 예) "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
   const send = h('button', { class: 'send', 'aria-label': '보내기' }, '↑');
   send.onclick = () => aiEdit(inp.value, send, inp);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });

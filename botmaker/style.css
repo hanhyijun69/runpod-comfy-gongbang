@@ -175,5 +175,21 @@ label.chk { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10
 .blabel { position: absolute; transform: translate(-50%, -50%); background: var(--paper); border: 1px solid #c9bff7; color: #5a3fe0; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .bstatus { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); background: var(--accent); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: 13px; box-shadow: 0 2px 10px #7b61ff55; white-space: nowrap; }
 .bhelp { position: absolute; left: 12px; right: 12px; bottom: 52px; background: #ffffffee; border: 1px dashed var(--line2); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: var(--dim); }
-.chip { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-.chip.on { border-color: var(--accent); }
+
+
+
+/* 정리 (ux-tidy) */
+.cchip { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.cchip.on { border-color: var(--accent); }
+.aibar .chip { white-space: nowrap; }
+.mlabel { font-size: 12px; font-weight: 700; color: var(--dim); margin: 12px 2px 6px; }
+.mlabel:first-of-type { margin-top: 0; }
+.mrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.mrow .btn { flex: 1 1 auto; }
+.autorow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line2); border-radius: 12px; font-size: 12px; color: var(--dim); }
+.autorow button { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+.autorow small { flex-basis: 100%; }
+.fl2 { display: block; font-size: 11px; color: var(--dim); margin: 8px 2px 3px; }
+details.more { margin: 6px 0; }
+details.more summary { font-size: 12px; color: var(--dim); cursor: pointer; }
+@media (max-width: 600px) { .legend { bottom: 52px; } }
