@@ -1,6 +1,7 @@
 // 공방 봇 만들기 — 더스크 스튜디오처럼: 홈(만들기 입력 + 내 작품) → 작업판(카드 | 지도) + 아래 AI 입력줄 + 시험 대화
 import * as db from './db.js';
 import { readRisum, writeRisum, loreFromRisu } from './risum.js';
+import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
 import * as ai from './ai.js';
 import * as gb from './gongbang.js';
@@ -2212,7 +2213,7 @@ function itemsView() {
 
 // ---------- 📦 리스 모듈로 내보내기 / 가져오기 ----------
 // 티어표·아이템 도감을 따로 떼어 리스 모듈(.risum)로. 리스 채팅에 모듈로 붙이면 이야기 내내 반영돼요.
-function moduleFor(b, kind) {
+function moduleFor(b, kind, auto = false) {
   const main = b.name || '주인공';
   const nm = (n) => (n === main ? '{{char}}' : n);
   const entry = (comment, keys, content, ext, always = false) => ({ key: keys.filter(Boolean).join(', '), secondkey: '', comment, content, mode: 'normal', insertorder: 100, alwaysActive: always, selective: false, useRegex: false, extentions: ext || {} });
@@ -2221,19 +2222,24 @@ function moduleFor(b, kind) {
     const ranked = t.rows.map((r) => ({ r, names: castOf(b).filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
     if (!ranked.length) throw new Error('티어에 올린 인물이 없어요');
     const lines = ranked.map((x) => `${x.r.name}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    const seed = { title: t.title, rows: t.rows.map((r) => r.name), items: Object.fromEntries(Object.entries(t.items).filter(([n, v]) => v && v.tier)) };
     return {
       name: `${main} · ${t.title} 티어표`,
       description: `공방 봇 만들기에서 만든 ${t.title} 티어표 (위가 높음, 같은 줄은 동급)`,
-      lorebook: [entry(`[티어] ${t.title} 순위`, [t.title, '티어', '순위', ...ranked.flatMap((x) => x.names).filter((n) => n !== main)], `${t.title} 순위 (위가 더 높음, 같은 줄은 동급. 이야기에서 이 순서를 지켜):\n${lines.join('\n')}`, { gongbang_module: { kind: 'tier', data: t } })],
+      ...(auto ? { trigger: [autoTrigger('tier', seed)] } : {}),
+      lorebook: [...(auto ? [autoRuleEntry('tier', seed)] : []), entry(`[티어] ${t.title} 순위`, [t.title, '티어', '순위', ...ranked.flatMap((x) => x.names).filter((n) => n !== main)], `${t.title} 순위 (위가 더 높음, 같은 줄은 동급. 이야기에서 이 순서를 지켜):\n${lines.join('\n')}`, { gongbang_module: { kind: 'tier', data: t } })],
     };
   }
   const t = itemsOf(b);
   if (!t.list.length) throw new Error('도감에 아이템이 없어요');
   const sorted = [...t.list].sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
+  const seed = { grades: t.grades.map((g) => g.name), list: sorted.map((it) => ({ name: it.name, type: itemType(it), grade: it.grade, owner: it.owner || '', origin: it.origin || '', history: it.history || [], effect: it.effect || '', alias: it.alias || [] })) };
   return {
     name: `${main} · 도감`,
     description: `공방 봇 만들기에서 만든 도감(아이템·장비·스킬) ${t.list.length}개`,
+    ...(auto ? { trigger: [autoTrigger('items', seed)] } : {}),
     lorebook: [
+      ...(auto ? [autoRuleEntry('items', seed)] : []),
       entry('[도감] 목록', ['도감', '아이템', '장비', '스킬', '보물', '기술'], '도감 (아이템·장비·스킬, 높은 등급부터):\n' + sorted.map((it) => `- ${it.name} [${itemType(it)}·${it.grade}] ${isSkill(it) ? '익힌 사람' : '주인'}: ${splitNames(it.owner).map(nm).join(', ') || '없음'}`).join('\n'), { gongbang_module: { kind: 'items', grades: t.grades } }),
       ...sorted.map((it) => entry(`[${itemType(it)}] ${it.name}`, [it.name, ...(it.alias || [])], itemText(it, main), { gongbang_item: { ...it } })),
     ],
@@ -2243,11 +2249,16 @@ function moduleOutSheet(kind) {
   const b = state.bot;
   let mod;
   try { mod = moduleFor(b, kind); } catch (e) { return toast(e.message, 5000); }
+  const autoBox = h('input', { type: 'checkbox', checked: state.settings.moduleAuto !== false, onchange: (e) => { state.settings.moduleAuto = e.target.checked; saveSettings(); } });
+  const what = kind === 'items' ? '아이템이 다른 사람 손에 넘어가거나, 새 아이템·스킬이 나오거나, 누가 스킬을 이어받으면' : '누군가의 순위가 바뀌면';
   const close = sheet('📦 리스 모듈로 내보내기',
     h('p', {}, `"${mod.name}" · 로어북 ${mod.lorebook.length}개`),
-    h('p', { class: 'hint' }, '리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고, 채팅에서 이 모듈을 켜면 이야기 내내 반영돼요. 이야기가 진행돼서 바뀌면 여기서 고치고 다시 내보내 같은 모듈을 바꿔 넣으면 돼요. 다른 봇에선 ⋯ → 📦 리스 모듈 가져오기로 넣어요.'),
+    h('p', { class: 'hint' }, '리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고, 채팅에서 이 모듈을 켜면 이야기 내내 반영돼요. 다른 봇에선 ⋯ → 📦 리스 모듈 가져오기로 넣어요.'),
+    h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, autoBox, ' 🔄 채팅하면서 자동으로 기록'),
+    h('p', { class: 'hint' }, `켜면 채팅 중에 ${what} 리스가 그 채팅의 로어북(채팅 로어북)에 "최신" 항목으로 알아서 적어요. AI를 따로 부르지 않아요. 새 채팅은 처음 내보낸 내용부터 다시 시작해요.`),
     h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async () => {
       try {
+        mod = moduleFor(b, kind, autoBox.checked);
         const old = (b.moduleIds ||= {})[kind];
         mod.id = old || crypto.randomUUID();
         b.moduleIds[kind] = mod.id; touch();
