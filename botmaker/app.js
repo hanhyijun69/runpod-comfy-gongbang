@@ -1169,6 +1169,7 @@ async function aiCreate(text, btn, opts = {}) {
       b.relations = (Array.isArray(j.relations) ? j.relations : []).filter((r) => r && cast.has(r.a) && cast.has(r.b) && r.a !== r.b).map((r) => ({ a: r.a, b: r.b, label: String(r.label || '관계') }));
       const looks = j.looks && typeof j.looks === 'object' ? j.looks : {};
       const toLook = (v) => (v && typeof v.appearance === 'string' ? { appearance: v.appearance, outfits: (Array.isArray(v.outfits) && v.outfits.length ? v.outfits : [{ name: '평소', tags: '' }]).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags || '') })) } : null);
+      syncRelLore(b);
       if (toLook(looks[b.name])) b.look = toLook(looks[b.name]);
       for (const l of b.lore) if (kindOf(l) === 'person' && toLook(looks[l.name])) l.ext.gongbang_look = toLook(looks[l.name]);
     }
@@ -1796,6 +1797,26 @@ function polishSheet() {
 
 // ---------- 🕸 인물 관계도 ----------
 const relsOf = (b) => (b.relations ||= []);
+const REL_MARK = '[관계·자동]';
+const REL_RE = /\n*\[관계·자동\][\s\S]*$/;
+// 관계도 → 각 인물 로어북 항목 끝의 "[관계·자동]" 칸을 늘 같게 (그 칸 위의 본문은 건드리지 않음)
+function syncRelLore(b) {
+  const rels = relsOf(b);
+  const main = b.name || '주인공';
+  const nm = (n) => (n === main ? '{{char}}' : n);
+  // 예전 방식의 "[관계] 인물 관계" 한 항목은 지워요
+  const old = b.lore.findIndex((x) => extOf(x).gongbang_rel);
+  if (old >= 0) b.lore.splice(old, 1);
+  for (const l of b.lore) {
+    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    const mine = rels.filter((r) => r.a === l.name || r.b === l.name);
+    const body = String(l.content || '').replace(REL_RE, '');
+    l.content = mine.length ? `${body}\n\n${REL_MARK}\n` + mine.map((r) => {
+      const other = r.a === l.name ? r.b : r.a;
+      return `- ${nm(other)}: ${r.label}`;
+    }).join('\n') : body;
+  }
+}
 const castOf = (b) => [b.name || '주인공', ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => l.name)];
 function relationSheet() {
   const b = state.bot;
@@ -1839,13 +1860,13 @@ function relationSheet() {
     const lab = h('input', { type: 'text', value: r.label, placeholder: '예) 소꿉친구, 짝사랑(→), 라이벌' });
     const close = sheet(i == null ? '관계 추가' : '관계 고치기', h('div', { class: 'row' }, sa, ' — ', sb), h('label', { class: 'f' }, '관계'), lab,
       h('div', { class: 'row', style: { marginTop: '10px' } },
-        i != null && h('button', { class: 'btn small danger', onclick: () => { relsOf(b).splice(i, 1); touch(); close(); draw(); } }, '지우기'),
+        i != null && h('button', { class: 'btn small danger', onclick: () => { relsOf(b).splice(i, 1); syncRelLore(b); touch(); close(); draw(); } }, '지우기'),
         h('div', { class: 'grow' }),
         h('button', { class: 'btn primary', onclick: () => {
           if (sa.value === sb.value) return toast('다른 두 사람을 골라 주세요');
           const nr = { a: sa.value, b: sb.value, label: lab.value.trim() || '관계' };
           if (i == null) relsOf(b).push(nr); else relsOf(b)[i] = nr;
-          touch(); close(); draw();
+          syncRelLore(b); touch(); close(); draw();
         } }, '저장')));
   };
   const aiBtn = h('button', { class: 'btn small ai' }, '✨ 빈 관계 채우기');
@@ -1864,25 +1885,16 @@ function relationSheet() {
           add.map((r, i) => h('label', { class: 'row chk', style: { padding: '4px 0' } }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { picks[i] = e.target.checked; } }), ` ${r.a} — ${r.b}: ${r.label}`)),
           h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => {
             add.forEach((r, i) => { if (picks[i]) relsOf(b).push({ a: r.a, b: r.b, label: String(r.label || '관계') }); });
-            touch(); close(); draw();
+            syncRelLore(b); touch(); close(); draw();
           } }, '넣기'));
       }
     } catch (e) { toast(e.message, 6000); }
     busy(aiBtn, false, '✨ 빈 관계 채우기');
   };
-  const toLore = () => {
-    const rels = relsOf(b);
-    if (!rels.length) return toast('관계가 없어요');
-    const name = '[관계] 인물 관계';
-    let l = b.lore.find((x) => !groupIdOf(x) && x.name === name);
-    if (!l) { l = { ...newLore(), name, keys: [...new Set(rels.flatMap((r) => [r.a, r.b]))].filter((n) => n !== (b.name || '주인공')) }; l.ext.da_kind = 'setting'; b.lore.push(l); }
-    l.content = '인물 관계:\n' + rels.map((r) => `- ${r.a === b.name ? '{{char}}' : r.a} ↔ ${r.b === b.name ? '{{char}}' : r.b}: ${r.label}`).join('\n');
-    touch(); redraw();
-    toast('로어북 "[관계] 인물 관계"에 넣었어요 (인물 이름이 나오면 켜져요)', 5000);
-  };
   draw();
   sheet('🕸 인물 관계도',
-    h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => editRel(null) }, '+ 관계'), aiBtn, h('div', { class: 'grow' }), h('button', { class: 'btn small', onclick: toLore }, '로어북에 넣기')),
+    h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => editRel(null) }, '+ 관계'), aiBtn, ),
+    h('p', { class: 'hint' }, '관계를 넣거나 고치면 그 두 인물의 로어북 항목 맨 끝 "[관계·자동]" 칸에 저절로 들어가요. 직접 쓴 본문은 그대로예요(그 칸 아래에는 글을 쓰지 마세요).'),
     box, list);
   onClose(redraw);
 }
