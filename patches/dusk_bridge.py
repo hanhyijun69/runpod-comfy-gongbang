@@ -12,6 +12,9 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
   POST /api/dusk/batch/{id}/cancel
   POST /api/dusk/batch/{id}/retry    {keys?} 없으면 실패한 것만 다시
   GET  /api/dusk/batches
+  GET  /api/dusk/style               기본 그림체와 그림체 목록
+  POST /api/dusk/style               {style_preset: 이름 또는 id} 기본 그림체로 저장 ('' 이면 해제)
+  (그림 맡길 때 options.style_preset 으로 한 번만 다른 그림체를 쓸 수도 있다)
 그림은 원래 경로 /api/asset_mode/characters/{c}/outfits/{o}/expressions/{e}/images/{file} 로 받는다.
 (런팟 8080 에서는 설정 서버 통로 /api/asset/asset_mode/... 로 받는다.)
 
@@ -209,15 +212,71 @@ def register(server) -> None:
                 return retry
         return r
 
+    # ---- 그림체(공방 에셋 '그림체 설정' 프리셋) ----
+    # 공방 화면은 고른 그림체를 브라우저에만 기억하고 서버의 예전 생성 경로는 그걸 모른다.
+    # 그래서 통로가 그림체 이름(요청의 options.style_preset, 없으면 data/dusk/style.json 기본값)을 받아
+    # 프리셋의 이름 붙은 태그 프리셋은 생성 본문에, 직접 넣은 태그는 프롬프트·네거티브에 얹는다.
+    style_file = Path(data_root()) / "dusk" / "style.json"
+
+    def style_catalog() -> list[dict]:
+        try:
+            from asset_style_presets import AssetStylePresets
+            return list(AssetStylePresets(server.CONFIG_FILE).catalog().get("presets") or [])
+        except Exception:
+            traceback.print_exc()
+            return []
+
+    def default_style() -> str:
+        try:
+            return str(json.loads(style_file.read_text(encoding="utf-8")).get("style_preset") or "")
+        except Exception:
+            return ""
+
+    def find_style(name: str) -> dict | None:
+        name = str(name or "").strip()
+        if not name:
+            return None
+        presets = style_catalog()
+        return (next((p for p in presets if p.get("id") == name), None)
+                or next((p for p in presets if str(p.get("name", "")).casefold() == name.casefold()), None))
+
+    def style_values(preset: dict) -> dict:
+        settings = preset.get("settings") or {}
+        return {**(settings.get("defaults") or {}), **(settings.get("values") or {})}
+
+    def apply_style(body: dict, item: dict, style_name: str) -> tuple[list[str], list[str]]:
+        """그림체를 생성 본문에 얹고, 프롬프트에 더할 태그·네거티브에 더할 태그를 돌려준다."""
+        preset = find_style(style_name)
+        if not preset:
+            if style_name:
+                print(f"[DUSK] 그림체 '{style_name}' 를 찾지 못해 공방 기본값으로 그립니다", flush=True)
+            return [], []
+        values = style_values(preset)
+        for key in ("artist_preset", "anima_artist_preset", "quality_preset", "anima_quality_preset",
+                    "negative_preset", "anima_negative_preset", "background_preset", "asset_workflow_type"):
+            if isinstance(values.get(key), str) and values[key] and key not in body:
+                body[key] = values[key]
+        plus: list[str] = []
+        minus: list[str] = []
+        for key in ("raw_anima_artist_tags", "raw_artist_tags", "raw_anima_quality_tags", "raw_quality_tags", "raw_background_tags"):
+            plus += [t for t in values.get(key) or [] if isinstance(t, str) and t.strip()]
+        for key in ("raw_anima_negative_tags", "raw_negative_tags"):
+            minus += [t for t in values.get(key) or [] if isinstance(t, str) and t.strip()]
+        dedup = lambda xs: list(dict.fromkeys(x.strip() for x in xs))
+        return dedup(plus), dedup(minus)
+
     async def draw(job: dict, item: dict) -> None:
         char = job["character"]
-        set_preset("outfits", item["outfit"], _tags(item.get("outfit_tags")))
-        set_preset("expressions", item["scene"], _tags(item.get("prompt")))
         body = {**job.get("_options", {}), "character": char,
                 "appearance": f"Dusk · {char}" if job.get("_appearance") else "",
                 "outfit": item["outfit"], "expression": item["scene"], "img_w": item["w"], "img_h": item["h"]}
-        if item.get("negative"):
-            body["dusk_negative"] = item["negative"]
+        style_name = str(body.pop("style_preset", "") or default_style())
+        plus, minus = apply_style(body, item, style_name)
+        set_preset("outfits", item["outfit"], _tags(item.get("outfit_tags")))
+        set_preset("expressions", item["scene"], _tags(item.get("prompt")) + [t for t in plus if t not in _tags(item.get("prompt"))])
+        negative = ", ".join(x for x in [item.get("negative") or "", ", ".join(minus)] if x)
+        if negative:
+            body["dusk_negative"] = negative
         if item.get("seed") is not None:
             body["dusk_seed"] = item["seed"]
         item["started"] = time.time()
@@ -344,6 +403,20 @@ def register(server) -> None:
                 await enqueue(job["id"])
         return web.json_response({"success": True, "count": count})
 
+    async def style(r):
+        if r.method == "POST":
+            try:
+                body = await r.json()
+            except Exception:
+                body = {}
+            name = str((body or {}).get("style_preset") or "").strip()
+            if name and not find_style(name):
+                return web.json_response({"success": False, "error": f"그림체 '{name}' 가 없어요"}, status=404)
+            style_file.parent.mkdir(parents=True, exist_ok=True)
+            style_file.write_text(json.dumps({"style_preset": name}, ensure_ascii=False), encoding="utf-8")
+        return web.json_response({"success": True, "style_preset": default_style(),
+                                  "styles": [{"id": p.get("id"), "name": p.get("name"), "scope": p.get("scope")} for p in style_catalog()]})
+
     async def listing(_r):
         return web.json_response([{k: v for k, v in _view(j).items() if k != "items"} for j in _jobs.values()])
 
@@ -351,6 +424,8 @@ def register(server) -> None:
     app.router.add_get("/api/dusk/health", health)
     app.router.add_post("/api/dusk/batch", create)
     app.router.add_get("/api/dusk/batches", listing)
+    app.router.add_get("/api/dusk/style", style)
+    app.router.add_post("/api/dusk/style", style)
     app.router.add_get("/api/dusk/batch/{jid}", status)
     app.router.add_post("/api/dusk/batch/{jid}/cancel", cancel)
     app.router.add_post("/api/dusk/batch/{jid}/retry", retry)
@@ -360,8 +435,8 @@ def register(server) -> None:
 # ---------------------------------------------------------------- 설정 서버(28201) 쪽
 def allowed(path: str, method: str) -> bool:
     if method in ("GET", "HEAD"):
-        return path in ("/api/dusk/health", "/api/dusk/batches") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
-    return method == "POST" and (path == "/api/dusk/batch" or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
+        return path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
+    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
 
 
 def register_settings(app: web.Application, runtime) -> None:
