@@ -177,3 +177,5 @@ label.chk { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10
 .bhelp { position: absolute; left: 12px; right: 12px; bottom: 52px; background: #ffffffee; border: 1px dashed var(--line2); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: var(--dim); }
 .chip { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
 .chip.on { border-color: var(--accent); }
+.msg.flag .txt { box-shadow: 0 0 0 2px #f3a6a6; }
+.msg .who .tag { margin-left: 6px; color: #c0504d; font-weight: 500; }
