@@ -9,7 +9,7 @@
 // 실행: 구독연결.bat 더블클릭 (또는 node subscription-relay.js)
 // 외부 패키지 없음. Node 18 이상 또는 Dusk Studio.exe(ELECTRON_RUN_AS_NODE=1)로 돈다.
 "use strict";
-const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+const http = require("node:http"), https = require("node:https"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 
 const PORT = Number(process.env.SUB_RELAY_PORT) || 8790;
@@ -18,6 +18,31 @@ const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_RUNNING = 2;
 const MAX_BODY = 4 * 1024 * 1024;
 const WIN = process.platform === "win32";
+// 폰 연결: 클라우드플레어 임시 주소(trycloudflare)로 바깥에서 이 PC에 닿게 하고, 연결 코드로 막는다.
+const TUNNEL = process.argv.includes("--phone") || process.env.SUB_RELAY_TUNNEL === "1";
+const SITE = process.env.SUB_RELAY_SITE || "https://hanhyijun69.github.io/runpod-comfy-gongbang/";
+const CONF = path.join(__dirname, "subscription-relay.json");
+function loadToken() {
+  let c = {};
+  try { c = JSON.parse(fs.readFileSync(CONF, "utf8")); } catch {}
+  if (typeof c.token === "string" && c.token.length >= 16 && !process.argv.includes("--new-code")) return c.token;
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 글자(0·O·1·I) 뺌
+  const bytes = crypto.randomBytes(16);
+  const token = Array.from(bytes, (x) => abc[x % abc.length]).join("");
+  try { fs.writeFileSync(CONF, JSON.stringify({ token }, null, 2)); } catch (e) { console.warn("코드 저장 실패:", e.message); }
+  return token;
+}
+const TOKEN = TUNNEL ? loadToken() : null;
+let tunnelHost = null;
+// 틀린 코드를 자꾸 넣으면 잠시 막기
+const fails = new Map();
+function blocked(ip) { const f = fails.get(ip); return f && f.n >= 10 && Date.now() - f.at < 60000; }
+function failed(ip) { const f = fails.get(ip) || { n: 0, at: Date.now() }; if (Date.now() - f.at > 60000) { f.n = 0; f.at = Date.now(); } f.n++; fails.set(ip, f); }
+function tokenOk(req) {
+  const got = Buffer.from(String(req.headers["x-relay-token"] || ""));
+  const want = Buffer.from(TOKEN || "");
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
 
 // ---- 공식 프로그램 찾기 ----
 function findExe(name) {
@@ -144,14 +169,17 @@ function send(req, res, status, body) {
 const server = http.createServer((req, res) => {
   // 다른 이름으로 이 PC를 가리키는 수법(DNS 리바인딩) 막기
   const host = String(req.headers.host || "").replace(/:\d+$/, "");
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(host)) { res.writeHead(403); return res.end(); }
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(host);
+  // 터널로 들어온 요청: 클라우드플레어가 cf-* 머리말을 붙인다(떼어 낼 수 없음)
+  const remote = TUNNEL && (!local || req.headers["cf-ray"] || req.headers["cf-connecting-ip"]);
+  if (!local && !(TUNNEL && (host === tunnelHost || /\.trycloudflare\.com$/.test(host)))) { res.writeHead(403); return res.end(); }
   const origin = req.headers.origin;
   if (req.method === "OPTIONS") {
     if (!allowedOrigin(origin)) { res.writeHead(403); return res.end(); }
     res.writeHead(204, {
       "access-control-allow-origin": origin,
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Content-Type",
+      "access-control-allow-headers": "Content-Type, X-Relay-Token",
       "access-control-allow-private-network": "true",
       "access-control-max-age": "600",
       vary: "Origin",
@@ -159,6 +187,11 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
   if (!allowedOrigin(origin)) return send(req, res, 403, { error: "봇 만들기 페이지에서만 쓸 수 있어요" });
+  if (remote) {
+    const ip = String(req.headers["cf-connecting-ip"] || req.socket.remoteAddress);
+    if (blocked(ip)) return send(req, res, 429, { error: "코드를 너무 많이 틀렸어요. 1분 뒤 다시 해 주세요." });
+    if (!tokenOk(req)) { failed(ip); return send(req, res, 401, { error: "연결 코드가 맞지 않아요. PC 창에 나온 코드를 확인해 주세요." }); }
+  }
   const url = new URL(req.url, "http://127.0.0.1");
   if (req.method === "GET" && url.pathname === "/health") {
     return send(req, res, 200, { ok: true, app: "gongbang-sub-relay", claude: versionOf("claude"), codex: versionOf("codex") });
@@ -191,4 +224,62 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`  Codex:       ${EXE.codex ? (versionOf("codex") || EXE.codex) : "못 찾음"}`);
   console.log("  이 창을 켜 둔 동안만 봇 만들기에서 구독으로 AI를 쓸 수 있어요. 끄려면 창을 닫으세요.");
   console.log("");
+  if (TUNNEL) startTunnel().catch((e) => console.error("폰 연결을 못 열었어요:", e.message));
 });
+
+// ---- 폰 연결 (cloudflared 임시 터널) ----
+function fetchFile(url, dest, depth = 0) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { "user-agent": "gongbang-sub-relay" } }, (r) => {
+      if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && depth < 6) { r.resume(); return resolve(fetchFile(new URL(r.headers.location, url).href, dest, depth + 1)); }
+      if (r.statusCode !== 200) { r.resume(); return reject(new Error("내려받기 실패 " + r.statusCode)); }
+      const tmp = dest + ".part";
+      const out = fs.createWriteStream(tmp);
+      r.pipe(out);
+      out.on("finish", () => out.close(() => { fs.renameSync(tmp, dest); resolve(dest); }));
+      out.on("error", reject);
+    }).on("error", reject);
+  });
+}
+async function cloudflaredPath() {
+  const found = findExe("cloudflared");
+  if (found) return found;
+  const name = WIN ? "cloudflared.exe" : "cloudflared";
+  const local = path.join(__dirname, name);
+  if (fs.existsSync(local)) return local;
+  const asset = WIN ? "cloudflared-windows-amd64.exe" : process.platform === "darwin" ? null : "cloudflared-linux-amd64";
+  if (!asset) throw new Error("맥에서는 brew install cloudflared 로 설치해 주세요");
+  console.log("  폰 연결 도구(cloudflared, 클라우드플레어 공식)를 처음 한 번 내려받는 중…");
+  await fetchFile(`https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`, local);
+  if (!WIN) fs.chmodSync(local, 0o755);
+  return local;
+}
+async function startTunnel() {
+  const exe = await cloudflaredPath();
+  const child = spawn(exe, ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${PORT}`], { windowsHide: true });
+  let shown = false;
+  const onData = (b) => {
+    const m = String(b).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+    if (!m || shown) return;
+    shown = true;
+    tunnelHost = new URL(m[0]).host;
+    const link = `${SITE}#sub=${encodeURIComponent(m[0])}&code=${TOKEN}`;
+    console.log("");
+    console.log("  ================= 폰에서 쓰기 =================");
+    console.log("  아래 링크를 폰으로 보내서(카톡 나에게 보내기 등) 누르면 설정이 끝나요:");
+    console.log("");
+    console.log("  " + link);
+    console.log("");
+    console.log("  직접 넣을 때: ⚙︎ 설정 → 내 구독 (PC) → 연결 프로그램 주소 / 연결 코드");
+    console.log("    주소: " + m[0]);
+    console.log("    코드: " + TOKEN);
+    console.log("  주소는 이 창을 켤 때마다 바뀌어요(코드는 그대로). 코드는 남에게 주지 마세요.");
+    console.log("  ===============================================");
+    console.log("");
+  };
+  child.stdout.on("data", onData);
+  child.stderr.on("data", onData);
+  child.on("exit", (code) => { tunnelHost = null; console.error(`폰 연결이 끊겼어요(코드 ${code}). 창을 닫고 다시 켜 주세요.`); });
+  const stop = () => { try { child.kill(); } catch {} process.exit(0); };
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+}

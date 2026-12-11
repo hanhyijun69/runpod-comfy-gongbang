@@ -66,10 +66,11 @@ export const SUB_RELAY_DEFAULT = 'http://127.0.0.1:8790';
 function relayBase(settings) {
   return (settings.subRelay || SUB_RELAY_DEFAULT).trim().replace(/\/+$/, '');
 }
-const RELAY_DOWN = '내 PC의 구독 연결 프로그램(구독연결.bat)이 켜져 있지 않거나, 브라우저가 연결을 막았어요. 연결 프로그램을 켠 그 PC에서만 돼요.';
+const RELAY_DOWN = '내 PC의 구독 연결 프로그램이 켜져 있지 않거나, 브라우저가 연결을 막았어요. 폰이면 PC에서 폰연결.bat를 켜고, 새로 나온 링크로 다시 들어와 주세요(주소는 켤 때마다 바뀌어요).';
+const relayHeaders = (settings, extra = {}) => ({ ...extra, ...(settings.subToken ? { 'X-Relay-Token': settings.subToken } : {}) });
 export async function subHealth(settings) {
   let res;
-  try { res = await fetch(relayBase(settings) + '/health'); }
+  try { res = await fetch(relayBase(settings) + '/health', { headers: relayHeaders(settings) }); }
   catch { throw new Error(RELAY_DOWN); }
   const j = await res.json().catch(() => ({}));
   if (!res.ok || j.app !== 'gongbang-sub-relay') throw new Error(j.error || '구독 연결 프로그램이 아니에요');
@@ -82,7 +83,7 @@ async function subChat(settings, system, user) {
   try {
     res = await fetch(relayBase(settings) + '/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: relayHeaders(settings, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages }),
     });
   } catch { throw new Error(RELAY_DOWN); }

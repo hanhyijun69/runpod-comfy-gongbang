@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 dusk/gongbang-dusk.json
+botmaker/relay/subscription-relay.json
+botmaker/relay/cloudflared*
