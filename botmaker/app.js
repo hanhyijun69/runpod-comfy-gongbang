@@ -219,9 +219,9 @@ async function openBot(id) {
 function renderBot() {
   const b = state.bot;
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : state.view === 'world' ? worldView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -231,7 +231,7 @@ function renderBot() {
       h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, !['tier', 'items'].includes(state.view) && probe),
+    h('div', { class: 'subbar' }, seg, !['tier', 'items', 'world'].includes(state.view) && probe),
     body,
     aiBar(),
   );
@@ -265,7 +265,7 @@ function cardView() {
       fcard('first_mes', '첫 메시지'),
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
     sec(`로어북 ${nodes.length}`, () => loreSheet(null),
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검')),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검'), (() => { const r = tokenReport(b); const t = r.baseTok + r.alwaysTok; return h('button', { class: 'btn small' + (t > TOK.always ? ' warnb' : ''), onclick: tokenSheet }, `🧮 ${t > TOK.always ? '⚠️ ' : ''}약 ${t.toLocaleString()}토큰`); })()),
       groups.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
       (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
     sec(`그림 ${b.images.length}`, () => addImages(),
@@ -1116,6 +1116,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
       h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
+      h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
       h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
@@ -1261,9 +1262,11 @@ async function aiEdit(text, btn, inp) {
     inp.value = '';
     if (state.settings.autoApply) {
       snapshot();
+      const had = new Set(b.lore);
       let n = 0;
       for (const c of changes) if (applyChange(b, c)) n++;
       touch(); redraw();
+      autoDrawPeople(b, b.lore.filter((l) => !had.has(l) && kindOf(l) === 'person' && l.name));
       toast(`${n}가지 바꿨어요`, 8000, ['되돌리기', undoNow]);
     } else reviewSheet(j.summary || '', changes);
   } catch (e) {
@@ -1288,9 +1291,11 @@ function reviewSheet(summary, changes) {
     h('label', { class: 'row', style: { margin: '10px 0' } }, h('input', { type: 'checkbox', checked: !!state.settings.autoApply, onchange: (e) => { state.settings.autoApply = e.target.checked; saveSettings(); } }), ' 다음부터 바로 적용 (확인 없이)'),
     h('button', { class: 'btn primary', style: { width: '100%' }, onclick: () => {
       snapshot();
+      const had = new Set(b.lore);
       let n = 0;
       changes.forEach((c, i) => { if (picks[i] && applyChange(b, c)) n++; });
       touch(); close(); redraw();
+      autoDrawPeople(b, b.lore.filter((l) => !had.has(l) && kindOf(l) === 'person' && l.name));
       toast(`${n}가지 적용했어요`, 8000, ['되돌리기', undoNow]);
     } }, '적용'),
   );
@@ -2163,6 +2168,7 @@ function itemSheet(b, it, after) {
         Object.assign(cur, { name: name.value.trim(), grade: grade.value, owner: splitNames(owner.value).join(', '), origin: origin.value.trim(), effect: effect.value.trim(), desc: desc.value.trim() });
         if (it) Object.assign(it, cur); else t.list.push(cur);
         syncItemLore(b); touch(); close(); after();
+        if (!it && gradeIdx(t, cur.grade) >= Math.max(0, gradeIdx(t, t.minLore))) autoDrawItem(b, cur);
       } }, '저장')));
 }
 let itemFilterType = '';
@@ -2185,6 +2191,7 @@ function itemsView() {
       if (!got.length) throw new Error('새 아이템을 못 찾았어요');
       snapshot();
       t.list.push(...got); syncItemLore(b); touch(); redraw();
+      for (const it of got) if (gradeIdx(t, it.grade) >= Math.max(0, gradeIdx(t, t.minLore))) await autoDrawItem(b, it);
       toast(`아이템 ${got.length}개를 찾았어요`, 8000, ['되돌리기', undoNow]);
     } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 설정에서 찾기'); }
   };
@@ -2202,7 +2209,7 @@ function itemsView() {
       h('button', { class: 'btn small' + (itemFilter ? '' : ' on'), onclick: () => { itemFilter = ''; redraw(); } }, '전체'),
       t.grades.slice().reverse().map((g) => h('button', { class: 'btn small gradebtn' + (itemFilter === g.name ? ' on' : ''), style: { borderColor: g.color }, onclick: () => { itemFilter = itemFilter === g.name ? '' : g.name; redraw(); } }, `${g.name} ${t.list.filter((x) => x.grade === g.name).length}`))),
     shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemSheet(b, it, redraw) },
-      h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
+      h('div', { class: 'row' }, itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
       h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
       (it.origin || (it.history || []).length) && h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')),
       it.effect && h('div', {}, it.effect),
@@ -2217,6 +2224,26 @@ function moduleFor(b, kind, auto = false) {
   const main = b.name || '주인공';
   const nm = (n) => (n === main ? '{{char}}' : n);
   const entry = (comment, keys, content, ext, always = false) => ({ key: keys.filter(Boolean).join(', '), secondkey: '', comment, content, mode: 'normal', insertorder: 100, alwaysActive: always, selective: false, useRegex: false, extentions: ext || {} });
+  if (kind === 'factions') {
+    const w = worldOf(b);
+    if (!w.factions.length) throw new Error('세력이 없어요');
+    return {
+      name: `${main} · 세력`,
+      description: `공방 봇 만들기에서 만든 세력·조직도 ${w.factions.length}개`,
+      lorebook: [
+        entry('[세력] 관계', ['세력', '조직', '동맹', '적대', ...w.factions.map((f) => f.name)], '세력 사이:\n' + (w.frels.length ? w.frels.map((r) => `- ${r.a} ↔ ${r.b}: ${r.kind}`).join('\n') : '- 알려진 관계 없음'), { gongbang_module: { kind: 'factions', data: { factions: w.factions, frels: w.frels } } }),
+        ...w.factions.map((f) => entry(`[세력] ${f.name}`, [f.name], factionText(b, f, nm))),
+      ],
+    };
+  }
+  if (kind === 'status') {
+    const st = worldOf(b).status;
+    const cast = castOf(b);
+    const seed = { fields: st.fields, people: Object.fromEntries(cast.map((n) => [n, Object.fromEntries(st.fields.filter((f) => (st.people[n] || {})[f]).map((f) => [f, st.people[n][f]]))])), order: cast, show: true };
+    const rule = autoRuleEntry('status', seed);
+    rule.extentions.gongbang_module = { kind: 'status', data: { fields: st.fields, people: st.people } };
+    return { name: `${main} · 인물 상태판`, description: '채팅 화면 맨 아래 답에 인물 상태 카드를 띄우고, 이야기 중 바뀌면 알아서 고쳐요', trigger: [autoTrigger('status', seed)], lorebook: [rule] };
+  }
   if (kind === 'tier') {
     const t = tiersOf(b);
     const ranked = t.rows.map((r) => ({ r, names: castOf(b).filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
@@ -2249,16 +2276,17 @@ function moduleOutSheet(kind) {
   const b = state.bot;
   let mod;
   try { mod = moduleFor(b, kind); } catch (e) { return toast(e.message, 5000); }
+  const canAuto = kind === 'items' || kind === 'tier';
   const autoBox = h('input', { type: 'checkbox', checked: state.settings.moduleAuto !== false, onchange: (e) => { state.settings.moduleAuto = e.target.checked; saveSettings(); } });
-  const what = kind === 'items' ? '아이템이 다른 사람 손에 넘어가거나, 새 아이템·스킬이 나오거나, 누가 스킬을 이어받으면' : '누군가의 순위가 바뀌면';
+  const what = kind !== 'tier' ? '아이템이 다른 사람 손에 넘어가거나, 새 아이템·스킬이 나오거나, 누가 스킬을 이어받으면' : '누군가의 순위가 바뀌면';
   const close = sheet('📦 리스 모듈로 내보내기',
     h('p', {}, `"${mod.name}" · 로어북 ${mod.lorebook.length}개`),
     h('p', { class: 'hint' }, '리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고, 채팅에서 이 모듈을 켜면 이야기 내내 반영돼요. 다른 봇에선 ⋯ → 📦 리스 모듈 가져오기로 넣어요.'),
-    h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, autoBox, ' 🔄 채팅하면서 자동으로 기록'),
-    h('p', { class: 'hint' }, `켜면 채팅 중에 ${what} 리스가 그 채팅의 로어북(채팅 로어북)에 "최신" 항목으로 알아서 적어요. AI를 따로 부르지 않아요. 새 채팅은 처음 내보낸 내용부터 다시 시작해요.`),
+    canAuto && h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, autoBox, ' 🔄 채팅하면서 자동으로 기록'),
+    canAuto && h('p', { class: 'hint' }, `켜면 채팅 중에 ${what} 리스가 그 채팅의 로어북(채팅 로어북)에 "최신" 항목으로 알아서 적어요. AI를 따로 부르지 않아요. 새 채팅은 처음 내보낸 내용부터 다시 시작해요.`),
     h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async () => {
       try {
-        mod = moduleFor(b, kind, autoBox.checked);
+        mod = moduleFor(b, kind, canAuto && autoBox.checked);
         const old = (b.moduleIds ||= {})[kind];
         mod.id = old || crypto.randomUUID();
         b.moduleIds[kind] = mod.id; touch();
@@ -2281,15 +2309,19 @@ async function moduleInSheet() {
   const lore = (mod.lorebook || []).filter((l) => l && l.mode !== 'folder');
   const tierEntry = lore.find((l) => l.extentions && l.extentions.gongbang_module && l.extentions.gongbang_module.kind === 'tier');
   const itemEntries = lore.filter((l) => l.extentions && l.extentions.gongbang_item);
-  const ours = tierEntry || itemEntries.length;
+  const gm = (k) => lore.find((l) => l.extentions && l.extentions.gongbang_module && l.extentions.gongbang_module.kind === k);
+  const facEntry = gm('factions'), statEntry = gm('status');
+  const ours = tierEntry || itemEntries.length || facEntry || statEntry;
   const close = sheet('📦 리스 모듈 가져오기',
     h('p', {}, `"${mod.name || f.name}" · 로어북 ${lore.length}개`),
-    ours ? h('p', { class: 'hint' }, tierEntry ? '공방에서 만든 티어표예요. 이 봇의 티어표를 이걸로 바꿔요.' : `공방에서 만든 도감이에요. 이름이 같은 아이템은 바꾸고, 새 아이템은 더해요(${itemEntries.length}개).`)
+    ours ? h('p', { class: 'hint' }, facEntry ? '공방에서 만든 세력·조직도예요. 이 봇의 세력을 이걸로 바꿔요.' : statEntry ? '공방에서 만든 인물 상태판이에요. 칸과 시작 상태를 이걸로 바꿔요.' : tierEntry ? '공방에서 만든 티어표예요. 이 봇의 티어표를 이걸로 바꿔요.' : `공방에서 만든 도감이에요. 이름이 같은 아이템은 바꾸고, 새 아이템은 더해요(${itemEntries.length}개).`)
       : h('p', { class: 'hint' }, '이 모듈의 로어북 항목을 이 봇 로어북에 더해요. 이름이 같은 항목은 내용을 바꿔요.'),
     h('button', { class: 'btn primary', style: { width: '100%' }, onclick: () => {
       snapshot();
       let n = 0;
       if (tierEntry) { b.tiers = structuredClone(tierEntry.extentions.gongbang_module.data); syncTierLore(b); n = 1; }
+      if (facEntry) { const d = facEntry.extentions.gongbang_module.data || {}; const w = worldOf(b); w.factions = structuredClone(d.factions || []); w.frels = structuredClone(d.frels || []); syncFactionLore(b); n = w.factions.length; }
+      if (statEntry) { const d = statEntry.extentions.gongbang_module.data || {}; const w = worldOf(b); if (Array.isArray(d.fields)) w.status.fields = d.fields; w.status.people = structuredClone(d.people || {}); n = 1; }
       if (itemEntries.length) {
         const t = itemsOf(b);
         const gm = lore.find((l) => l.extentions && l.extentions.gongbang_module && l.extentions.gongbang_module.kind === 'items');
@@ -2315,6 +2347,488 @@ async function moduleInSheet() {
       toast(`${n}개를 넣었어요`, 8000, ['되돌리기', undoNow]);
     } }, '이 봇에 넣기'));
 }
+
+// ---------- 🌍 세계: 세력 · 연표 · 장소 · 상태 ----------
+// 저장: b.world = { factions:[{id,name,color,desc,ranks:[],members:[{name,rank}]}], frels:[{a,b,kind}], events:[{id,when,title,desc,who:[],place}],
+//                   status:{fields:[], people:{이름:{칸:값}}}, toLore:{factions,events,places} }
+const FREL = { 동맹: '#3aa26b', 적대: '#e0525a', 긴장: '#e59a3a', 중립: '#a7a3b8' };
+const worldOf = (b) => {
+  const w = (b.world ||= {});
+  w.factions ||= [];
+  w.frels ||= [];
+  w.events ||= [];
+  w.status ||= {};
+  w.status.fields ||= ['부상', '위치', '소지품', '감정'];
+  w.status.people ||= {};
+  w.toLore ||= {};
+  return w;
+};
+let worldSub = 'factions';
+function worldView() {
+  const subs = [['factions', '🏛 세력'], ['events', '📜 연표'], ['places', '📍 장소'], ['status', '📋 상태']];
+  const body = worldSub === 'events' ? eventsPane() : worldSub === 'places' ? placesPane() : worldSub === 'status' ? statusPane() : factionsPane();
+  return h('div', { class: 'tierwrap' },
+    h('div', { class: 'seg', style: { width: 'fit-content', marginBottom: '10px' } }, subs.map(([k, t]) => h('button', { class: worldSub === k ? 'on' : '', onclick: () => { worldSub = k; redraw(); } }, t))),
+    body,
+    h('div', { style: { height: '90px' } }));
+}
+const paneHead = (title, ...btns) => h('div', {},
+  h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, title),
+  h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap', gap: '6px' } }, ...btns));
+const loreToggle = (b, key, sync, msg) => h('label', { class: 'chk', style: { display: 'block', marginBottom: '10px' } },
+  h('input', { type: 'checkbox', checked: !!worldOf(b).toLore[key], onchange: (e) => { worldOf(b).toLore[key] = e.target.checked; sync(b); touch(); toast(e.target.checked ? msg : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+// 사람 이름 칩 고르기 (cast 안에서)
+function namePicker(list, cast) {
+  const box = h('div', {});
+  const draw = () => box.replaceChildren(
+    h('div', { class: 'chips' }, list.length ? list.map((n, i) => h('span', { class: 'chipx' }, n, h('button', { onclick: () => { list.splice(i, 1); draw(); } }, '✕'))) : h('span', { class: 'hint' }, '없음')),
+    h('select', { onchange: (e) => { if (e.target.value && !list.includes(e.target.value)) list.push(e.target.value); draw(); } }, h('option', { value: '' }, '+ 사람 더하기'), cast.filter((n) => !list.includes(n)).map((n) => h('option', { value: n }, n))));
+  draw();
+  return box;
+}
+
+// ----- 🏛 세력·조직도 -----
+const FAC_LINE_RE = /\n*^\[소속·자동\].*$/m;
+function syncFactionLore(b) {
+  const w = worldOf(b);
+  const on = !!w.toLore.factions;
+  const main = b.name || '주인공';
+  const nm = (n) => (n === main ? '{{char}}' : n);
+  // 인물 로어북: "[소속·자동] 세력(계급)" 한 줄
+  for (const l of b.lore) {
+    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    let body = String(l.content || '').replace(FAC_LINE_RE, '');
+    const mine = on ? w.factions.flatMap((f) => f.members.filter((m) => m.name === l.name).map((m) => `${f.name}${m.rank ? `(${m.rank})` : ''}`)) : [];
+    if (mine.length) {
+      const line = `[소속·자동] ${mine.join(', ')}`;
+      const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
+      body = m ? body.slice(0, m.index) + `\n\n${line}` + m[0] : `${body}\n\n${line}`;
+    }
+    l.content = body;
+  }
+  // 세력마다 "[세력] 이름" 항목
+  const keep = new Set(on ? w.factions.map((f) => f.id) : []);
+  for (let i = b.lore.length - 1; i >= 0; i--) { const g = extOf(b.lore[i]).gongbang_faction; if (g && !keep.has(g)) b.lore.splice(i, 1); }
+  if (!on) return;
+  for (const f of w.factions) {
+    let l = b.lore.find((x) => extOf(x).gongbang_faction === f.id);
+    if (!l) { l = { ...newLore() }; l.ext.da_kind = 'setting'; l.ext.gongbang_faction = f.id; b.lore.push(l); }
+    l.name = `[세력] ${f.name}`;
+    l.keys = [f.name];
+    l.content = factionText(b, f, nm);
+  }
+}
+function factionText(b, f, nm = (n) => n) {
+  const w = worldOf(b);
+  const byRank = (f.ranks.length ? f.ranks : ['구성원']).map((r) => [r, f.members.filter((m) => (m.rank || '') === r || (!f.ranks.includes(m.rank) && r === f.ranks[f.ranks.length - 1]))]).filter(([, ms]) => ms.length);
+  const rels = w.frels.filter((r) => r.a === f.name || r.b === f.name).map((r) => `${r.a === f.name ? r.b : r.a}(${r.kind})`);
+  return [
+    `${f.name} (세력)`,
+    f.desc,
+    f.ranks.length > 0 && `계급 (높은 순): ${f.ranks.join(' > ')}`,
+    byRank.length > 0 && '구성원:\n' + byRank.map(([r, ms]) => `- ${r}: ${ms.map((m) => nm(m.name)).join(', ')}`).join('\n'),
+    rels.length > 0 && `다른 세력: ${rels.join(', ')}`,
+  ].filter(Boolean).join('\n');
+}
+function factionSheet(b, f) {
+  const w = worldOf(b);
+  const cur = f ? structuredClone(f) : { id: crypto.randomUUID(), name: '', color: COLORS[w.factions.length % COLORS.length], desc: '', ranks: ['우두머리', '간부', '구성원'], members: [] };
+  const cast = castOf(b);
+  const name = h('input', { type: 'text', value: cur.name, placeholder: '예) 청룡 길드, 황실' });
+  const desc = h('textarea', { value: cur.desc, placeholder: '어떤 세력인지 한두 문장' });
+  const ranks = h('input', { type: 'text', value: cur.ranks.join(', '), placeholder: '높은 순서대로, 쉼표로' });
+  const mem = h('div', {});
+  const drawMem = () => {
+    const rs = ranks.value.split(',').map((x) => x.trim()).filter(Boolean);
+    mem.replaceChildren(
+      ...cur.members.map((m, i) => h('div', { class: 'row', style: { gap: '6px', marginBottom: '4px' } },
+        h('b', { class: 'grow' }, m.name),
+        h('select', { style: { width: 'auto' }, onchange: (e) => { m.rank = e.target.value; } }, rs.map((r) => h('option', { value: r, selected: r === m.rank }, r))),
+        h('button', { class: 'btn small', onclick: () => { cur.members.splice(i, 1); drawMem(); } }, '✕'))),
+      h('select', { onchange: (e) => { if (e.target.value) { cur.members.push({ name: e.target.value, rank: rs[rs.length - 1] || '' }); drawMem(); } } }, h('option', { value: '' }, '+ 구성원 더하기'), cast.filter((n) => !cur.members.some((m) => m.name === n)).map((n) => h('option', { value: n }, n))));
+  };
+  ranks.onchange = drawMem;
+  drawMem();
+  const others = w.factions.filter((x) => x.id !== cur.id);
+  const relOf = (o) => (w.frels.find((r) => (r.a === (f ? f.name : '') && r.b === o.name) || (r.b === (f ? f.name : '') && r.a === o.name)) || {}).kind || '';
+  const relSel = new Map(others.map((o) => [o, h('select', { style: { width: 'auto' } }, h('option', { value: '' }, '모름'), Object.keys(FREL).map((k) => h('option', { value: k, selected: relOf(o) === k }, k)))]));
+  const close = sheet(f ? `🏛 ${f.name}` : '세력 추가',
+    h('label', { class: 'f' }, '이름'), name,
+    h('label', { class: 'f' }, '소개'), desc,
+    h('label', { class: 'f' }, '계급', h('small', {}, ' · 높은 순서대로')), ranks,
+    h('label', { class: 'f' }, '구성원'), mem,
+    others.length > 0 && h('label', { class: 'f' }, '다른 세력과 사이'),
+    others.map((o) => h('div', { class: 'row', style: { marginBottom: '4px' } }, h('span', { class: 'grow' }, o.name), relSel.get(o))),
+    h('div', { class: 'row', style: { marginTop: '12px' } },
+      f && h('button', { class: 'btn small danger', onclick: () => { if (!confirm('이 세력을 지울까요?')) return; w.factions.splice(w.factions.indexOf(f), 1); w.frels = w.frels.filter((r) => r.a !== f.name && r.b !== f.name); syncFactionLore(b); touch(); close(); redraw(); } }, '지우기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn primary', onclick: () => {
+        const nn = name.value.trim();
+        if (!nn) return toast('이름을 적어 주세요');
+        const old = f ? f.name : null;
+        Object.assign(cur, { name: nn, desc: desc.value.trim(), ranks: ranks.value.split(',').map((x) => x.trim()).filter(Boolean) });
+        if (f) Object.assign(f, cur); else w.factions.push(cur);
+        // 세력 사이 다시 적기
+        w.frels = w.frels.filter((r) => r.a !== old && r.b !== old && r.a !== nn && r.b !== nn);
+        for (const [o, sel] of relSel) if (sel.value) w.frels.push({ a: nn, b: o.name, kind: sel.value });
+        syncFactionLore(b); touch(); close(); redraw();
+      } }, '저장')));
+}
+function factionMap(w) {
+  const fs = w.factions;
+  if (fs.length < 2) return null;
+  const W = 360, H = fs.length > 3 ? 300 : fs.length > 2 ? 250 : 160, R = fs.length > 2 ? 110 : 120, cx = W / 2, cy = H / 2;
+  const pos = new Map(fs.map((f, i) => [f.name, fs.length === 2 ? [cx + (i ? R : -R) * 0.9, cy] : [cx + R * 1.2 * Math.cos((2 * Math.PI * i) / fs.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / fs.length - Math.PI / 2)]]));
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto 6px' });
+  for (const r of w.frels) {
+    const p = pos.get(r.a), q = pos.get(r.b);
+    if (!p || !q) continue;
+    svg.append(el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: FREL[r.kind] || '#bbb', 'stroke-width': 3, ...(r.kind === '긴장' ? { 'stroke-dasharray': '6 5' } : {}) }));
+    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    svg.append(el('rect', { x: mx - 18, y: my - 9, width: 36, height: 18, rx: 9, fill: '#fff', stroke: FREL[r.kind] || '#bbb' }));
+    svg.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 10, fill: FREL[r.kind] || '#666', 'font-weight': 700 }, r.kind));
+  }
+  for (const f of fs) {
+    const [x, y] = pos.get(f.name);
+    svg.append(el('rect', { x: x - 46, y: y - 16, width: 92, height: 32, rx: 16, fill: f.color + '33', stroke: f.color, 'stroke-width': 2 }));
+    svg.append(el('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2e2a40' }, clip(f.name, 7)));
+  }
+  return svg;
+}
+function factionsPane() {
+  const b = state.bot;
+  const w = worldOf(b);
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 찾기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const cast = castOf(b);
+      const j = ai.extractJson(await ai.chat(state.settings, ai.FACTIONS_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 세력: ${w.factions.map((f) => f.name).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 }));
+      const have = new Set(w.factions.map((f) => f.name));
+      const got = (j.factions || []).filter((f) => f && f.name && !have.has(f.name)).map((f, i) => {
+        const ranks = (Array.isArray(f.ranks) ? f.ranks : []).map(String).filter(Boolean);
+        return { id: crypto.randomUUID(), name: String(f.name), color: COLORS[(w.factions.length + i) % COLORS.length], desc: String(f.desc || ''), ranks, members: (Array.isArray(f.members) ? f.members : []).filter((m) => m && cast.includes(m.name)).map((m) => ({ name: m.name, rank: ranks.includes(m.rank) ? m.rank : ranks[ranks.length - 1] || '' })) };
+      });
+      if (!got.length) throw new Error('새 세력을 못 찾았어요');
+      snapshot();
+      w.factions.push(...got);
+      const names = new Set(w.factions.map((f) => f.name));
+      const pair = (r) => [r.a, r.b].sort().join('|');
+      const haveRel = new Set(w.frels.map(pair));
+      for (const r of j.relations || []) if (r && names.has(r.a) && names.has(r.b) && r.a !== r.b && FREL[r.kind] && !haveRel.has(pair(r))) { w.frels.push({ a: r.a, b: r.b, kind: r.kind }); haveRel.add(pair(r)); }
+      syncFactionLore(b); touch(); redraw();
+      toast(`세력 ${got.length}개를 찾았어요`, 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 설정에서 찾기'); }
+  };
+  const map = factionMap(w);
+  return h('div', {},
+    paneHead(`🏛 세력 ${w.factions.length}`, h('button', { class: 'btn small primary', onclick: () => factionSheet(b, null) }, '+ 추가'), aiBtn, w.factions.length ? h('button', { class: 'btn small', onclick: () => moduleOutSheet('factions') }, '📦 리스 모듈로') : null),
+    loreToggle(b, 'factions', syncFactionLore, '세력마다 "[세력] 이름" 항목이 생기고, 인물 로어북엔 "[소속·자동]" 한 줄이 들어가요'),
+    map,
+    map && h('div', { class: 'row', style: { justifyContent: 'center', gap: '10px', marginBottom: '10px', fontSize: '12px' } }, Object.entries(FREL).map(([k, c]) => h('span', { style: { color: c, fontWeight: 700 } }, '● ' + k))),
+    w.factions.length ? h('div', { class: 'items' }, w.factions.map((f) => {
+      const rs = f.ranks.length ? f.ranks : [''];
+      const rels = w.frels.filter((r) => r.a === f.name || r.b === f.name);
+      return h('div', { class: 'icard', style: { borderColor: f.color }, onclick: () => factionSheet(b, f) },
+        h('div', { class: 'row' }, h('span', { class: 'gdot', style: { background: f.color } }), h('b', { class: 'grow iname' }, f.name), h('span', { class: 'hint' }, `${f.members.length}명`)),
+        f.desc && h('div', { class: 'hint' }, clip(f.desc, 90)),
+        h('div', { class: 'org' }, rs.map((r, i) => {
+          const ms = f.members.filter((m) => m.rank === r || (i === rs.length - 1 && !rs.includes(m.rank)));
+          return ms.length ? h('div', { class: 'orow' }, r && h('span', { class: 'orank' }, r), ms.map((m) => h('span', { class: 'oname' }, m.name))) : null;
+        })),
+        rels.length > 0 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, rels.map((r) => h('span', { class: 'flag', style: { borderColor: FREL[r.kind], color: FREL[r.kind] } }, `${r.kind} · ${r.a === f.name ? r.b : r.a}`))));
+    })) : h('p', { class: 'hint' }, '나라·가문·길드 같은 세력을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요. 구성원·계급·동맹/적대가 그림으로 보여요.'));
+}
+
+// ----- 📜 세계 연표 -----
+function syncEventLore(b) {
+  const w = worldOf(b);
+  const i = b.lore.findIndex((l) => extOf(l).gongbang_events);
+  if (!w.toLore.events || !w.events.length) { if (i >= 0) b.lore.splice(i, 1); return; }
+  const l = i >= 0 ? b.lore[i] : (() => { const n = { ...newLore(), name: '📜 세계 연표' }; n.ext.da_kind = 'setting'; n.ext.gongbang_events = true; b.lore.push(n); return n; })();
+  l.keys = ['연표', '역사', '과거', '옛날', ...w.events.map((e) => e.title).filter(Boolean)];
+  l.content = '세계 연표 (오래된 순서, 이 순서와 시기를 지켜):\n' + w.events.map((e) => `- ${e.when ? e.when + ': ' : ''}${e.title}${e.desc ? ' — ' + e.desc : ''}${(e.who || []).length ? ` (${e.who.join(', ')})` : ''}${e.place ? ` @${e.place}` : ''}`).join('\n');
+}
+function eventSheet(b, ev) {
+  const w = worldOf(b);
+  const cur = ev ? structuredClone(ev) : { id: crypto.randomUUID(), when: '', title: '', desc: '', who: [], place: '' };
+  const when = h('input', { type: 'text', value: cur.when, placeholder: '예) 300년 전, 작년 겨울, 이야기 시작' });
+  const title = h('input', { type: 'text', value: cur.title, placeholder: '예) 대마법사 전쟁' });
+  const desc = h('textarea', { value: cur.desc, placeholder: '무슨 일이 있었는지' });
+  const place = h('input', { type: 'text', value: cur.place, list: 'placelist', placeholder: '없으면 비워요' });
+  const close = sheet(ev ? '📜 사건' : '사건 추가',
+    h('label', { class: 'f' }, '언제'), when,
+    h('label', { class: 'f' }, '사건'), title,
+    h('label', { class: 'f' }, '내용'), desc,
+    h('label', { class: 'f' }, '관련 인물'), namePicker(cur.who, castOf(b)),
+    h('label', { class: 'f' }, '장소'), place, h('datalist', { id: 'placelist' }, b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'place' && l.name).map((l) => h('option', { value: l.name }))),
+    h('div', { class: 'row', style: { marginTop: '12px' } },
+      ev && h('button', { class: 'btn small danger', onclick: () => { if (!confirm('이 사건을 지울까요?')) return; w.events.splice(w.events.indexOf(ev), 1); syncEventLore(b); touch(); close(); redraw(); } }, '지우기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn primary', onclick: () => {
+        if (!title.value.trim()) return toast('사건 이름을 적어 주세요');
+        Object.assign(cur, { when: when.value.trim(), title: title.value.trim(), desc: desc.value.trim(), place: place.value.trim() });
+        if (ev) Object.assign(ev, cur); else w.events.push(cur);
+        syncEventLore(b); touch(); close(); redraw();
+      } }, '저장')));
+}
+function eventCheckSheet(b, btn) {
+  const w = worldOf(b);
+  if (w.events.length < 2) return toast('사건이 두 개 이상 있어야 점검할 수 있어요');
+  busy(btn, true);
+  (async () => {
+    try {
+      const tl = w.events.map((e, i) => `${i + 1}. [${e.when || '?'}] ${e.title}: ${e.desc}${(e.who || []).length ? ` (인물: ${e.who.join(', ')})` : ''}`).join('\n');
+      const j = ai.extractJson(await ai.chat(state.settings, ai.TIMELINE_CHECK_SYSTEM, `연표:\n${tl}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 }));
+      const issues = (j.issues || []).filter((x) => x && x.problem);
+      sheet('🔍 연표 점검',
+        issues.length ? h('div', { class: 'menu' }, issues.map((x) => {
+          const ev = w.events.find((e) => e.title === x.event);
+          return h('button', { onclick: ev ? () => eventSheet(b, ev) : null }, h('b', {}, (x.event ? x.event + ' · ' : '') + x.problem), h('small', {}, '고치는 법: ' + (x.fix || '')));
+        })) : h('p', {}, '✅ 앞뒤가 안 맞는 곳을 못 찾았어요.'));
+    } catch (e) { toast(e.message, 6000); }
+    busy(btn, false, '🔍 앞뒤 점검');
+  })();
+}
+function eventsPane() {
+  const b = state.bot;
+  const w = worldOf(b);
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 뽑기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const cast = castOf(b);
+      const j = ai.extractJson(await ai.chat(state.settings, ai.TIMELINE_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 사건: ${w.events.map((e) => e.title).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 }));
+      const have = new Set(w.events.map((e) => e.title));
+      const got = (j.events || []).filter((e) => e && e.title && !have.has(e.title)).map((e) => ({ id: crypto.randomUUID(), when: String(e.when || ''), title: String(e.title), desc: String(e.desc || ''), who: (Array.isArray(e.who) ? e.who : []).filter((n) => cast.includes(n)), place: String(e.place || '') }));
+      if (!got.length) throw new Error('새 사건을 못 찾았어요');
+      snapshot();
+      w.events.push(...got); syncEventLore(b); touch(); redraw();
+      toast(`사건 ${got.length}개를 넣었어요. 순서는 ↑↓로 고쳐요`, 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 설정에서 뽑기'); }
+  };
+  const chk = h('button', { class: 'btn small' }, '🔍 앞뒤 점검');
+  chk.onclick = () => eventCheckSheet(b, chk);
+  const move = (i, d) => (e) => { e.stopPropagation(); const j = i + d; if (j < 0 || j >= w.events.length) return; [w.events[i], w.events[j]] = [w.events[j], w.events[i]]; syncEventLore(b); touch(); redraw(); };
+  return h('div', {},
+    paneHead(`📜 연표 ${w.events.length}`, h('button', { class: 'btn small primary', onclick: () => eventSheet(b, null) }, '+ 추가'), aiBtn, chk),
+    loreToggle(b, 'events', syncEventLore, '"📜 세계 연표" 항목이 생겨요. 역사·과거 이야기나 사건 이름이 나오면 켜져요'),
+    w.events.length ? h('div', { class: 'tline' }, w.events.map((e, i) => h('div', { class: 'tev', onclick: () => eventSheet(b, e) },
+      h('div', { class: 'twhen' }, e.when || '언제?'),
+      h('div', { class: 'tbody' },
+        h('div', { class: 'row' }, h('b', { class: 'grow' }, e.title), h('button', { class: 'btn small', onclick: move(i, -1), 'aria-label': '위로' }, '↑'), h('button', { class: 'btn small', onclick: move(i, 1), 'aria-label': '아래로' }, '↓')),
+        e.desc && h('div', {}, e.desc),
+        ((e.who || []).length || e.place) && h('div', { class: 'hint' }, [(e.who || []).join(', '), e.place && '📍 ' + e.place].filter(Boolean).join(' · ')))))) : h('p', { class: 'hint' }, '과거부터 지금까지의 사건을 + 추가로 넣거나 ✨ 설정에서 뽑기를 눌러 보세요. 다 넣으면 🔍 앞뒤 점검으로 어긋난 곳을 찾아요.'));
+}
+
+// ----- 📍 장소 사전 -----
+const PLACE_RE = /\n*\[장소·자동\][\s\S]*?(?=\n*\[관계·자동\]|$)/;
+const placeDict = (l) => { const p = placeOf(l); p.residents ||= []; p.secrets ||= []; p.mood ||= ''; return p; };
+function syncPlaceLore(b) {
+  const on = !!worldOf(b).toLore.places;
+  for (const l of b.lore) {
+    if (groupIdOf(l) || kindOf(l) !== 'place') continue;
+    let body = String(l.content || '').replace(PLACE_RE, '');
+    const p = placeDict(l);
+    const parts = on ? [p.mood && `분위기: ${p.mood}`, p.residents.length > 0 && `사는 인물: ${p.residents.join(', ')}`, p.secrets.length > 0 && '숨은 이벤트 (조건이 맞을 때만 드러내고, 미리 말하지 마):\n' + p.secrets.map((s) => `- ${s.when ? s.when + ' → ' : ''}${s.what}`).join('\n')].filter(Boolean) : [];
+    if (parts.length) {
+      const block = `[장소·자동]\n${parts.join('\n')}`;
+      const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
+      body = m ? body.slice(0, m.index) + `\n\n${block}` + m[0] : `${body}\n\n${block}`;
+    }
+    l.content = body;
+  }
+}
+function placeDictSheet(b, l) {
+  const isNew = !l;
+  if (isNew) { l = { ...newLore() }; l.ext.da_kind = 'place'; }
+  const p = placeDict(l);
+  const cur = { residents: [...p.residents], secrets: p.secrets.map((s) => ({ ...s })) };
+  const name = h('input', { type: 'text', value: l.name, placeholder: '예) 은방울 여관' });
+  const content = h('textarea', { value: String(l.content || '').replace(PLACE_RE, '').replace(/\n*\[관계·자동\][\s\S]*$/, ''), placeholder: '어떤 곳인지' });
+  const mood = h('textarea', { value: p.mood, placeholder: '빛·소리·냄새 같은 분위기 한두 문장' });
+  const sec = h('div', {});
+  const drawSec = () => sec.replaceChildren(
+    ...cur.secrets.map((s, i) => h('div', { class: 'card', style: { marginBottom: '6px' } },
+      h('input', { type: 'text', value: s.when, placeholder: '언제 드러나나요? 예) 밤에 지하실을 조사하면', oninput: (e) => { s.when = e.target.value; } }),
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '4px' } }, h('input', { type: 'text', class: 'grow', value: s.what, placeholder: '무슨 일이 일어나나요?', oninput: (e) => { s.what = e.target.value; } }), h('button', { class: 'btn small', onclick: () => { cur.secrets.splice(i, 1); drawSec(); } }, '✕')))),
+    h('button', { class: 'btn small', onclick: () => { cur.secrets.push({ when: '', what: '' }); drawSec(); } }, '+ 숨은 이벤트'));
+  drawSec();
+  const close = sheet(isNew ? '장소 추가' : `📍 ${l.name}`,
+    h('label', { class: 'f' }, '이름'), name,
+    h('label', { class: 'f' }, '설명'), content,
+    h('label', { class: 'f' }, '분위기'), mood,
+    h('label', { class: 'f' }, '사는·자주 있는 인물'), namePicker(cur.residents, castOf(b)),
+    h('label', { class: 'f' }, '숨은 이벤트', h('small', {}, ' · 조건이 맞을 때만 이야기에 나와요')), sec,
+    h('div', { class: 'row', style: { marginTop: '12px' } },
+      !isNew && h('button', { class: 'btn small', onclick: () => { close(); loreSheet(l); } }, '로어북 항목 열기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn primary', onclick: () => {
+        if (!name.value.trim()) return toast('이름을 적어 주세요');
+        const tail = String(l.content || '').match(/\n*\[관계·자동\][\s\S]*$/);
+        l.name = name.value.trim();
+        if (!l.keys.length) l.keys = [l.name];
+        l.content = content.value.trim() + (tail ? tail[0] : '');
+        Object.assign(p, { mood: mood.value.trim(), residents: cur.residents, secrets: cur.secrets.filter((s) => s.what.trim()) });
+        if (isNew) b.lore.push(l);
+        syncPlaceLore(b); syncStoryRules(b); touch(); close(); redraw();
+      } }, '저장')));
+}
+function placesPane() {
+  const b = state.bot;
+  const places = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'place');
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 비어 있는 곳 채우기');
+  aiBtn.onclick = async () => {
+    const todo = places.filter((l) => l.name && !placeDict(l).mood);
+    if (!todo.length) return toast(places.length ? '다 채워져 있어요' : '장소가 없어요. + 추가로 넣어 주세요');
+    busy(aiBtn, true);
+    try {
+      const cast = castOf(b);
+      const j = ai.extractJson(await ai.chat(state.settings, ai.PLACES_SYSTEM, `인물: ${cast.join(', ')}\n채울 장소: ${todo.map((l) => l.name).join(', ')}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 6000 }));
+      snapshot();
+      let n = 0;
+      for (const x of j.places || []) {
+        const l = todo.find((y) => y.name === x.name);
+        if (!l) continue;
+        const p = placeDict(l);
+        p.mood = String(x.mood || '');
+        p.residents = (Array.isArray(x.residents) ? x.residents : []).filter((r) => cast.includes(r));
+        p.secrets = (Array.isArray(x.secrets) ? x.secrets : []).filter((s) => s && s.what).map((s) => ({ when: String(s.when || ''), what: String(s.what) }));
+        n++;
+      }
+      if (!n) throw new Error('채운 장소가 없어요');
+      syncPlaceLore(b); touch(); redraw();
+      toast(`장소 ${n}곳을 채웠어요`, 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 비어 있는 곳 채우기'); }
+  };
+  return h('div', {},
+    paneHead(`📍 장소 ${places.length}`, h('button', { class: 'btn small primary', onclick: () => placeDictSheet(b, null) }, '+ 추가'), aiBtn),
+    loreToggle(b, 'places', syncPlaceLore, '장소 로어북 끝에 "[장소·자동]" 칸으로 분위기·사는 인물·숨은 이벤트가 들어가요'),
+    places.length ? h('div', { class: 'items' }, places.map((l) => {
+      const p = placeDict(l);
+      return h('div', { class: 'icard', style: { borderColor: '#9fd8c2' }, onclick: () => placeDictSheet(b, l) },
+        h('div', { class: 'row' }, h('span', { class: 'itype' }, '📍'), h('b', { class: 'grow iname' }, l.name || '(이름 없음)')),
+        p.mood ? h('div', {}, clip(p.mood, 90)) : h('div', { class: 'hint' }, '분위기 비어 있음'),
+        p.residents.length > 0 && h('div', { class: 'iown' }, '사는 인물: ', h('b', {}, p.residents.join(', '))),
+        p.secrets.length > 0 && h('div', { class: 'ilin' }, `🔒 숨은 이벤트 ${p.secrets.length}개`));
+    })) : h('p', { class: 'hint' }, '장소를 + 추가로 넣어 보세요. 로어북에서 종류가 "장소"인 항목이 여기 모여요.'));
+}
+
+// ----- 📋 인물 상태판 (리스 채팅 화면에 카드로) -----
+function statusPane() {
+  const b = state.bot;
+  const st = worldOf(b).status;
+  const cast = castOf(b);
+  const fields = h('input', { type: 'text', value: st.fields.join(', '), onchange: (e) => { st.fields = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); touch(); redraw(); } });
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ 시작 상태 채우기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try {
+      const j = ai.extractJson(await ai.chat(state.settings, ai.STATUS_SYSTEM, `칸: ${st.fields.join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 }));
+      snapshot();
+      for (const [who, vals] of Object.entries(j.status || {})) {
+        if (!cast.includes(who) || !vals || typeof vals !== 'object') continue;
+        const cur = (st.people[who] ||= {});
+        for (const f of st.fields) if (typeof vals[f] === 'string') cur[f] = vals[f];
+      }
+      touch(); redraw();
+      toast('시작 상태를 채웠어요', 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 시작 상태 채우기'); }
+  };
+  return h('div', {},
+    paneHead('📋 인물 상태판', aiBtn, h('button', { class: 'btn small primary', onclick: () => moduleOutSheet('status') }, '📦 리스 모듈로')),
+    h('p', { class: 'hint' }, '리스 모듈로 넣으면 채팅 화면 맨 아래 답에 상태 카드가 붙고, 이야기 중 다치거나 자리를 옮기면 알아서 바뀌어요. 여기 적은 건 이야기 시작 상태예요.'),
+    h('label', { class: 'f' }, '칸', h('small', {}, ' · 쉼표로, 8개까지')), fields,
+    h('div', { class: 'items', style: { marginTop: '10px' } }, cast.map((who) => {
+      const cur = st.people[who] || {};
+      return h('div', { class: 'icard scard', style: { borderColor: '#c4b1ff', cursor: 'default' } },
+        h('b', { class: 'iname' }, who),
+        st.fields.map((f) => h('label', { class: 'sfield' }, h('span', { class: 'hint' }, f),
+          h('input', { type: 'text', class: 'grow', value: cur[f] || '', placeholder: '-', oninput: (e) => { (st.people[who] ||= {})[f] = e.target.value; touch(); } }))));
+    })));
+}
+
+// ---------- 🧮 토큰 계산기 ----------
+// 정확한 값은 모델마다 달라요. 한글은 글자당 약 1토큰, 영어·숫자는 4글자당 약 1토큰으로 어림해요.
+function estTokens(s) {
+  s = String(s || '');
+  const ko = (s.match(/[ㄱ-ㆎ가-힣]/g) || []).length;
+  const rest = s.replace(/[ㄱ-ㆎ가-힣]/g, '').replace(/\s+/g, ' ').length;
+  return Math.ceil(ko * 1.0 + rest / 4);
+}
+const TOK = { always: 4000, entry: 1500 };
+function tokenReport(b) {
+  const base = [['설명', b.description], ['성격 요약', b.personality], ['상황 설정', b.scenario], ['시스템 프롬프트', b.system_prompt], ['마지막 지시', b.post_history_instructions], ['대화 예시', b.mes_example]].map(([n, v]) => ({ name: n, tok: estTokens(v) })).filter((x) => x.tok);
+  const lore = b.lore.filter((l) => !groupIdOf(l) && l.enabled !== false).map((l) => ({ l, name: l.name || '(이름 없음)', tok: estTokens(stripCbs(l.content)), always: isAlways(l) }));
+  const baseTok = base.reduce((a, x) => a + x.tok, 0);
+  const alwaysTok = lore.filter((x) => x.always).reduce((a, x) => a + x.tok, 0);
+  const keyTok = lore.filter((x) => !x.always).reduce((a, x) => a + x.tok, 0);
+  return { base, lore, baseTok, alwaysTok, keyTok, first: estTokens(b.first_mes) };
+}
+function tokenSheet() {
+  const b = state.bot;
+  const r = tokenReport(b);
+  const every = r.baseTok + r.alwaysTok;
+  const heavy = every > TOK.always;
+  const top = [...r.lore].sort((x, y) => y.tok - x.tok).slice(0, 12);
+  const max = Math.max(1, ...top.map((x) => x.tok));
+  const shrink = (x) => async (e) => {
+    const btn = e.target;
+    busy(btn, true);
+    try {
+      const out = (await ai.chat(state.settings, ai.SHRINK_SYSTEM, x.l.content, { maxTokens: 6000 })).trim();
+      if (!out) throw new Error('AI가 빈 답을 줬어요');
+      const before = x.l.content;
+      x.l.content = out; touch(); closeS(); tokenSheet();
+      toast(`"${x.name}" ${x.tok} → ${estTokens(out)}토큰`, 8000, ['되돌리기', () => { x.l.content = before; touch(); redraw(); }]);
+    } catch (err) { toast(err.message, 6000); busy(btn, false, '✨ 줄이기'); }
+  };
+  const closeS = sheet('🧮 토큰 계산기',
+    h('div', { class: 'tokbig' + (heavy ? ' warn' : '') }, h('small', {}, '매번 들어가는 양'), h('b', {}, `약 ${every.toLocaleString()} 토큰`)),
+    h('p', { class: 'hint' }, heavy ? `⚠️ 무거워요. ${TOK.always.toLocaleString()}토큰 아래로 줄이면 답이 빨라지고 비용도 줄어요. "언제나 활성화" 항목을 키로 켜지게 바꾸거나 긴 항목을 줄여 보세요.` : '✅ 적당해요.'),
+    h('div', { class: 'menu' },
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, '봇 설정 (설명·성격·상황 등)'), h('b', {}, r.baseTok.toLocaleString())),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, `언제나 켜진 로어북 ${r.lore.filter((x) => x.always).length}개`), h('b', {}, r.alwaysTok.toLocaleString())),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, `키로 켜지는 로어북 ${r.lore.filter((x) => !x.always).length}개 (다 켜지면)`), h('b', { class: 'hint' }, r.keyTok.toLocaleString())),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, '첫 메시지'), h('b', { class: 'hint' }, r.first.toLocaleString()))),
+    h('label', { class: 'f' }, '무거운 로어북'),
+    top.length ? top.map((x) => h('div', { class: 'tokrow' },
+      h('div', { class: 'row' }, h('span', { class: 'grow', style: { cursor: 'pointer' }, onclick: () => { closeS(); loreSheet(x.l); } }, `${x.always ? '📌 ' : ''}${x.name}`), h('b', { class: x.tok > TOK.entry ? 'warnc' : '' }, x.tok.toLocaleString()),
+        x.tok > 300 && h('button', { class: 'btn small ai', onclick: shrink(x) }, '✨ 줄이기')),
+      h('div', { class: 'tokbar' }, h('i', { style: { width: (x.tok / max) * 100 + '%', background: x.tok > TOK.entry ? '#e0525a' : x.always ? '#8e7dff' : '#c9c3e6' } })))) : h('p', { class: 'hint' }, '로어북이 없어요.'),
+    h('p', { class: 'hint', style: { marginTop: '10px' } }, '📌 = 언제나 켜짐. 숫자는 어림값이에요(한글 1글자 ≈ 1토큰). 빨간 막대는 한 항목이 너무 길어요 — 나누거나 줄여 보세요.'));
+}
+
+// ---------- 🎨 새로 생기면 공방에서 그림 자동 ----------
+const autoDrawOn = () => !!state.settings.autoDraw && !!state.settings.podUrl;
+async function autoDrawItem(b, it) {
+  if (!autoDrawOn()) return;
+  try {
+    let tags = it.look && it.look.appearance;
+    if (!tags) {
+      const j = ai.extractJson(await ai.chat(state.settings, ai.ITEM_LOOK_SYSTEM, `${itemType(it)}: ${it.name}\n효과: ${it.effect || ''}\n설명: ${it.desc || ''}`, { maxTokens: 600 }));
+      tags = String(j.tags || '').trim();
+      if (!tags) return;
+      it.look = { appearance: tags, outfits: [{ name: '기본', tags: '' }] };
+      touch();
+    }
+    const scene = { name: '그림', prompt: isSkill(it) ? 'no humans, magic, glowing, dynamic effect, simple background' : 'no humans, object focus, still life, detailed, simple background' };
+    const r = await gb.startJob(state.settings, { character: it.name, look: it.look, outfit: '기본', scenes: [scene], meta: { bot: b.name, item: it.name } });
+    const jobs = (await db.getKv('gbJobs')) || [];
+    jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true });
+    await db.setKv('gbJobs', jobs);
+    pollJobs();
+    toast(`🎨 "${it.name}" 그림을 공방에 맡겼어요`);
+  } catch (e) { toast('자동 그림: ' + e.message, 5000); }
+}
+async function autoDrawPeople(b, people) {
+  if (!autoDrawOn() || !people.length) return;
+  const r = await drawPeople(b, people.map((l) => ({ t: l, name: l.name })), new Set(['대표']), new Set(['기본']), true, (t) => jobPill('🎨 ' + t));
+  if (r.sent) toast(`🎨 새 인물 ${r.sent}명 그림을 공방에 맡겼어요`);
+}
+const itemPic = (b, it) => b.images.find((im) => im.who === it.name);
 
 // ---------- 설정 ----------
 function settingsSheet() {
@@ -2401,7 +2915,9 @@ function settingsSheet() {
         try { const r = await gb.health(s); toast('공방 연결됨 (' + (r.version || 'ok') + ')'); }
         catch (err) { toast(err.message, 7000); }
         busy(btn, false, '공방 연결 시험');
-      } }, '공방 연결 시험')),
+      } }, '공방 연결 시험'),
+      h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoDraw, onchange: (e) => { s.autoDraw = e.target.checked; saveSettings(); } }), ' 🎨 새 인물·아이템이 생기면 그림 자동'),
+      h('p', { class: 'hint' }, 'AI로 새 인물이 생기거나 도감에 로어북 기준 등급 이상 아이템이 들어오면, 공방에 대표 그림을 바로 맡겨요. 공방이 꺼져 있으면 건너뛰어요.')),
     h('div', { class: 'card' },
       h('b', {}, '작업'),
       h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
