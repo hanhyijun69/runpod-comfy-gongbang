@@ -1334,7 +1334,7 @@ function buildPrompt(b, msgs, user) {
     lore.length && `# 참고 설정\n${lore.join('\n\n')}`, b.mes_example && `# 대화 예시\n${b.mes_example}`, b.post_history_instructions].filter(Boolean).join('\n\n');
   return { sys: fill(sys, b, user), active };
 }
-function testChat() {
+function testChatSimple() {
   const b = state.bot;
   const user = state.settings.persona || '나';
   const greets = [b.first_mes, ...b.alternate_greetings].filter(Boolean);
@@ -1379,6 +1379,142 @@ function testChat() {
       h('button', { class: 'btn small ai', onclick: () => autoTestSheet() }, '🤖 자동 시험')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   draw();
+}
+
+// ---------- 💬 시험 대화: 리스 엔진 (RisuAI 원본을 앱 안에서) ----------
+// risu/ 폴더(사이트 올릴 때 engine/build.sh로 묶음)가 있으면 리스와 똑같이: 로어북·CBS·정규식·트리거·Lua·모듈.
+// 없으면(내 컴퓨터에서 안 묶었을 때) 예전 간이 시험으로.
+let risuMod = null;
+async function risuEngine() {
+  if (!risuMod) risuMod = import('./risu/risu-engine.js').then((m) => m.engine).catch((e) => { risuMod = null; throw e; });
+  return risuMod;
+}
+// 리스가 만든 요청(OpenAI 형식) → 앱 AI 형식 {system, turns}
+function risuToTurns(msgs) {
+  const text = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text || '').join('\n') : String(c || ''));
+  const sys = [];
+  let i = 0;
+  while (i < msgs.length && msgs[i].role === 'system') sys.push(text(msgs[i++].content));
+  const turns = [];
+  for (; i < msgs.length; i++) {
+    const m = msgs[i];
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    const t = m.role === 'system' ? `[System]\n${text(m.content)}` : text(m.content);
+    if (!t.trim()) continue;
+    if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].text += '\n\n' + t;
+    else turns.push({ role, text: t });
+  }
+  if (!turns.length || turns[0].role !== 'user') turns.unshift({ role: 'user', text: '(대화 시작)' });
+  if (turns[turns.length - 1].role !== 'user') turns.push({ role: 'user', text: '(이어서)' });
+  return { system: sys.join('\n\n'), turns };
+}
+const RISU_BASE_CSS = `:host{display:block} .m{margin-bottom:12px} .who{font-size:12px;font-weight:700;color:#7b7593;margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.body{background:#fff;border:1px solid #e7e3f1;border-radius:12px;padding:8px 12px;line-height:1.65;overflow-wrap:anywhere;color:#2b2838}
+.u .body{background:#f1edff;border-color:#ddd4ff} .body p{margin:0 0 .6em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
+mark{background:none;color:#5b46d6} mark[risu-mark=quote1]{color:#8a6d1f} .wait{color:#9a94b5} button.gsw{border:1px solid #ddd;background:#fff;border-radius:6px;padding:0 6px;cursor:pointer}`;
+function availableModules(b) {
+  const out = [];
+  const tryK = (kind, label) => { try { const m = moduleFor(b, kind, true); m.id = (b.moduleIds && b.moduleIds[kind]) || 'gb-' + kind; out.push({ kind, label, mod: m }); } catch {} };
+  tryK('items', '📦 도감'); tryK('tier', '🏆 티어'); tryK('factions', '🏛 세력'); tryK('status', '📋 상태판');
+  return out;
+}
+async function testChat() {
+  const b = state.bot;
+  let E;
+  try { E = await risuEngine(); } catch (e) { console.warn('리스 엔진 없음 → 간이 시험', e); return testChatSimple(); }
+  const user = state.settings.persona || '나';
+  const mods = availableModules(b);
+  const picked = new Set(state.settings.testMods || []);
+  const greets = [b.first_mes, ...b.alternate_greetings];
+  let gi = b.first_mes ? 0 : greets.findIndex(Boolean);
+  if (gi < 0) gi = 0;
+  const host = h('div', { class: 'chatlog risu' });
+  const root = host.attachShadow({ mode: 'open' });
+  const info = h('div', { class: 'hint' }, '리스 엔진 준비 중…');
+  const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기` });
+  const send = h('button', { class: 'btn primary' }, '보내기');
+  let busyNow = false;
+  const draw = async (pending) => {
+    const msgs = E.messages();
+    const parts = [h('style', {}, RISU_BASE_CSS)];
+    const bg = await E.background().catch(() => '');
+    if (bg) { const d = h('div', {}); d.innerHTML = bg; parts.push(d); }
+    const block = async (idx, role) => {
+      const body = h('div', { class: 'body chattext' });
+      body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
+      const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
+      if (idx < 0 && greets.filter(Boolean).length > 1 && !msgs.length) {
+        const go = (d) => async () => { do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); draw(); };
+        who.append(h('button', { class: 'gsw', onclick: go(-1) }, '‹'), ` ${greets.slice(0, gi + 1).filter(Boolean).length}/${greets.filter(Boolean).length} `, h('button', { class: 'gsw', onclick: go(1) }, '›'));
+      }
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') }, who, body);
+    };
+    if (greets[gi]) parts.push(await block(-1, 'char'));
+    for (let i = 0; i < msgs.length; i++) parts.push(await block(i, msgs[i].role));
+    if (pending) parts.push(h('div', { class: 'm c' }, h('div', { class: 'who' }, b.name || '봇'), h('div', { class: 'body chattext wait' }, pending)));
+    root.replaceChildren(...parts);
+    host.scrollTop = msgs.length || pending ? host.scrollHeight : 0;
+  };
+  const model = async (risuMsgs) => {
+    const { system, turns } = risuToTurns(risuMsgs);
+    return (await ai.chat(state.settings, system, turns, { maxTokens: 2000 })).trim() || '(빈 답)';
+  };
+  const run = async (text) => {
+    if (busyNow) return;
+    busyNow = true; send.disabled = true;
+    await draw('…');
+    try { await E.send(text, model); } catch (e) { toast(e.message || String(e), 7000); }
+    const al = E.lastAlert();
+    if (al && al.type === 'error') toast('리스: ' + al.msg, 7000);
+    busyNow = false; send.disabled = false;
+    await draw();
+    showVars();
+  };
+  const showVars = () => {
+    const v = E.vars();
+    const keys = Object.keys(v).filter((k) => !/^\$?(da_|__)/.test(k));
+    const ll = E.localLore();
+    info.textContent = [keys.length && `변수: ${keys.slice(0, 8).map((k) => `${k.replace(/^\$/, '')}=${clip(String(v[k]), 20)}`).join(', ')}${keys.length > 8 ? ' …' : ''}`, ll.length && `채팅 로어북 ${ll.length}개: ${ll.map((l) => l.comment).join(', ')}`].filter(Boolean).join(' · ') || '리스 엔진으로 돌리는 중이에요.';
+  };
+  const start = async () => {
+    info.textContent = '리스 엔진에 봇 넣는 중…';
+    await saveNow();
+    const bytes = new Uint8Array(await (await exportCharx(b)).arrayBuffer());
+    await E.load(bytes, safeName(b.name) + '.charx', user);
+    E.addModules(mods.filter((m) => picked.has(m.kind)).map((m) => m.mod));
+    E.setGreeting(gi - 1);
+    await draw();
+    showVars();
+  };
+  send.onclick = () => { const t = inp.value.trim(); if (!t) return; inp.value = ''; run(t); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
+  const promptSheet = async (btn) => {
+    busy(btn, true);
+    try {
+      const msgs = await E.preview();
+      const tok = msgs.reduce((a, m) => a + estTokens(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)), 0);
+      sheet('🔎 AI가 받는 글',
+        h('p', { class: 'hint' }, `리스가 지금 대화로 실제 만드는 요청이에요 (모델은 안 불러요). 메시지 ${msgs.length}개 · 약 ${tok.toLocaleString()}토큰`),
+        msgs.map((m) => h('div', { class: 'diff' }, h('b', {}, { system: '⚙️ 시스템', user: '🙂 유저', assistant: '✨ 봇' }[m.role] || m.role), h('pre', {}, cut(typeof m.content === 'string' ? m.content : JSON.stringify(m.content), 6000)))));
+    } catch (e) { toast(e.message, 6000); }
+    busy(btn, false, '🔎 AI가 받는 글');
+  };
+  const modRow = mods.length ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', margin: '2px 0 4px' } }, h('span', { class: 'hint' }, '함께 켤 모듈:'),
+    mods.map((m) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picked.has(m.kind), onchange: async (e) => { if (e.target.checked) picked.add(m.kind); else picked.delete(m.kind); state.settings.testMods = [...picked]; saveSettings(); await start(); } }), ' ' + m.label))) : null;
+  sheet(`시험 대화 · ${b.name || '봇'}`,
+    h('p', { class: 'hint' }, '리스 엔진으로 돌려요: 로어북·정규식·트리거·Lua·상태창이 리스와 똑같이 움직여요. 답은 설정한 AI(구독·버텍스)가 써요.'),
+    modRow,
+    host, info,
+    h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
+    h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
+      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (m.length && m[m.length - 1].role === 'char') { E.popLast(); run(''); } } }, '↻ 다시 생성'),
+      h('button', { class: 'btn small', onclick: async () => { E.reset(); await draw(); showVars(); } }, '처음부터'),
+      h('button', { class: 'btn small', onclick: (e) => promptSheet(e.currentTarget) }, '🔎 AI가 받는 글'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn small ai', onclick: (e) => voiceCheck(E.messages().map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.data })), user, e.currentTarget) }, '🗣 말투 점검'),
+      h('button', { class: 'btn small ai', onclick: () => autoTestSheet() }, '🤖 자동 시험')));
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
+  try { await start(); } catch (e) { info.textContent = ''; toast('리스 엔진이 봇을 못 열었어요: ' + (e.message || e), 8000); }
 }
 
 // ---------- ✨ 첫 메시지 여러 개 뽑기 ----------
