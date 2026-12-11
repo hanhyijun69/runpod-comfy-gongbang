@@ -1,2 +1,3 @@
 * text=auto eol=lf
-*.bat text eol=crlf
+# .bat 는 저장소에도 CRLF 로 둔다 (raw/zip 으로 받아도 cmd 가 한글 줄을 깨뜨리지 않게)
+*.bat -text
