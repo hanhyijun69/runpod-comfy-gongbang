@@ -506,16 +506,104 @@ function pickPersonSheet() {
       !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '리스 채팅에 삽화가 나오게 인물 정보를 공방에 넣어요'))));
 }
+// ----- ⏳ 시기(연표): 같은 인물이 시기마다 다르게 생겼을 때 -----
+const erasOf = (b) => (b.eras ||= []);
+function eraLookOf(look, era) {
+  look.eras ||= {};
+  return (look.eras[era.id] ||= { appearance: '', outfits: [{ name: '평소', tags: '' }] });
+}
+const eraHas = (look, era) => !!(look.eras && look.eras[era.id] && !look.eras[era.id].off && String(look.eras[era.id].appearance || '').trim());
+// 시기가 둘 이상이면 봇에 '시기 표시 규칙' 로어북(언제나 활성화)을 넣고, 아니면 빼요
+function syncEraRule(b) {
+  const eras = erasOf(b).filter((e) => e.name.trim());
+  const i = b.lore.findIndex((l) => extOf(l).gongbang_era_rule);
+  if (eras.length < 2) { if (i >= 0) b.lore.splice(i, 1); return; }
+  const l = i >= 0 ? b.lore[i] : (() => { const n = { ...newLore(), name: '⏳ 시기 표시 규칙', constant: true, order: 999 }; extOf(n).gongbang_era_rule = true; b.lore.push(n); return n; })();
+  l.content = ib.eraRuleText(eras);
+  l.constant = true;
+  l.enabled = true;
+}
+function erasSheet() {
+  const b = state.bot;
+  const eras = erasOf(b);
+  if (!eras.length) eras.push({ id: crypto.randomUUID(), name: '초기', note: '' });
+  const list = h('div', {});
+  const draw = () => list.replaceChildren(...eras.map((e, i) => h('div', { class: 'card' },
+    h('div', { class: 'row' },
+      h('b', {}, i === 0 ? '처음 ' : `${i + 1}. `),
+      h('input', { type: 'text', class: 'grow', value: e.name, placeholder: '시기 이름 (예: 10년 후)', style: { flex: '1' }, oninput: (ev) => { e.name = ev.target.value.replace(/[\[\]:：]/g, '').slice(0, 30); touch(); } }),
+      i > 0 && h('button', { class: 'btn small', onclick: () => { [eras[i - 1], eras[i]] = [eras[i], eras[i - 1]]; touch(); draw(); } }, '▲'),
+      eras.length > 1 && h('button', { class: 'btn small danger', onclick: () => { if (confirm(`"${e.name}" 시기를 지울까요? 인물들의 이 시기 모습도 안 쓰게 돼요.`)) { eras.splice(i, 1); touch(); draw(); } } }, '지우기')),
+    h('input', { type: 'text', value: e.note || '', placeholder: '설명 (예: 대격변 10년 뒤, 주인공 29세)', style: { marginTop: '6px' }, oninput: (ev) => { e.note = ev.target.value; touch(); } }))));
+  draw();
+  const close = sheet('⏳ 시기 (연표)',
+    h('p', { class: 'hint' }, '이야기가 시간을 건너뛰어 인물 모습이 바뀔 때 써요. 봇이 답변 끝에 [시기: 10년 후]처럼 지금 시기를 적게 하고(로어북 규칙이 자동으로 들어가요), 런팟 공방은 그 표시를 보고 그 시기 모습으로만 그려요. 리스에서 직접 [시기: 초기]라고 써서 되돌릴 수도 있어요.'),
+    list,
+    h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' }, onclick: () => { eras.push({ id: crypto.randomUUID(), name: '', note: '' }); touch(); draw(); } }, '+ 시기 추가'),
+    h('p', { class: 'hint' }, '시기마다 인물 모습은 🎨 인물 그림 화면의 "시기별 모습"에서 적어요. 모습을 안 적은 인물은 모든 시기에 처음 모습 그대로 그려져요.'));
+  onClose(() => { b.eras = eras.filter((e) => e.name.trim()); syncEraRule(b); touch(); redraw(); });
+}
+function outfitEditor(outfits) {
+  const box = h('div', {});
+  const draw = () => box.replaceChildren(...outfits.map((o, i) => h('div', { class: 'card' },
+    h('div', { class: 'row' },
+      h('input', { type: 'text', class: 'grow', value: o.name, placeholder: '옷차림 이름 (예: 평소, 전투)', style: { flex: '1' }, oninput: (e) => { o.name = e.target.value; touch(); } }),
+      h('button', { class: 'btn small danger', onclick: () => { outfits.splice(i, 1); touch(); draw(); } }, '지우기')),
+    h('textarea', { value: o.tags, placeholder: '옷·무기·장신구 태그 (예: black coat, holding sword, silver earrings)', style: { marginTop: '6px', minHeight: '70px' }, oninput: (e) => { o.tags = e.target.value; touch(); } }))));
+  draw();
+  return { el: box, redraw: draw, add: () => { outfits.push({ name: '', tags: '' }); touch(); draw(); } };
+}
+function eraSection(target, look, closeParent) {
+  const b = state.bot;
+  const eras = erasOf(b).filter((e) => e.name.trim());
+  if (eras.length < 2) {
+    return h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, '⏳ 시기별 모습'), h('button', { class: 'btn small', onclick: () => { closeParent(); erasSheet(); } }, '시기 만들기')),
+      h('small', { class: 'hint' }, '"10년 후"처럼 시간이 흘러 모습이 바뀌는 이야기라면 시기를 만들어 시기마다 모습을 따로 적을 수 있어요.'));
+  }
+  return h('div', {},
+    h('div', { class: 'row', style: { marginTop: '14px' } }, h('label', { class: 'f grow' }, `⏳ 시기별 모습 (위 모습 = "${eras[0].name}")`), h('button', { class: 'btn small', onclick: () => { closeParent(); erasSheet(); } }, '연표')),
+    eras.slice(1).map((era) => {
+      const has = eraHas(look, era);
+      const body = h('div', { style: { display: has ? '' : 'none' } });
+      const fill = () => {
+        const v = eraLookOf(look, era);
+        if (!v.appearance.trim()) v.appearance = look.appearance;
+        const appear = h('textarea', { value: v.appearance, placeholder: '이 시기 외형 태그', oninput: (e) => { v.appearance = e.target.value; touch(); } });
+        const outs = outfitEditor(v.outfits);
+        const aiBtn = h('button', { class: 'btn small ai' }, '✨ 이 시기 모습 AI로');
+        aiBtn.onclick = async () => {
+          busy(aiBtn, true);
+          try {
+            const who = target ? `${target.name}: ${clip(plain(target.content), 400)}` : `${b.name}: ${clip(b.description, 400)}`;
+            const j = ai.extractJson(await ai.chat(state.settings, ib.ERA_LOOK_SYSTEM,
+              `인물 ${who}\n기본 모습("${eras[0].name}"): ${look.appearance}\n기본 옷차림: ${look.outfits.map((o) => `${o.name}=${o.tags}`).join(' / ')}\n바꿀 시기: "${era.name}" ${era.note || ''}`, { maxTokens: 1500 }));
+            if (typeof j.appearance === 'string') { v.appearance = j.appearance; appear.value = j.appearance; }
+            if (Array.isArray(j.outfits) && j.outfits.length) { v.outfits.splice(0, v.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) }))); outs.redraw(); }
+            touch();
+            toast('이 시기 태그를 채웠어요. 고칠 건 고쳐 주세요');
+          } catch (e) { toast(e.message, 6000); }
+          busy(aiBtn, false, '✨ 이 시기 모습 AI로');
+        };
+        body.replaceChildren(
+          h('div', { class: 'row' }, h('label', { class: 'f grow' }, '외형'), aiBtn), appear,
+          h('div', { class: 'row' }, h('label', { class: 'f grow' }, '옷차림'), h('button', { class: 'btn small', onclick: outs.add }, '+ 옷차림')), outs.el,
+          h('div', { class: 'row', style: { marginTop: '8px' } },
+            h('button', { class: 'btn small', onclick: () => { closeParent(); drawSheet(target, era); } }, `🎨 "${era.name}" 모습 그리기`),
+            h('button', { class: 'btn small danger', onclick: () => { delete look.eras[era.id]; touch(); toggle.checked = false; body.style.display = 'none'; body.replaceChildren(); tip.style.display = ''; } }, '이 시기 모습 지우기')));
+      };
+      const tip = h('small', { class: 'hint', style: { display: has ? 'none' : '' } }, '체크하면 이 시기 모습을 따로 적어요. 안 하면 처음 모습 그대로.');
+      const toggle = h('input', { type: 'checkbox', checked: has, onchange: (e) => { const on = e.target.checked; if (on && !body.childElementCount) fill(); eraLookOf(look, era).off = !on; body.style.display = on ? '' : 'none'; tip.style.display = on ? 'none' : ''; touch(); } });
+      if (has) fill();
+      return h('div', { class: 'card' },
+        h('label', { class: 'row' }, toggle, h('b', { class: 'grow' }, ` ${era.name}`), h('small', {}, era.note || '')),
+        tip, body);
+    }));
+}
 function lookSheet(target) {
   const b = state.bot;
   const look = lookOf(target);
-  const outs = h('div', {});
-  const drawOuts = () => outs.replaceChildren(...look.outfits.map((o, i) => h('div', { class: 'card' },
-    h('div', { class: 'row' },
-      h('input', { type: 'text', class: 'grow', value: o.name, placeholder: '옷차림 이름 (예: 평소, 전투)', style: { flex: '1' }, oninput: (e) => { o.name = e.target.value; touch(); } }),
-      h('button', { class: 'btn small danger', onclick: () => { look.outfits.splice(i, 1); touch(); drawOuts(); } }, '지우기')),
-    h('textarea', { value: o.tags, placeholder: '옷·무기·장신구 태그 (예: black coat, holding sword, silver earrings)', style: { marginTop: '6px', minHeight: '70px' }, oninput: (e) => { o.tags = e.target.value; touch(); } }))));
-  drawOuts();
+  const outs = outfitEditor(look.outfits);
   const appear = h('textarea', { value: look.appearance, placeholder: '예: 1boy, black hair, short hair, red eyes, tall, scar on cheek', oninput: (e) => { look.appearance = e.target.value; touch(); } });
   const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 태그 뽑기');
   aiBtn.onclick = async () => {
@@ -524,29 +612,35 @@ function lookSheet(target) {
       const src = target ? `인물: ${target.name}\n${plain(target.content)}` : `인물: ${b.name}\n${b.description}\n${b.personality}`;
       const j = ai.extractJson(await ai.chat(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 }));
       if (typeof j.appearance === 'string') { look.appearance = j.appearance; appear.value = j.appearance; }
-      if (Array.isArray(j.outfits) && j.outfits.length) { look.outfits = j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) })); drawOuts(); }
+      if (Array.isArray(j.outfits) && j.outfits.length) { look.outfits.splice(0, look.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) }))); outs.redraw(); }
       touch();
       toast('태그를 채웠어요. 고칠 건 고쳐 주세요');
     } catch (e) { toast(e.message, 6000); }
     busy(aiBtn, false, '✨ 설정에서 태그 뽑기');
   };
-  const close = sheet(`🎨 ${charName(target)}`,
+  let close = () => {};
+  close = sheet(`🎨 ${charName(target)}`,
     h('p', { class: 'hint' }, '공방(ComfyUI)은 영어 태그로 그려요. 외형은 늘 같은 것, 옷차림은 상황마다 바꾸는 것(무기·장신구 포함)이에요.'),
     h('div', { class: 'row' }, h('label', { class: 'f grow' }, '외형'), aiBtn),
     appear,
-    h('div', { class: 'row' }, h('label', { class: 'f grow' }, '옷차림'), h('button', { class: 'btn small', onclick: () => { look.outfits.push({ name: '', tags: '' }); touch(); drawOuts(); } }, '+ 옷차림')),
-    outs,
+    h('div', { class: 'row' }, h('label', { class: 'f grow' }, '옷차림'), h('button', { class: 'btn small', onclick: outs.add }, '+ 옷차림')),
+    outs.el,
     h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' }, onclick: () => { close(); drawSheet(target); } }, '🎨 공방에서 그리기…'),
+    eraSection(target, look, () => close()),
   );
   onClose(redraw);
 }
-function drawSheet(target) {
-  const look = lookOf(target);
-  const picks = new Set(target ? ['기본'] : ['대표']);
+function drawSheet(target, era = null) {
+  const base = lookOf(target);
+  const look = era ? eraLookOf(base, era) : base;
+  const who = charName(target) + (era ? ` · ${era.name}` : '');
+  const picks = new Set(target || era ? ['기본'] : ['대표']);
   const osel = h('select', {}, look.outfits.map((o) => h('option', { value: o.name }, o.name || '(이름 없음)')));
   const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '그리기 시작');
-  const close = sheet(`공방에서 그리기 · ${charName(target)}`,
-    h('p', { class: 'hint' }, '런팟 공방이 켜져 있어야 해요. 다 그려지면 봇 그림에 자동으로 들어가요(앱을 닫았다 열어도 이어 받아요).'),
+  const close = sheet(`공방에서 그리기 · ${who}`,
+    h('p', { class: 'hint' }, era
+      ? `"${era.name}" 시기 모습으로 그려요. 다 그려지면 "${charName(target)}_${era.name}_장면" 이름으로 봇 그림에 들어가고, 📤 공방으로 보낼 때 이 시기 대표 그림으로 쓰여요.`
+      : '런팟 공방이 켜져 있어야 해요. 다 그려지면 봇 그림에 자동으로 들어가요(앱을 닫았다 열어도 이어 받아요).'),
     h('label', { class: 'f' }, '옷차림'), osel,
     h('label', { class: 'f' }, '그릴 장면'),
     h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picks.has(sc.name), onchange: (e) => { if (e.target.checked) picks.add(sc.name); else picks.delete(sc.name); } }), ' ' + sc.name))),
@@ -557,9 +651,10 @@ function drawSheet(target) {
     try {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
-      const r = await gb.startJob(state.settings, { character: charName(target), look, outfit: osel.value, scenes, meta: { bot: state.bot.name } });
+      const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
+      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, meta: { bot: state.bot.name, era: era ? era.name : '' } });
       const jobs = (await db.getKv('gbJobs')) || [];
-      jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, got: [], at: Date.now() });
+      jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       close();
       toast(`공방에 ${r.total}장 맡겼어요`);
@@ -611,8 +706,8 @@ async function addDrawn(job, it, blob) {
   const b = live ? state.bot : await db.getBot(job.botId);
   if (!b) return;
   const sc = gb.SCENES.find((x) => x.name === it.scene) || { kind: 'other' };
-  let kind = 'other', name = `${job.character}_${it.scene}`;
-  if (job.main) {
+  let kind = 'other', name = job.era ? `${job.character}_${job.era}_${it.scene}` : `${job.character}_${it.scene}`;
+  if (job.main && !job.era) {
     if (sc.kind === 'icon') { kind = b.images.some((x) => x.kind === 'icon') ? 'other' : 'icon'; name = kind === 'icon' ? '대표' : `${job.character}_대표`; }
     else if (sc.kind === 'emotion') { kind = 'emotion'; name = it.scene; }
   }
@@ -645,15 +740,26 @@ async function saveOut() {
 // 리스 채팅에서 이 인물 이름이 나오면 공방이 같은 외형으로 그려요.
 function peopleFor(b) {
   const persons = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person');
+  const eras = erasOf(b).filter((e) => e.name.trim());
+  const by = (n) => b.images.find((im) => im.name === n);
+  const eraPrefix = (name) => eras.map((e) => `${name}_${e.name}_`);
   const findImg = (name, main) => {
-    const by = (n) => b.images.find((im) => im.name === n);
+    const skip = eraPrefix(name);
     return (main && (b.images.find((im) => im.kind === 'icon') || by('기본') || by('대표')))
-      || by(`${name}_대표`) || by(`${name}_기본`) || b.images.find((im) => im.kind !== 'emotion' && im.name.startsWith(`${name}_`)) || null;
+      || by(`${name}_대표`) || by(`${name}_기본`)
+      || b.images.find((im) => im.kind !== 'emotion' && im.name.startsWith(`${name}_`) && !skip.some((x) => im.name.startsWith(x))) || null;
+  };
+  const findEraImg = (name, era) => by(`${name}_${era.name}_대표`) || by(`${name}_${era.name}_기본`)
+    || b.images.find((im) => im.name.startsWith(`${name}_${era.name}_`)) || null;
+  const withEras = (p) => {
+    if (eras.length < 2) return p;
+    const list = eras.slice(1).filter((e) => eraHas(p.look, e)).map((e) => ({ name: e.name, note: e.note, look: p.look.eras[e.id], img: findEraImg(p.name, e) }));
+    return list.length ? { ...p, firstEra: { name: eras[0].name, note: eras[0].note }, eras: list } : p;
   };
   return [
     { key: '@main', name: b.name || '주인공', keys: String(b.name || '').trim().split(/\s+/).length > 1 ? [String(b.name).trim().split(/\s+/).pop()] : [], look: lookOf(null), img: findImg(b.name, true) },
     ...persons.map((l) => ({ key: l.id, name: l.name || '이름 없음', keys: l.keys, look: lookOf(l), img: findImg(l.name, false) })),
-  ];
+  ].map(withEras);
 }
 function illustSheet() {
   const b = state.bot;
@@ -675,13 +781,14 @@ function illustSheet() {
       h('input', { type: 'text', value: conf.ids[p.key], placeholder: '영문 이름', oninput: (e) => { conf.ids[p.key] = e.target.value.trim(); touch(); } }),
       h('input', { type: 'text', value: conf.aliases[p.key], placeholder: '대화에서 부르는 이름들 (쉼표로)', style: { marginTop: '6px' }, oninput: (e) => { conf.aliases[p.key] = e.target.value; touch(); } }),
       h('small', { class: 'hint' }, ready
-        ? `외형 ${ready.split(',').length}개 태그 · 옷차림 ${(p.look.outfits || []).filter((o) => o.tags).length}벌`
+        ? `외형 ${ready.split(',').length}개 태그 · 옷차림 ${(p.look.outfits || []).filter((o) => o.tags).length}벌${p.eras ? ` · ⏳ 시기 ${p.eras.length + 1}개 (${[p.firstEra.name, ...p.eras.map((e) => e.name)].join(' → ')})` : ''}`
         : '⚠ 외형 태그가 비어 있어요. 🎨에서 먼저 채우면 그림이 일관돼요'));
   });
   const goPush = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '공방에 바로 넣기 (런팟 켜져 있을 때)');
   const goFile = h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' } }, '파일로 받기 (공방 화면에서 가져오기)');
   const collect = async () => {
     if (!ib.validName(conf.name)) throw new Error('봇 영문 이름은 영문·숫자·_ - . 만 돼요');
+    syncEraRule(b);
     const picked = people.filter((p) => !conf.skip[p.key]);
     if (!picked.length) throw new Error('보낼 인물을 하나 이상 골라 주세요');
     const out = [];
@@ -689,7 +796,9 @@ function illustSheet() {
       const id = conf.ids[p.key];
       if (!ib.validName(id)) throw new Error(`${p.name}의 영문 이름은 영문·숫자·_ - . 만 돼요`);
       const keys = String(conf.aliases[p.key] || '').split(',').map((x) => x.trim()).filter(Boolean);
-      out.push({ id, name: p.name, keys, look: p.look, image: p.img ? await ib.shrinkImage(p.img.blob) : null });
+      const eras = [];
+      for (const e of p.eras || []) eras.push({ ...e, image: e.img ? await ib.shrinkImage(e.img.blob) : null });
+      out.push({ id, name: p.name, keys, look: p.look, image: p.img ? await ib.shrinkImage(p.img.blob) : null, firstEra: p.firstEra, eras });
     }
     return out;
   };
@@ -729,6 +838,7 @@ function moreMenu() {
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
+      h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
       h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
       h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
       h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),

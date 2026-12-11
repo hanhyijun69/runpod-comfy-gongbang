@@ -93,6 +93,41 @@ PATCHES: list[tuple[str, str, str, str]] = [
         '            if _dusk.get("dusk_negative") or _dusk.get("dusk_seed") not in (None, ""):  ' + MARK + "\n"
         '                positive, negative = __import__("_gongbang_dusk_bridge").apply_overrides(positive, negative, _dusk)  ' + MARK + "\n",
     ),
+    # ---- 시기별 모습 고정 (patches/era_cards.py → src/_gongbang_era.py) ----
+    # 채팅의 [시기: ...] 표시에 맞는 프로필 카드만 남긴다. 실패하면 원래 카드 그대로.
+    (
+        "시기별 모습: 삽화 파이프라인",
+        "src/server.py",
+        "            effective_visual_profiles = _timed_pre_character_step(\n"
+        "                \"build_effective_visual_profiles\",\n"
+        "                build_effective_visual_profiles,\n"
+        "                active_bot,\n"
+        "                pre_character_trace_id,\n"
+        "                lb_extra_request_cache,\n"
+        "            )\n",
+        "            effective_visual_profiles = _timed_pre_character_step(\n"
+        "                \"build_effective_visual_profiles\",\n"
+        "                build_effective_visual_profiles,\n"
+        "                active_bot,\n"
+        "                pre_character_trace_id,\n"
+        "                lb_extra_request_cache,\n"
+        "            )\n"
+        "            effective_visual_profiles = __import__(\"_gongbang_era\").apply(effective_visual_profiles, payload, active_bot)  " + MARK + "\n",
+    ),
+    (
+        "시기별 모습: 심플 모드",
+        "src/server.py",
+        "        effective_visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n",
+        "        effective_visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n"
+        "        effective_visual_profiles = __import__(\"_gongbang_era\").apply(effective_visual_profiles, payload, active_bot)  " + MARK + "\n",
+    ),
+    (
+        "시기별 모습: 심플 라이브",
+        "src/server.py",
+        "        visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n",
+        "        visual_profiles = build_effective_visual_profiles(active_bot, session_id, lb_cache)\n"
+        "        visual_profiles = __import__(\"_gongbang_era\").apply(visual_profiles, {\"session_id\": session_id, \"chats\": chats}, active_bot)  " + MARK + "\n",
+    ),
 ]
 
 # 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
@@ -100,6 +135,7 @@ COPIES = [
     (HERE / "runpod_linux_profile.py", "src/comfy_installer/_runpod_linux_profile.py"),
     (HERE / "linux_wheels.json", "src/comfy_installer/_runpod_linux_wheels.json"),
     (HERE / "dusk_bridge.py", "src/_gongbang_dusk_bridge.py"),
+    (HERE / "era_cards.py", "src/_gongbang_era.py"),
 ]
 
 
