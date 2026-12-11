@@ -50,7 +50,19 @@ export function splitAppearance(appearance) {
 }
 
 // ---------- 공방 삽화 봇 만들기 ----------
-// people: [{name, keys:[], look:{appearance, outfits:[{name,tags}]}, image?: {blob, ext}}]
+// people: [{name, keys:[], look:{appearance, outfits:[{name,tags}]}, image?: {blob, ext},
+//           firstEra?: {name, note}, eras?: [{name, note, look, image?}]}]
+// 시기(eras)가 있으면 카드 이름이 "[시기] 옷차림" 이 되고, 런팟 공방의 시기 고정 패치(patches/era_cards.py)가
+// 채팅의 [시기: ...] 표시를 보고 그 시기 카드만 남겨요.
+export const eraLabel = (era, outfit) => (era ? `[${era}] ` : '') + (outfit || '평소');
+// kind: 'default' = 인물 첫 카드, 'main' = 그 시기의 첫 카드, 'outfit' = 그 밖의 옷차림
+export function eraGuide(person, era, note, outfit, tags, kind) {
+  const when = era ? ` in the "${era}" period${note ? ` (${note})` : ''}` : '';
+  const mark = era ? ` The story marks the current period with [시기: ${era}]; use this only while that period is active.` : '';
+  if (kind === 'outfit') return `Select this profile only when ${person}${when} is in the "${outfit}" outfit or situation (${tags}).${mark}`;
+  return `${kind === 'default' ? 'Default' : 'Main'} profile for ${person}${when} (${outfit || 'everyday outfit'}). Use this unless another profile clearly fits the scene better.${mark}`;
+}
+
 export function buildBotDoc(botName, people, template = {}) {
   const used = new Set();
   const characters = people.map((p, i) => {
@@ -59,27 +71,37 @@ export function buildBotDoc(botName, people, template = {}) {
     used.add(id.toLowerCase());
     const a = splitAppearance(p.look.appearance);
     const aliases = [...new Set([id, p.name, ...(p.keys || [])].map((x) => String(x || '').trim()).filter(Boolean))];
-    const rep = p.image ? [`rep.${p.image.ext}`] : [];
-    const outfits = (p.look.outfits || []).filter((o) => o && (o.tags || o.name));
-    const cards = (outfits.length ? outfits : [{ name: '평소', tags: '' }]).map((o, k) => ({
-      id: `card_${k + 1}`,
-      label: o.name || `카드 ${k + 1}`,
-      selection_guide: k === 0
-        ? `Default profile for ${p.name} (${o.name || 'everyday outfit'}). Use this unless another profile clearly fits the scene better.`
-        : `Select this profile only when ${p.name} is in the "${o.name}" outfit or situation (${splitTags(o.tags).slice(0, 6).join(', ')}).`,
-      visual_context: '',
-      aliases,
-      appearance: a.all.map((tag) => ({ tag })),
-      default_outfit: splitTags(o.tags).map((tag) => ({ tag })),
-      outfit_presets: [],
-      gender_tag: a.gender,
-      face_tags: a.face.join(', '),
-      eye_tags: a.eye.join(', '),
-      absolute_tags: '',
-      character_negative: '',
-      rep_images: k === 0 ? rep : [],
-      loras: [],
-    }));
+    const images = [];
+    const addImage = (img, file) => { if (!img) return []; images.push({ ...img, file: `${file}.${img.ext}` }); return [`${file}.${img.ext}`]; };
+    const rep = addImage(p.image, 'rep');
+    const eras = (p.eras || []).filter((e) => e && e.name && e.look && String(e.look.appearance || '').trim());
+    const looks = [{ era: eras.length ? (p.firstEra && p.firstEra.name) || '' : '', note: p.firstEra && p.firstEra.note, look: p.look, rep },
+      ...eras.map((e, k) => ({ era: e.name, note: e.note, look: e.look, rep: addImage(e.image, `rep_era${k + 1}`) }))];
+    const cards = [];
+    for (const v of looks) {
+      const va = splitAppearance(v.look.appearance);
+      const outfits = (v.look.outfits || []).filter((o) => o && (o.tags || o.name));
+      (outfits.length ? outfits : [{ name: '평소', tags: '' }]).forEach((o, k) => {
+        const first = !cards.length;
+        cards.push({
+          id: `card_${cards.length + 1}`,
+          label: eraLabel(v.era, o.name || `카드 ${k + 1}`),
+          selection_guide: eraGuide(p.name, v.era, v.note, o.name, splitTags(o.tags).slice(0, 6).join(', '), first ? 'default' : k === 0 ? 'main' : 'outfit'),
+          visual_context: '',
+          aliases,
+          appearance: va.all.map((tag) => ({ tag })),
+          default_outfit: splitTags(o.tags).map((tag) => ({ tag })),
+          outfit_presets: [],
+          gender_tag: va.gender,
+          face_tags: va.face.join(', '),
+          eye_tags: va.eye.join(', '),
+          absolute_tags: '',
+          character_negative: '',
+          rep_images: k === 0 ? v.rep : [],
+          loras: [],
+        });
+      });
+    }
     return {
       id,
       doc: {
@@ -95,7 +117,7 @@ export function buildBotDoc(botName, people, template = {}) {
         use_image_name_tag: false,
         loras: [],
       },
-      image: p.image,
+      images,
     };
   });
   // 공방에 이미 있는 봇(기본 배포 봇)의 그림 설정을 그대로 빌려 와요. 없으면 공방 기본값.
@@ -128,7 +150,7 @@ export async function buildZip(botName, people, { template, systemPrompt } = {})
   if (systemPrompt) manifest.system_prompt_preset = systemPrompt; // {name, scope, content}
   const entries = [{ name: 'manifest.json', data: enc(manifest) }, { name: 'bot.json', data: enc(bot) }];
   for (const c of characters) {
-    if (c.image) entries.push({ name: `characters/${c.id}/rep.${c.image.ext}`, data: new Uint8Array(await c.image.blob.arrayBuffer()) });
+    for (const img of c.images) entries.push({ name: `characters/${c.id}/${img.file}`, data: new Uint8Array(await img.blob.arrayBuffer()) });
   }
   return { zip: makeZip(entries), bot };
 }
@@ -209,3 +231,25 @@ export async function pushToWorkshop(s, botName, people, { activate = true } = {
   }
   return { name: finalName, renamed: name !== botName, warnings: done.warnings || inspected.warnings || [] };
 }
+
+// ---------- 시기 표시 규칙 (리스 봇에 '언제나 활성화' 로어북으로 들어가요) ----------
+export const ERA_MARK = /\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,40}?)\s*\]/gi;
+export function eraRuleText(eras) {
+  const list = eras.map((e) => `${e.name}${e.note ? `(${e.note})` : ''}`).join(', ');
+  return [
+    '[시기 표시 규칙]',
+    `이 이야기의 시기: ${list}. 처음은 "${eras[0].name}"이다.`,
+    `- 모든 답변의 맨 마지막 줄에 지금 장면의 시기를 [시기: 시기이름] 형식으로 딱 한 번 적는다. 예: [시기: ${eras[0].name}]`,
+    '- 시간이 흘러 다음 시기로 넘어가면 그 답변부터 새 시기를 적는다. 회상 장면이면 회상 속 시기를 적는다.',
+    '- {{user}}가 [시기: ...]를 쓰면 그 시기로 이야기를 이어 간다.',
+    '- 시기 이름은 위 목록에 있는 그대로 쓴다. 인물의 나이·외모도 그 시기에 맞춘다.',
+  ].join('\n');
+}
+
+// 기본 모습 태그 + 시기 설명 → 그 시기 모습 (AI)
+export const ERA_LOOK_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 캐릭터 태그 작가야.
+한 인물의 '기본 모습' 태그와 '다른 시기' 설명을 받아, 그 시기의 모습 태그를 만들어.
+반드시 JSON 하나만 답해: {"appearance": "...", "outfits": [{"name": "평소", "tags": "..."}]}
+- 눈 색·머리 색·얼굴 특징처럼 같은 사람임을 알려 주는 태그는 그대로 두고, 나이·체격·머리 길이·흉터·수염·주름처럼 시간이 지나 바뀌는 것만 고쳐.
+- 나이대 태그를 꼭 넣어(예: child, teenage, young adult, mature male, mature female, old man, old woman).
+- outfits: 그 시기에 어울리는 옷차림 1~3개(한국어 이름, 영어 태그).`;
