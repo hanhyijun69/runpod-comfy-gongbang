@@ -2090,11 +2090,14 @@ function settingsSheet() {
       h('ol', { class: 'hint', style: { paddingLeft: '18px' } },
         h('li', {}, 'Claude 구독: PowerShell에서 ', h('code', {}, 'irm https://claude.ai/install.ps1 | iex'), ' 로 Claude Code를 깔고, ', h('code', {}, 'claude'), ' 를 한 번 실행해 내 계정으로 로그인.'),
         h('li', {}, 'ChatGPT 구독: ', h('code', {}, 'npm i -g @openai/codex'), ' 로 깔고 ', h('code', {}, 'codex login'), '.'),
-        h('li', {}, '아래 버튼으로 연결 프로그램을 받아 압축을 풀고 ', h('b', {}, '구독연결.bat'), ' 을 더블클릭. 창을 켜 두세요.'),
+        h('li', {}, '아래 버튼으로 연결 프로그램을 받아 압축을 풀고 ', h('b', {}, '구독연결.bat'), ' 을 더블클릭. 창을 켜 두세요. 폰에서도 쓰려면 대신 ', h('b', {}, '폰연결.bat'), '.'),
         h('li', {}, '브라우저가 "로컬 네트워크 접근"을 물으면 허용.')),
       h('button', { class: 'btn', onclick: downloadRelay }, '연결 프로그램 받기 (zip)'),
       h('label', { class: 'f' }, '연결 프로그램 주소', h('small', {}, ' · 보통 그대로')),
-      h('input', { type: 'text', value: s.subRelay || '', placeholder: ai.SUB_RELAY_DEFAULT, oninput: (e) => { s.subRelay = e.target.value.trim(); saveSettings(); } })),
+      h('input', { type: 'text', value: s.subRelay || '', placeholder: ai.SUB_RELAY_DEFAULT, oninput: (e) => { s.subRelay = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'f' }, '연결 코드', h('small', {}, ' · 폰에서 쓸 때만 (PC의 폰연결.bat 창에 나와요)')),
+      h('input', { type: 'password', value: s.subToken || '', autocomplete: 'off', oninput: (e) => { s.subToken = e.target.value.trim().toUpperCase(); saveSettings(); } }),
+      h('p', { class: 'hint' }, '📱 폰에서 쓰기: PC에서 폰연결.bat를 켜면 링크가 나와요. 그 링크를 카톡 "나에게 보내기"로 폰에 보내서 누르면 주소·코드가 저절로 들어가요. PC를 켤 때마다 주소가 바뀌니 새 링크로 들어오면 돼요.')),
     h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
       const btn = e.currentTarget; busy(btn, true);
       try {
@@ -2142,7 +2145,7 @@ function settingsSheet() {
 
 async function downloadRelay() {
   try {
-    const names = ['구독연결.bat', 'subscription-relay.js'];
+    const names = ['구독연결.bat', '폰연결.bat', 'subscription-relay.js'];
     const entries = await Promise.all(names.map(async (n) => {
       const r = await fetch('relay/' + encodeURIComponent(n), { cache: 'no-store' });
       if (!r.ok) throw new Error('파일을 못 받았어요: ' + n);
@@ -2162,6 +2165,17 @@ window.addEventListener('hashchange', () => {
 (async () => {
   await db.persist();
   await loadSettings();
+  // 폰연결.bat 이 만든 링크: #sub=<주소>&code=<코드> → 설정에 넣고 주소창에서 지우기
+  const sm = location.hash.match(/^#sub=([^&]+)&code=([A-Za-z0-9]+)$/);
+  if (sm) {
+    const url = decodeURIComponent(sm[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url)) {
+      Object.assign(state.settings, { provider: 'sub', subRelay: url, subToken: sm[2].toUpperCase() });
+      await saveSettings();
+      setTimeout(() => toast('📱 내 PC의 구독에 연결했어요. 이제 AI를 쓰면 PC의 Claude가 답해요', 6000), 300);
+    } else setTimeout(() => toast('링크 주소가 이상해요. PC 창에 나온 링크를 그대로 써 주세요', 6000), 300);
+  }
   const m = location.hash.match(/^#bot\/(.+)$/);
   if (m) openBot(m[1]); else home();
   pollJobs();
