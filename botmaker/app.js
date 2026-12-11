@@ -1866,8 +1866,21 @@ function autoTestSheet() {
   go.onclick = async () => {
     if (running) { stop = true; go.textContent = '멈추는 중…'; return; }
     running = true; stop = false; go.textContent = '■ 멈추기';
-    msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[Math.floor(Math.random() * greets.length)] }] : []));
+    const all = [b.first_mes, ...b.alternate_greetings];
+    const okIdx = all.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
+    const pick = okIdx.length ? okIdx[Math.floor(Math.random() * okIdx.length)] : -1;
+    msgs.splice(0, msgs.length, ...(pick >= 0 ? [{ role: 'assistant', text: all[pick] }] : []));
     report.replaceChildren(); draw();
+    // 리스 엔진이 있으면 봇 답은 리스와 똑같이 (로어북·정규식·트리거·Lua)
+    let E = null;
+    try {
+      status.textContent = '리스 엔진 준비 중…';
+      E = await risuEngine();
+      await saveNow();
+      await E.load(new Uint8Array(await (await exportCharx(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
+      E.setGreeting(pick - 1);
+    } catch (e) { E = null; }
+    const engineModel = async (risuMsgs) => { const { system, turns: tt } = risuToTurns(risuMsgs); return (await ai.chat(state.settings, system, tt, { maxTokens: 2000 })).trim() || '(빈 답)'; };
     try {
       const simSys = fill(`${ai.USER_SIM_SYSTEM}\n\n시험 방식: ${SIM_STYLES[style][1]} ${extra.value}\n\n{{char}} 소개: ${clip(b.description, 1200)}\n상황: ${clip(b.scenario, 600)}`, b, user);
       for (let t = 0; t < turns && !stop; t++) {
@@ -1877,6 +1890,15 @@ function autoTestSheet() {
         msgs.push({ role: 'user', text: await say(simSys, asUser, 400) || '…' }); draw();
         if (stop) break;
         status.textContent = `${t + 1}/${turns}턴: ${b.name || '봇'}이(가) 답하는 중…`;
+        if (E) {
+          await E.send(msgs[msgs.length - 1].text, engineModel);
+          const al = E.lastAlert();
+          if (al && al.type === 'error') throw new Error('리스: ' + al.msg);
+          const em = E.messages();
+          const last = em[em.length - 1];
+          msgs.push({ role: 'assistant', text: last && last.role === 'char' ? last.data : '(빈 답)' }); draw();
+          continue;
+        }
         const { sys } = buildPrompt(b, msgs, user);
         const turnsIn = msgs.map((m) => ({ role: m.role, text: fill(m.text, b, user) }));
         if (turnsIn[0].role !== 'user') turnsIn.unshift({ role: 'user', text: '(대화 시작)' });
@@ -1901,7 +1923,7 @@ function autoTestSheet() {
     running = false; go.textContent = '▶ 다시 시작';
   };
   sheet(`🤖 자동 시험 · ${b.name || '봇'}`,
-    h('p', { class: 'hint' }, 'AI가 유저 역할까지 맡아 여러 턴을 대화해 보고, 캐릭터가 무너진 곳을 찾아 줘요. AI를 턴마다 두 번씩 불러요(구독이면 사용량을 써요).'),
+    h('p', { class: 'hint' }, 'AI가 유저 역할까지 맡아 여러 턴을 대화해 보고, 캐릭터가 무너진 곳을 찾아 줘요. 봇 답은 리스 엔진으로 만들어요. AI를 턴마다 두 번씩 불러요(구독이면 사용량을 써요).'),
     seg, h('div', { class: 'row', style: { marginTop: '8px' } }, h('div', { class: 'grow' }, extra), nsel), go, status, log, report);
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
 }
