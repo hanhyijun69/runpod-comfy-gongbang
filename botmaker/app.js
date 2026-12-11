@@ -1012,7 +1012,7 @@ async function saveOut() {
     b.updated = Date.now();
     await saveNow();
     await addVersion(b, '💾 저장').catch((e) => console.warn(e));
-    const blob = await exportCharx(b);
+    const blob = await charxOut(b);
     const name = safeName(b.name) + '.charx';
     const file = new File([blob], name, { type: 'application/zip' });
     if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
@@ -1142,7 +1142,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
       h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
       h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
-      h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
+      h('button', { onclick: run(charxOut, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
       h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
       h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
       b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
@@ -1441,13 +1441,26 @@ function availableModules(b) {
   tryK('items', '📦 도감'); tryK('tier', '🏆 티어'); tryK('factions', '🏛 세력'); tryK('status', '📋 상태판');
   return out;
 }
+// 봇 파일에 같이 넣을 공방 기능(📋 상태판·📦 도감·🏆 티어·🏛 세력). 리스에서 모듈을 따로 안 넣어도 돌아가요.
+const embedOn = (b) => Object.keys(b.embedMods || {}).filter((k) => b.embedMods[k]);
+function embedExtras(b) {
+  const out = { lorebook: [], trigger: [] };
+  for (const k of embedOn(b)) {
+    let m;
+    try { m = moduleFor(b, k, true); } catch { continue; }
+    for (const l of m.lorebook) { l.extentions = { ...(l.extentions || {}), gongbang_embed: k }; out.lorebook.push(l); }
+    out.trigger.push(...(m.trigger || []));
+  }
+  return out;
+}
+const charxOut = (b) => exportCharx(b, { embed: embedExtras(b) });
+const setEmbed = (b, kind, on) => { b.embedMods ||= {}; if (on) b.embedMods[kind] = true; else delete b.embedMods[kind]; touch(); };
 async function testChat() {
   const b = state.bot;
   let E;
   try { E = await risuEngine(); } catch (e) { console.warn('리스 엔진 없음 → 간이 시험', e); return testChatSimple(); }
   const user = state.settings.persona || '나';
   const mods = availableModules(b);
-  const picked = new Set(state.settings.testMods || []);
   const greets = [b.first_mes, ...b.alternate_greetings];
   let gi = b.first_mes ? 0 : greets.findIndex(Boolean);
   if (gi < 0) gi = 0;
@@ -1502,9 +1515,8 @@ async function testChat() {
   const start = async () => {
     info.textContent = '리스 엔진에 봇 넣는 중…';
     await saveNow();
-    const bytes = new Uint8Array(await (await exportCharx(b)).arrayBuffer());
+    const bytes = new Uint8Array(await (await charxOut(b)).arrayBuffer());
     await E.load(bytes, safeName(b.name) + '.charx', user);
-    E.addModules(mods.filter((m) => picked.has(m.kind)).map((m) => m.mod));
     E.setGreeting(gi - 1);
     await draw();
     showVars();
@@ -1522,8 +1534,8 @@ async function testChat() {
     } catch (e) { toast(e.message, 6000); }
     busy(btn, false, '🔎 AI가 받는 글');
   };
-  const modRow = mods.length ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', margin: '2px 0 4px' } }, h('span', { class: 'hint' }, '함께 켤 모듈:'),
-    mods.map((m) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picked.has(m.kind), onchange: async (e) => { if (e.target.checked) picked.add(m.kind); else picked.delete(m.kind); state.settings.testMods = [...picked]; saveSettings(); await start(); } }), ' ' + m.label))) : null;
+  const modRow = mods.length ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', margin: '2px 0 4px' } }, h('span', { class: 'hint' }, '봇에 넣을 기능:'),
+    mods.map((m) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: embedOn(b).includes(m.kind), onchange: async (e) => { setEmbed(b, m.kind, e.target.checked); await saveNow(); await start(); } }), ' ' + m.label)), h('span', { class: 'hint', style: { flexBasis: '100%' } }, '체크한 기능은 이 봇 파일(💾 저장·📲 리스로 보내기)에 같이 들어가서, 리스에서 모듈을 따로 안 넣어도 돌아가요.')) : null;
   sheet(`시험 대화 · ${b.name || '봇'}`,
     h('p', { class: 'hint' }, '리스 엔진으로 돌려요: 로어북·정규식·트리거·Lua·상태창이 리스와 똑같이 움직여요. 답은 설정한 AI(구독·버텍스)가 써요.'),
     modRow,
@@ -1900,7 +1912,7 @@ function autoTestSheet() {
       status.textContent = '리스 엔진 준비 중…';
       E = await risuEngine();
       await saveNow();
-      await E.load(new Uint8Array(await (await exportCharx(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
+      await E.load(new Uint8Array(await (await charxOut(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
       E.setGreeting(pick - 1);
     } catch (e) { E = null; }
     const engineModel = async (risuMsgs) => { const { system, turns: tt } = risuToTurns(risuMsgs); return (await ai.chat(state.settings, system, tt, { maxTokens: 2000 })).trim() || '(빈 답)'; };
@@ -2095,7 +2107,7 @@ async function sendToRisu() {
     b.updated = Date.now();
     await saveNow();
     await addVersion(b, '📲 리스로 보냄').catch(() => {});
-    const blob = await exportCharx(b);
+    const blob = await charxOut(b);
     const file = new File([blob], safeName(b.name) + '.charx', { type: 'application/octet-stream' });
     if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
       try { await navigator.share({ files: [file], title: b.name || '봇' }); toast('공유 창에서 포켓리스(또는 리스)를 고르면 바로 들어가요', 5000); return; }
@@ -2465,6 +2477,8 @@ function moduleOutSheet(kind) {
     h('p', { class: 'hint' }, '리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고, 채팅에서 이 모듈을 켜면 이야기 내내 반영돼요. 다른 봇에선 ⋯ → 📦 리스 모듈 가져오기로 넣어요.'),
     canAuto && h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, autoBox, ' 🔄 채팅하면서 자동으로 기록'),
     canAuto && h('p', { class: 'hint' }, `켜면 채팅 중에 ${what} 리스가 그 채팅의 로어북(채팅 로어북)에 "최신" 항목으로 알아서 적어요. AI를 따로 부르지 않아요. 새 채팅은 처음 내보낸 내용부터 다시 시작해요.`),
+    h('label', { class: 'check', style: { display: 'block', margin: '12px 0 4px', fontWeight: '600' } }, h('input', { type: 'checkbox', checked: embedOn(b).includes(kind), onchange: (e) => setEmbed(b, kind, e.target.checked) }), ' 📲 봇 파일에도 넣기 (추천)'),
+    h('p', { class: 'hint' }, '켜 두면 💾 저장·📲 리스로 보내기 파일에 이 기능이 같이 들어가요. 리스에서 봇만 가져오면 끝이라 모듈 파일은 안 받아도 돼요. 다른 봇에 쓰려면 아래 내보내기로 모듈 파일을 받으세요.'),
     h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async () => {
       try {
         mod = moduleFor(b, kind, canAuto && autoBox.checked);
