@@ -94,7 +94,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.world ? { world: bot.world } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.world ? { world: bot.world } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -201,6 +201,7 @@ export function fromCardJson(card, files = {}) {
   if (mark && mark.tiers && typeof mark.tiers === 'object') bot.tiers = mark.tiers;
   if (mark && mark.items && typeof mark.items === 'object') bot.items = mark.items;
   if (mark && mark.moduleIds && typeof mark.moduleIds === 'object') bot.moduleIds = mark.moduleIds;
+  if (mark && mark.embedMods && typeof mark.embedMods === 'object') bot.embedMods = mark.embedMods;
   if (mark && mark.world && typeof mark.world === 'object') bot.world = mark.world;
   if (mark && Array.isArray(mark.relations)) bot.relations = mark.relations.filter((r) => r && r.a && r.b);
   const { character_book, assets, ...rest } = data;
@@ -428,7 +429,8 @@ export async function importFile(file) {
     if (files['module.risum']) {
       const { module, tail } = await readRisum(files['module.risum']);
       if (Array.isArray(module.lorebook)) {
-        bot.lore = module.lorebook.map((l) => {
+        // 봇에 넣어 둔 공방 기능(상태판·도감 등)은 내보낼 때마다 새로 만들어요 → 로어북으로 안 가져와요
+        bot.lore = module.lorebook.filter((l) => !(l && l.extentions && l.extentions.gongbang_embed)).map((l) => {
           const x = loreFromRisu(l);
           const c = contentIn(x.content);
           x.content = c.content;
@@ -450,24 +452,33 @@ export async function importFile(file) {
 }
 
 // ---------- 내보내기 ----------
-export async function exportCharx(bot) {
+// embed = { lorebook, trigger }: 상태판·도감 같은 공방 기능을 봇 파일 자체에 넣어요(리스에서 모듈을 따로 안 넣어도 돼요)
+const isOurTrigger = (t) => String((t && t.comment) || '').startsWith('공방 ');
+export async function exportCharx(bot, { embed } = {}) {
   const card = toCardJson(bot, { withAssets: true });
   const enc = new TextEncoder();
   const entries = [{ name: 'card.json', data: enc.encode(JSON.stringify(card)) }];
   for (const im of bot.images) {
     entries.push({ name: assetUri(im).slice('embeded://'.length), data: new Uint8Array(await im.blob.arrayBuffer()) });
   }
-  if (bot.risum) {
+  const ex = { lorebook: (embed && embed.lorebook) || [], trigger: (embed && embed.trigger) || [] };
+  const base = bot.risum ? bot.risum.module : null;
+  if (base || ex.lorebook.length || ex.trigger.length) {
+    // 리스는 module.risum이 있으면 그 안의 정규식·트리거로 캐릭터 것을 바꿔요 → 카드에 있던 것도 같이 담아요
+    const rx = (((bot.extra || {}).data || {}).extensions || {}).risuai || {};
+    const oldTrig = (base ? base.trigger : rx.triggerscript) || [];
     const module = {
-      ...bot.risum.module,
-      regex: mergeScripts(bot.risum.module.regex, bot),
-      lorebook: bot.lore.map((l) => {
+      ...(base || { name: `${bot.name || '봇'} Module`, description: 'Module for ' + (bot.name || '봇'), id: crypto.randomUUID() }),
+      regex: mergeScripts(base ? base.regex : rx.customScripts, bot),
+      trigger: [...(Array.isArray(oldTrig) ? oldTrig : []).filter((t) => !isOurTrigger(t)), ...ex.trigger],
+      lorebook: [...bot.lore.map((l) => {
         const r = loreToRisu({ ...l, content: contentOut(l) });
         if (l.risu && l.risu.content !== r.content) r.loreCache = null; // 내용이 바뀌면 옛 캐시는 버려요
         return r;
-      }),
+      }), ...ex.lorebook],
     };
-    entries.push({ name: 'module.risum', data: await writeRisum(module, new Uint8Array(await bot.risum.tail.arrayBuffer())) });
+    const tail = base ? new Uint8Array(await bot.risum.tail.arrayBuffer()) : undefined;
+    entries.push({ name: 'module.risum', data: await writeRisum(module, tail) });
   }
   return makeZip(entries);
 }
