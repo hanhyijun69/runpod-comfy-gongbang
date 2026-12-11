@@ -61,7 +61,7 @@ export async function fetchImage(s, character, item) {
   const file = item.file || (item.result && item.result.filename);
   if (!file) throw new Error('그림 파일 이름이 없어요');
   const seg = (x) => encodeURIComponent(String(x));
-  const path = `/api/asset_mode/characters/${seg(character)}/outfits/${seg(item.outfit)}/expressions/${seg(item.scene)}/images/${seg(String(file).split('/').pop())}`;
+  const path = `/api/asset/asset_mode/characters/${seg(character)}/outfits/${seg(item.outfit)}/expressions/${seg(item.scene)}/images/${seg(String(file).split('/').pop())}`;
   const res = await request(s, path);
   if (!res.ok) throw new Error(`그림을 받지 못했어요 (${res.status})`);
   return res.blob();
