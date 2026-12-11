@@ -1,6 +1,6 @@
 // 공방 봇 만들기 — 더스크 스튜디오처럼: 홈(만들기 입력 + 내 작품) → 작업판(카드 | 지도) + 아래 AI 입력줄 + 시험 대화
 import * as db from './db.js';
-import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf } from './card.js';
+import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
 import * as ai from './ai.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
@@ -162,7 +162,7 @@ async function home() {
         h('div', { class: 'row' }, go, h('div', { class: 'grow' }),
           h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
           h('button', { class: 'btn', onclick: doImport }, '파일 가져오기')),
-        !state.settings.sa && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 Vertex AI JSON을 넣어 주세요.'),
+        !state.settings.sa && state.settings.provider !== 'sub' && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 Vertex AI JSON을 넣거나 내 구독(PC)을 고르세요.'),
       ),
       h('div', { class: 'row sec-h' }, h('b', { class: 'grow' }, '내 작품'), h('input', { type: 'search', class: 'mini', placeholder: '찾기', value: homeFilter, oninput: (e) => { homeFilter = e.target.value; draw(); } })),
       list,
@@ -1325,7 +1325,7 @@ function testChat() {
   };
   send.onclick = () => { if (!inp.value.trim()) return; msgs.push({ role: 'user', text: inp.value }); inp.value = ''; draw(); reply(); };
   sheet(`시험 대화 · ${b.name || '봇'}`,
-    h('p', { class: 'hint' }, '간이 시험이에요: 키워드로 로어북을 켜고 글을 조립해 Vertex AI로 답해요. 리스의 정규식·트리거·더스크 규칙은 돌지 않아요.'),
+    h('p', { class: 'hint' }, '간이 시험이에요: 키워드로 로어북을 켜고 글을 조립해 설정한 AI로 답해요. 리스의 정규식·트리거·더스크 규칙은 돌지 않아요.'),
     log, info,
     h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row', style: { marginTop: '6px' } },
@@ -1338,7 +1338,7 @@ function testChat() {
 // ---------- 설정 ----------
 function settingsSheet() {
   const s = state.settings;
-  s.provider = 'vertex';
+  if (s.provider !== 'sub') s.provider = 'vertex';
   const saInfo = h('p', { class: 'hint' }, s.sa ? `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})` : '아직 안 넣었어요.');
   const test = h('button', { class: 'btn ai', style: { marginTop: '12px', width: '100%' } }, '연결 시험');
   test.onclick = async () => {
@@ -1347,23 +1347,63 @@ function settingsSheet() {
     catch (e) { toast(e.message, 7000); }
     busy(test, false, '연결 시험');
   };
+  const vertexBox = h('div', {},
+    h('p', { class: 'hint' }, '구글 Vertex AI 서비스 계정으로 써요. 폰·PC 어디서든 돼요.'),
+    h('label', { class: 'f' }, '서비스 계정 JSON'),
+    saInfo,
+    h('button', { class: 'btn', onclick: async () => {
+      const [f] = await pickFile('.json,application/json');
+      if (!f) return;
+      try { s.sa = ai.parseServiceAccount(await f.text()); await saveSettings(); saInfo.textContent = `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})`; toast('넣었어요'); }
+      catch (e) { toast(e.message, 5000); }
+    } }, 'JSON 파일 고르기'),
+    h('label', { class: 'f' }, '지역', h('small', {}, ' · 보통 global, Claude 모델은 us-east5 등')),
+    h('input', { type: 'text', value: s.region || 'global', oninput: (e) => { s.region = e.target.value; saveSettings(); } }),
+    h('label', { class: 'f' }, '모델 이름', h('small', {}, ' · Vertex 모델 정원에 적힌 이름 그대로')),
+    h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
+    h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))));
+  const subInfo = h('p', { class: 'hint' }, '');
+  const engSeg = h('div', { class: 'seg', style: { marginTop: '6px', width: 'fit-content' } });
+  const drawEng = () => engSeg.replaceChildren(...[['claude', 'Claude 구독'], ['codex', 'ChatGPT 구독']].map(([k, t]) =>
+    h('button', { class: (s.subEngine || 'claude') === k ? 'on' : '', onclick: () => { s.subEngine = k; saveSettings(); drawEng(); } }, t)));
+  drawEng();
+  const subBox = h('div', {},
+    h('p', { class: 'hint' }, '내 PC에 깔린 공식 Claude Code나 Codex가 내 구독으로 글을 써요. 그 PC에서 연결 프로그램을 켜 둔 동안, 그 PC의 브라우저에서만 돼요. 폰에서는 Vertex를 쓰세요.'),
+    engSeg,
+    h('label', { class: 'f' }, '모델', h('small', {}, ' · 비워 두면 기본 모델. 예) opus, sonnet / gpt-5.5')),
+    h('input', { type: 'text', value: s.subModel || '', placeholder: '비워 두면 기본', oninput: (e) => { s.subModel = e.target.value; saveSettings(); } }),
+    h('details', { style: { marginTop: '10px' } },
+      h('summary', {}, '처음 한 번만: PC 준비하기'),
+      h('ol', { class: 'hint', style: { paddingLeft: '18px' } },
+        h('li', {}, 'Claude 구독: PowerShell에서 ', h('code', {}, 'irm https://claude.ai/install.ps1 | iex'), ' 로 Claude Code를 깔고, ', h('code', {}, 'claude'), ' 를 한 번 실행해 내 계정으로 로그인.'),
+        h('li', {}, 'ChatGPT 구독: ', h('code', {}, 'npm i -g @openai/codex'), ' 로 깔고 ', h('code', {}, 'codex login'), '.'),
+        h('li', {}, '아래 버튼으로 연결 프로그램을 받아 압축을 풀고 ', h('b', {}, '구독연결.bat'), ' 을 더블클릭. 창을 켜 두세요.'),
+        h('li', {}, '브라우저가 "로컬 네트워크 접근"을 물으면 허용.')),
+      h('button', { class: 'btn', onclick: downloadRelay }, '연결 프로그램 받기 (zip)'),
+      h('label', { class: 'f' }, '연결 프로그램 주소', h('small', {}, ' · 보통 그대로')),
+      h('input', { type: 'text', value: s.subRelay || '', placeholder: ai.SUB_RELAY_DEFAULT, oninput: (e) => { s.subRelay = e.target.value.trim(); saveSettings(); } })),
+    h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
+      const btn = e.currentTarget; busy(btn, true);
+      try {
+        const r = await ai.subHealth(s);
+        subInfo.textContent = `연결 프로그램 켜짐 · Claude Code: ${r.claude || '없음'} · Codex: ${r.codex || '없음'}`;
+      } catch (err) { subInfo.textContent = err.message; }
+      busy(btn, false, '연결 프로그램 확인');
+    } }, '연결 프로그램 확인'),
+    subInfo);
+  const provSeg = h('div', { class: 'seg', style: { margin: '8px 0', width: 'fit-content' } });
+  const drawProv = () => {
+    provSeg.replaceChildren(...[['vertex', 'Vertex AI'], ['sub', '내 구독 (PC)']].map(([k, t]) =>
+      h('button', { class: s.provider === k ? 'on' : '', onclick: () => { s.provider = k; saveSettings(); drawProv(); } }, t)));
+    vertexBox.style.display = s.provider === 'vertex' ? '' : 'none';
+    subBox.style.display = s.provider === 'sub' ? '' : 'none';
+  };
+  drawProv();
   sheet('설정',
     h('div', { class: 'card' },
-      h('b', {}, 'AI 연결 (Vertex AI) · 선택'),
+      h('b', {}, 'AI 연결 · 선택'),
       h('p', { class: 'hint' }, 'AI 초안·다듬기·시험 대화를 쓸 때만 필요해요. 안 넣어도 직접 만들고 저장하는 건 다 돼요.'),
-      h('label', { class: 'f' }, '서비스 계정 JSON'),
-      saInfo,
-      h('button', { class: 'btn', onclick: async () => {
-        const [f] = await pickFile('.json,application/json');
-        if (!f) return;
-        try { s.sa = ai.parseServiceAccount(await f.text()); await saveSettings(); saInfo.textContent = `넣은 계정: ${s.sa.client_email} (프로젝트 ${s.sa.project_id})`; toast('넣었어요'); }
-        catch (e) { toast(e.message, 5000); }
-      } }, 'JSON 파일 고르기'),
-      h('label', { class: 'f' }, '지역', h('small', {}, ' · 보통 global, Claude 모델은 us-east5 등')),
-      h('input', { type: 'text', value: s.region || 'global', oninput: (e) => { s.region = e.target.value; saveSettings(); } }),
-      h('label', { class: 'f' }, '모델 이름', h('small', {}, ' · Vertex 모델 정원에 적힌 이름 그대로')),
-      h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
-      h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))),
+      provSeg, vertexBox, subBox,
       test),
     h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
@@ -1383,8 +1423,20 @@ function settingsSheet() {
       h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
       h('input', { type: 'text', value: s.persona || '', placeholder: '나', oninput: (e) => { s.persona = e.target.value; saveSettings(); } }),
       h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoApply, onchange: (e) => { s.autoApply = e.target.checked; saveSettings(); } }), ' AI 바꿀 내용을 확인 없이 바로 적용')),
-    h('p', { class: 'hint' }, 'JSON과 공방 비밀번호는 이 브라우저에만 저장되고, 구글·내 런팟 말고 다른 곳으로 보내지 않아요.'),
+    h('p', { class: 'hint' }, 'JSON과 공방 비밀번호는 이 브라우저에만 저장되고, 구글·내 런팟 말고 다른 곳으로 보내지 않아요. 구독 로그인은 공식 Claude Code·Codex가 직접 하고, 이 페이지와 연결 프로그램은 건드리지 않아요.'),
   );
+}
+
+async function downloadRelay() {
+  try {
+    const names = ['구독연결.bat', 'subscription-relay.js'];
+    const entries = await Promise.all(names.map(async (n) => {
+      const r = await fetch('relay/' + encodeURIComponent(n), { cache: 'no-store' });
+      if (!r.ok) throw new Error('파일을 못 받았어요: ' + n);
+      return { name: '구독연결/' + n, data: new Uint8Array(await r.arrayBuffer()) };
+    }));
+    download(makeZip(entries), 'gongbang-subscription.zip');
+  } catch (e) { toast(e.message, 5000); }
 }
 
 // ---------- 시작 ----------
