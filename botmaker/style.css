@@ -179,3 +179,20 @@ label.chk { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10
 .chip.on { border-color: var(--accent); }
 .msg.flag .txt { box-shadow: 0 0 0 2px #f3a6a6; }
 .msg .who .tag { margin-left: 6px; color: #c0504d; font-weight: 500; }
+/* 🏆 티어표 */
+.tierwrap { padding: 12px; max-width: 900px; margin: 0 auto; }
+.tiers { border-radius: 12px; overflow: hidden; border: 1px solid var(--line, #e3e0ec); background: var(--paper, #fff); }
+.trow { display: flex; min-height: 76px; border-top: 1px solid #ecebf2; }
+.trow:first-child { border-top: 0; }
+.tlabel { width: 64px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; color: #2b2838; }
+.tzone { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; align-content: flex-start; min-height: 64px; }
+.tierwrap > .tzone { border: 1px dashed #cfcadf; border-radius: 12px; background: #fbfaff; }
+.tchip { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; user-select: none; }
+.tchip img, .tchip .ph { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: #e9e5f6; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #6b6390; }
+.tchip .tn { font-size: 11px; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tnotes { margin-top: 14px; display: grid; gap: 6px; }
+.tnote { font-size: 13px; color: var(--dim, #666); }
+.tdot { display: inline-block; min-width: 22px; text-align: center; border-radius: 6px; margin-right: 6px; font-weight: 700; color: #2b2838; padding: 0 4px; }
+.btn.tierbtn { min-width: 44px; font-weight: 800; color: #2b2838; border: 0; }
+.btn.tierbtn.on { outline: 3px solid #2b2838; }
+.tside { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: #6b6390; margin: 4px 2px; }
