@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf } from './card.js';
 import * as ai from './ai.js';
 import * as gb from './gongbang.js';
+import * as ib from './gongbang-bot.js';
 
 // ---------- 작은 도구 ----------
 function h(tag, props = {}, ...kids) {
@@ -502,7 +503,8 @@ function pickPersonSheet() {
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
       people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
-      !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.')));
+      !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
+      h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '리스 채팅에 삽화가 나오게 인물 정보를 공방에 넣어요'))));
 }
 function lookSheet(target) {
   const b = state.bot;
@@ -638,6 +640,85 @@ async function saveOut() {
   } catch (e) { toast(e.message, 5000); }
 }
 
+// ----- 📤 공방 삽화 봇 -----
+// 주인공·로어북 인물의 외형·옷차림·대표 그림을 공방 '삽화 봇'으로 보내요.
+// 리스 채팅에서 이 인물 이름이 나오면 공방이 같은 외형으로 그려요.
+function peopleFor(b) {
+  const persons = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person');
+  const findImg = (name, main) => {
+    const by = (n) => b.images.find((im) => im.name === n);
+    return (main && (b.images.find((im) => im.kind === 'icon') || by('기본') || by('대표')))
+      || by(`${name}_대표`) || by(`${name}_기본`) || b.images.find((im) => im.kind !== 'emotion' && im.name.startsWith(`${name}_`)) || null;
+  };
+  return [
+    { key: '@main', name: b.name || '주인공', keys: String(b.name || '').trim().split(/\s+/).length > 1 ? [String(b.name).trim().split(/\s+/).pop()] : [], look: lookOf(null), img: findImg(b.name, true) },
+    ...persons.map((l) => ({ key: l.id, name: l.name || '이름 없음', keys: l.keys, look: lookOf(l), img: findImg(l.name, false) })),
+  ];
+}
+function illustSheet() {
+  const b = state.bot;
+  const conf = (b.illust ||= { name: '', ids: {}, skip: {} });
+  conf.ids ||= {}; conf.skip ||= {}; conf.aliases ||= {};
+  if (!conf.name) conf.name = ib.storageName(b.name, 'MyBot');
+  const people = peopleFor(b);
+  for (const p of people) {
+    if (!conf.ids[p.key]) conf.ids[p.key] = ib.storageName(p.name, 'Character');
+    if (conf.aliases[p.key] == null) conf.aliases[p.key] = [p.name, ...p.keys].filter(Boolean).join(', ');
+  }
+  const nameIn = h('input', { type: 'text', value: conf.name, oninput: (e) => { conf.name = e.target.value.trim(); touch(); } });
+  const rows = people.map((p) => {
+    const ready = String(p.look.appearance || '').trim();
+    return h('div', { class: 'card' },
+      h('label', { class: 'row' },
+        h('input', { type: 'checkbox', checked: !conf.skip[p.key], onchange: (e) => { conf.skip[p.key] = !e.target.checked; touch(); } }),
+        h('b', { class: 'grow' }, ' ' + p.name), h('small', {}, p.img ? '🖼 대표 그림 있음' : '그림 없음')),
+      h('input', { type: 'text', value: conf.ids[p.key], placeholder: '영문 이름', oninput: (e) => { conf.ids[p.key] = e.target.value.trim(); touch(); } }),
+      h('input', { type: 'text', value: conf.aliases[p.key], placeholder: '대화에서 부르는 이름들 (쉼표로)', style: { marginTop: '6px' }, oninput: (e) => { conf.aliases[p.key] = e.target.value; touch(); } }),
+      h('small', { class: 'hint' }, ready
+        ? `외형 ${ready.split(',').length}개 태그 · 옷차림 ${(p.look.outfits || []).filter((o) => o.tags).length}벌`
+        : '⚠ 외형 태그가 비어 있어요. 🎨에서 먼저 채우면 그림이 일관돼요'));
+  });
+  const goPush = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '공방에 바로 넣기 (런팟 켜져 있을 때)');
+  const goFile = h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' } }, '파일로 받기 (공방 화면에서 가져오기)');
+  const collect = async () => {
+    if (!ib.validName(conf.name)) throw new Error('봇 영문 이름은 영문·숫자·_ - . 만 돼요');
+    const picked = people.filter((p) => !conf.skip[p.key]);
+    if (!picked.length) throw new Error('보낼 인물을 하나 이상 골라 주세요');
+    const out = [];
+    for (const p of picked) {
+      const id = conf.ids[p.key];
+      if (!ib.validName(id)) throw new Error(`${p.name}의 영문 이름은 영문·숫자·_ - . 만 돼요`);
+      const keys = String(conf.aliases[p.key] || '').split(',').map((x) => x.trim()).filter(Boolean);
+      out.push({ id, name: p.name, keys, look: p.look, image: p.img ? await ib.shrinkImage(p.img.blob) : null });
+    }
+    return out;
+  };
+  goPush.onclick = async () => {
+    busy(goPush, true);
+    try {
+      await saveNow();
+      const r = await ib.pushToWorkshop(state.settings, conf.name, await collect());
+      close();
+      toast(`공방에 "${r.name}" 삽화 봇을 넣고 활성 봇으로 골랐어요${r.renamed ? ' (같은 이름이 있어 새 이름으로)' : ''}`, 6000);
+    } catch (e) { toast(e.message, 7000); busy(goPush, false, '공방에 바로 넣기 (런팟 켜져 있을 때)'); }
+  };
+  goFile.onclick = async () => {
+    busy(goFile, true);
+    try {
+      const { zip } = await ib.buildZip(conf.name, await collect(), await ib.workshopDefaults(state.settings));
+      download(zip, conf.name + '.zip');
+      toast('공방 → 삽화 → 봇 → 가져오기에서 이 파일을 넣으세요', 6000);
+    } catch (e) { toast(e.message, 6000); }
+    busy(goFile, false, '파일로 받기 (공방 화면에서 가져오기)');
+  };
+  const close = sheet('📤 공방 삽화 봇으로 보내기',
+    h('p', { class: 'hint' }, '공방은 봇·인물 이름을 영문으로만 저장해요. 한글 이름과 로어북 키워드는 별명으로 같이 들어가서, 리스 대화에 그 이름이 나오면 공방이 같은 외형·옷차림으로 그려요. 옷차림마다 카드가 하나씩 생겨요.'),
+    h('label', { class: 'f' }, '삽화 봇 이름 (영문)'), nameIn,
+    h('label', { class: 'f' }, '보낼 인물'), rows,
+    goPush, goFile,
+    h('p', { class: 'hint' }, '같은 이름의 봇이 이미 있으면 덮어쓰지 않고 새 이름(예: 이름_import)으로 넣어요. 그림 설정·시스템 지침은 공방 기본 봇 것을 빌려 써요. 런팟이 꺼진 채 파일로 받았다면 공방 화면에서 이 봇의 시스템 지침 프리셋(예: 공방-다인)을 골라 주세요.'));
+}
+
 // ----- ⋯ 메뉴 -----
 function moreMenu() {
   const b = state.bot;
@@ -647,6 +728,7 @@ function moreMenu() {
   };
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
+      h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
       h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
       h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),

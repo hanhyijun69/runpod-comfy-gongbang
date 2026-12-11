@@ -18,7 +18,7 @@ function base(s) {
   if (!u) throw new Error('⚙︎ 설정에서 공방 주소를 넣어 주세요');
   return /^https?:\/\//.test(u) ? u : 'https://' + u;
 }
-async function call(s, path, opts = {}) {
+export async function request(s, path, opts = {}) {
   let res;
   try {
     res = await fetch(base(s) + path, { ...opts, headers: { ...(opts.headers || {}), 'X-Gongbang-Password': s.podPassword || '' } });
@@ -30,7 +30,7 @@ async function call(s, path, opts = {}) {
   return res;
 }
 async function json(s, path, opts) {
-  const res = await call(s, path, opts);
+  const res = await request(s, path, opts);
   const j = await res.json().catch(() => ({}));
   if (!res.ok || j.success === false) throw new Error(j.error || `공방 오류 (${res.status})`);
   return j;
@@ -61,8 +61,8 @@ export async function fetchImage(s, character, item) {
   const file = item.file || (item.result && item.result.filename);
   if (!file) throw new Error('그림 파일 이름이 없어요');
   const seg = (x) => encodeURIComponent(String(x));
-  const path = `/api/asset_mode/characters/${seg(character)}/outfits/${seg(item.outfit)}/expressions/${seg(item.scene)}/images/${seg(String(file).split('/').pop())}`;
-  const res = await call(s, path);
+  const path = `/api/asset/asset_mode/characters/${seg(character)}/outfits/${seg(item.outfit)}/expressions/${seg(item.scene)}/images/${seg(String(file).split('/').pop())}`;
+  const res = await request(s, path);
   if (!res.ok) throw new Error(`그림을 받지 못했어요 (${res.status})`);
   return res.blob();
 }
