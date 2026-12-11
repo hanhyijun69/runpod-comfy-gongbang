@@ -13,6 +13,7 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
   POST /api/dusk/batch/{id}/retry    {keys?} 없으면 실패한 것만 다시
   GET  /api/dusk/batches
 그림은 원래 경로 /api/asset_mode/characters/{c}/outfits/{o}/expressions/{e}/images/{file} 로 받는다.
+(런팟 8080 에서는 설정 서버 통로 /api/asset/asset_mode/... 로 받는다.)
 
 붙는 곳
   - 작업 서버(internal_lora_runtime.py → server.app): register(server)
