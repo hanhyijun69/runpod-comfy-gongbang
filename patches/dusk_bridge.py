@@ -13,6 +13,7 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
   POST /api/dusk/batch/{id}/retry    {keys?} 없으면 실패한 것만 다시
   GET  /api/dusk/batches
 그림은 원래 경로 /api/asset_mode/characters/{c}/outfits/{o}/expressions/{e}/images/{file} 로 받는다.
+(런팟 8080 에서는 설정 서버 통로 /api/asset/asset_mode/... 로 받는다.)
 
 붙는 곳
   - 작업 서버(internal_lora_runtime.py → server.app): register(server)
@@ -175,12 +176,37 @@ def register(server) -> None:
         store.setdefault(category, {})[name] = list(tags)
         am.save_tags()
 
-    async def generate(body: dict) -> dict:
+    async def generate_once(body: dict) -> dict:
         response = await server.handle_api_asset_mode_generate(_Body(body))
         try:
             return json.loads(response.body)
         except Exception:
             return {"success": False, "error": f"생성 응답을 읽지 못함 ({response.status})"}
+
+    # 공방 에셋 설정이 설치하지 않은 워크플로우(예: 기본값 ILXL)를 가리키면 생성이 바로 실패한다.
+    # 요청에 워크플로우 종류가 없을 때만, 설치된 다른 에셋 워크플로우로 바꿔 다시 시도하고 기억해 둔다.
+    working_type: dict[str, str] = {}
+
+    def _workflow_missing(r: dict) -> bool:
+        err = str((r or {}).get("error") or "")
+        return "워크플로우 준비 실패" in err or "워크플로우 소스 경로가 비어" in err
+
+    async def generate(body: dict) -> dict:
+        if body.get("asset_workflow_type"):
+            return await generate_once(body)
+        if working_type.get("type"):
+            return await generate_once({**body, "asset_workflow_type": working_type["type"]})
+        r = await generate_once(body)
+        if not _workflow_missing(r):
+            return r
+        for kind in ("anima_only", "anima_ilxl", "moss", "ilxl"):
+            retry = await generate_once({**body, "asset_workflow_type": kind})
+            if not _workflow_missing(retry):
+                if retry.get("success", True) and not retry.get("error"):
+                    working_type["type"] = kind
+                    print(f"[DUSK] 에셋 워크플로우를 설치된 '{kind}' 로 바꿔서 그립니다 (공방 에셋 설정의 워크플로우가 설치돼 있지 않음)")
+                return retry
+        return r
 
     async def draw(job: dict, item: dict) -> None:
         char = job["character"]
