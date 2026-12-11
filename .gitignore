@@ -3,3 +3,4 @@ __pycache__/
 dusk/gongbang-dusk.json
 botmaker/relay/subscription-relay.json
 botmaker/relay/cloudflared*
+botmaker/risu/
