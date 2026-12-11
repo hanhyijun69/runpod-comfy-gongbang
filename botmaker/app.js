@@ -161,7 +161,8 @@ async function home() {
         prompt,
         h('div', { class: 'row' }, go, h('div', { class: 'grow' }),
           h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
-          h('button', { class: 'btn', onclick: doImport }, '파일 가져오기')),
+          h('button', { class: 'btn', onclick: doImport }, '파일 가져오기'),
+          h('button', { class: 'btn', onclick: startFromTemplate }, '📋 템플릿')),
         !state.settings.sa && state.settings.provider !== 'sub' && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 Vertex AI JSON을 넣거나 내 구독(PC)을 고르세요.'),
       ),
       h('div', { class: 'row sec-h' }, h('b', { class: 'grow' }, '내 작품'), h('input', { type: 'search', class: 'mini', placeholder: '찾기', value: homeFilter, oninput: (e) => { homeFilter = e.target.value; draw(); } })),
@@ -182,6 +183,7 @@ async function doImport() {
         const newer = (bot.updated || 0) >= (old.updated || 0);
         const ok = confirm(`"${old.name || '이 봇'}"이(가) 이미 있어요.\n${newer ? '가져온 파일이 더 최근이에요.' : '⚠ 지금 있는 게 더 최근이에요.'}\n\n확인: 가져온 파일로 바꾸기\n취소: 따로 새 봇으로 추가`);
         if (!ok) { bot.id = crypto.randomUUID(); bot.name = (bot.name || '봇') + ' (가져옴)'; }
+        else await addVersion(old, '가져오기 전').catch((e) => console.warn(e));
       }
       await db.putBot(bot);
       last = bot;
@@ -252,10 +254,11 @@ function cardView() {
       fcard('personality', '성격 요약'), fcard('scenario', '상황 설정'),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => lookSheet(null) }, '🎨 외형·의상 · 공방에서 그리기'))),
     sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small ai', onclick: greetingsGenSheet }, '✨ 여러 개 뽑기')),
       fcard('first_mes', '첫 메시지'),
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
     sec(`로어북 ${nodes.length}`, () => loreSheet(null),
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목')),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검')),
       groups.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
       (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
     sec(`그림 ${b.images.length}`, () => addImages(),
@@ -725,6 +728,7 @@ function pickPersonSheet() {
   const people = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person');
   const close = sheet('누구를 그릴까요?',
     h('div', { class: 'menu' },
+      h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '주인공·인물 전부의 프로필·표정을 한 번에 공방에')),
       h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
       people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
       !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
@@ -979,6 +983,7 @@ async function saveOut() {
   try {
     b.updated = Date.now();
     await saveNow();
+    await addVersion(b, '💾 저장').catch((e) => console.warn(e));
     const blob = await exportCharx(b);
     const name = safeName(b.name) + '.charx';
     const file = new File([blob], name, { type: 'application/zip' });
@@ -1098,6 +1103,11 @@ function moreMenu() {
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
+      h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
+      h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
+      h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
+      h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
+      h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
       h('button', { onclick: run(exportCharx, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
       h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
       h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
@@ -1105,7 +1115,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -1330,9 +1340,315 @@ function testChat() {
     h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row', style: { marginTop: '6px' } },
       h('button', { class: 'btn small', onclick: () => { if (msgs.length > 1 && msgs[msgs.length - 1].role === 'assistant') { msgs.pop(); reply(); } } }, '↻ 다시 생성'),
-      h('button', { class: 'btn small', onclick: () => { msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[gi] }] : [])); info.textContent = ''; draw(); } }, '처음부터')));
+      h('button', { class: 'btn small', onclick: () => { msgs.splice(0, msgs.length, ...(greets.length ? [{ role: 'assistant', text: greets[gi] }] : [])); info.textContent = ''; draw(); } }, '처음부터'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn small ai', onclick: (e) => voiceCheck(msgs, user, e.currentTarget) }, '🗣 말투 점검')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   draw();
+}
+
+// ---------- ✨ 첫 메시지 여러 개 뽑기 ----------
+function greetingsGenSheet() {
+  const b = state.bot;
+  const req = h('textarea', { rows: 2, placeholder: '예) 학교·집·비 오는 밤처럼 다양하게 / 첫 만남 장면 위주로 (비워도 돼요)' });
+  const num = h('select', {}, [3, 4, 5].map((n) => h('option', { value: n }, `${n}개`)));
+  const out = h('div', {});
+  const go = h('button', { class: 'btn ai', style: { width: '100%', marginTop: '10px' } }, '✨ 뽑기');
+  go.onclick = async () => {
+    busy(go, true);
+    try {
+      const prompt = `봇 설정:\n${botContext(b)}\n\n지금 다른 첫 메시지 ${b.alternate_greetings.length}개.\n\n요청: 첫 메시지 ${num.value}개. ${req.value}`;
+      const j = ai.extractJson(await ai.chat(state.settings, ai.GREETINGS_SYSTEM, prompt));
+      const list = (j.greetings || []).filter((g) => g && typeof g.text === 'string' && g.text.trim());
+      if (!list.length) throw new Error('AI가 첫 메시지를 안 줬어요');
+      out.replaceChildren(...list.map((g) => {
+        const btn = h('button', { class: 'btn small primary' }, b.first_mes ? '+ 다른 첫 메시지로 넣기' : '첫 메시지로 넣기');
+        btn.onclick = () => {
+          if (!b.first_mes) b.first_mes = g.text; else b.alternate_greetings.push(g.text);
+          touch(); redraw();
+          btn.disabled = true; btn.textContent = '넣었어요 ✓';
+        };
+        return h('div', { class: 'diff' }, h('b', {}, g.title || '첫 메시지'), h('pre', { class: 'add' }, cut(g.text, 3000)), h('div', { class: 'row' }, h('div', { class: 'grow' }), btn));
+      }));
+    } catch (e) { toast(e.message, 6000); }
+    busy(go, false, '✨ 다시 뽑기');
+  };
+  sheet('✨ 첫 메시지 여러 개 뽑기',
+    h('p', { class: 'hint' }, '상황이 다른 시작 장면을 AI가 몇 개 써 줘요. 마음에 드는 것만 골라 넣으세요.'),
+    h('div', { class: 'row' }, h('label', { class: 'f grow' }, '바라는 점'), num), req, go, out);
+  onClose(redraw);
+}
+
+// ---------- 🗣 말투 점검 (시험 대화에서) ----------
+async function voiceCheck(msgs, user, btn) {
+  const b = state.bot;
+  const lines = msgs.filter((m) => m.role === 'assistant' && m.text && m.text !== '…').map((m) => fill(m.text, b, user));
+  if (lines.length < 2) return toast('봇 답이 두 개 이상 있어야 점검할 수 있어요 (첫 메시지 말고 대화를 조금 해 보세요)', 5000);
+  busy(btn, true);
+  try {
+    const setting = [`이름: ${b.name}`, `설명:\n${clip(b.description, 2500)}`, `성격: ${b.personality}`, `상황: ${clip(b.scenario, 800)}`, b.mes_example && `대화 예시:\n${clip(b.mes_example, 2000)}`].filter(Boolean).join('\n');
+    const j = ai.extractJson(await ai.chat(state.settings, ai.VOICE_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화에서 캐릭터가 한 말:\n${lines.slice(-8).map((t, i) => `(${i + 1}) ${clip(t, 1500)}`).join('\n\n')}`, { maxTokens: 3000 }));
+    const issues = Array.isArray(j.issues) ? j.issues : [];
+    sheet('🗣 말투 점검',
+      h('p', {}, (issues.length ? '⚠ ' : '✓ ') + (j.summary || (issues.length ? '설정과 다른 곳이 있어요' : '설정과 잘 맞아요'))),
+      issues.map((x) => h('div', { class: 'diff' },
+        h('b', {}, x.problem || '설정과 달라요'),
+        x.quote && h('pre', { class: 'del' }, cut(x.quote, 800)),
+        x.fix && h('pre', { class: 'add' }, cut(x.fix, 800)))),
+      j.tip && h('div', { class: 'card' }, h('b', {}, '설정 고치기 팁'), h('p', {}, j.tip),
+        h('button', { class: 'btn small ai', onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); aiPrefill(`말투 점검 결과대로 설정을 고쳐 줘: ${j.tip}`); } }, 'AI에게 설정 고치게 하기')));
+  } catch (e) { toast(e.message, 6000); }
+  busy(btn, false, '🗣 말투 점검');
+}
+
+// ---------- 🔍 로어북 점검 ----------
+function loreIssues(b) {
+  // 더스크가 관리하는 항목(규칙·게이지·옷차림·블럭)은 빼요
+  const duskManaged = (l) => ['da_rule', 'da_gauge', 'da_gimmick', 'da_blocks', 'da_outfit'].some((k) => k in extOf(l));
+  const nodes = b.lore.filter((l) => !groupIdOf(l) && !duskManaged(l) && (!extOf(l).da_kind || KINDS[extOf(l).da_kind]));
+  const out = [];
+  const push = (l, level, text) => out.push({ l, level, text });
+  const keyOwners = new Map();
+  for (const l of nodes) {
+    const name = l.name || '(이름 없음)';
+    const body = plain(l.content).trim();
+    if (!body) push(l, 'warn', `"${name}": 내용이 비어 있어요`);
+    if (l.enabled === false) push(l, 'info', `"${name}": 꺼져 있어요 (채팅에 안 나와요)`);
+    else if (!isAlways(l) && !l.keys.filter(Boolean).length && !/^@@(activate|always)/m.test(l.content || '')) push(l, 'warn', `"${name}": 키워드가 없어서 절대 안 켜져요`);
+    if (l.keys.some((k) => k && k.trim().length === 1)) push(l, 'info', `"${name}": 한 글자 키워드(${l.keys.filter((k) => k.trim().length === 1).join(', ')})는 아무 데서나 켜져요`);
+    if (isAlways(l) && body.length > 2000) push(l, 'info', `"${name}": 늘 켜지는데 ${body.length}자로 길어요 (매번 글자 수를 차지해요)`);
+    for (const k of l.keys) {
+      const kk = String(k || '').trim().toLowerCase();
+      if (!kk) continue;
+      if (!keyOwners.has(kk)) keyOwners.set(kk, []);
+      keyOwners.get(kk).push(l);
+    }
+  }
+  const seen = new Set();
+  for (const [k, ls] of keyOwners) {
+    const uniq = [...new Set(ls)];
+    if (uniq.length < 2) continue;
+    const sig = uniq.map((l) => l.id).sort().join();
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    const shared = [...keyOwners].filter(([, v]) => [...new Set(v)].length === uniq.length && uniq.every((l) => v.includes(l))).map(([kw]) => kw);
+    push(uniq[0], 'info', `키워드 "${shared.join(', ')}"가 ${uniq.map((l) => `"${l.name}"`).join(', ')}에 같이 있어서 함께 켜져요`);
+  }
+  const byName = new Map();
+  for (const l of nodes) { const n = (l.name || '').trim(); if (n) byName.set(n, [...(byName.get(n) || []), l]); }
+  for (const [n, ls] of byName) if (ls.length > 1) push(ls[0], 'warn', `이름이 같은 항목이 ${ls.length}개 있어요: "${n}"`);
+  return out.sort((x, y) => (x.level === y.level ? 0 : x.level === 'warn' ? -1 : 1));
+}
+function loreCheckSheet() {
+  const b = state.bot;
+  const issues = loreIssues(b);
+  const ai_ = h('button', { class: 'btn ai', style: { width: '100%', marginTop: '12px' } }, '✨ AI에게 빠진 설정 찾게 하기');
+  ai_.onclick = async () => {
+    busy(ai_, true);
+    try {
+      const j = ai.extractJson(await ai.chat(state.settings, ai.GAPS_SYSTEM, `지금 봇:\n${botContext(b)}`));
+      const changes = (Array.isArray(j.changes) ? j.changes : []).filter((c) => c && c.op === 'lore_add');
+      if (!changes.length) { toast(j.summary || '빠진 설정을 찾지 못했어요', 6000); busy(ai_, false, '✨ AI에게 빠진 설정 찾게 하기'); return; }
+      close();
+      reviewSheet(j.summary || '', changes);
+    } catch (e) { toast(e.message, 6000); busy(ai_, false, '✨ AI에게 빠진 설정 찾게 하기'); }
+  };
+  const close = sheet('🔍 로어북 점검',
+    h('p', { class: 'hint' }, '안 켜지는 항목, 겹치는 키워드, 빈 항목을 찾아요. 항목을 누르면 열려요.'),
+    issues.length
+      ? h('div', { class: 'menu' }, issues.map((x) => h('button', { onclick: () => { close(); loreSheet(x.l); } }, h('b', {}, (x.level === 'warn' ? '⚠ ' : 'ℹ ') + x.text))))
+      : h('p', {}, '✓ 눈에 띄는 문제는 없어요.'),
+    ai_);
+}
+
+// ---------- 🎨 모든 인물 한 번에 그리기 ----------
+async function autoLook(target) {
+  const b = state.bot;
+  const look = lookOf(target);
+  const src = target ? `인물: ${target.name}\n${plain(target.content)}` : `인물: ${b.name}\n${b.description}\n${b.personality}`;
+  const j = ai.extractJson(await ai.chat(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 }));
+  if (typeof j.appearance === 'string') look.appearance = j.appearance;
+  if (Array.isArray(j.outfits) && j.outfits.length) look.outfits.splice(0, look.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) })));
+  touch();
+  return look;
+}
+function drawAllSheet() {
+  const b = state.bot;
+  const people = [{ t: null, name: b.name || '주인공' }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ t: l, name: l.name || '(이름 없음)' }))];
+  const hasTags = (t) => { const lk = t ? (extOf(t).gongbang_look || null) : b.look; return !!(lk && String(lk.appearance || '').trim()); };
+  const who = new Set(people.map((_, i) => i));
+  const picksMain = new Set(['대표', '웃음', '화남', '슬픔']);
+  const picksNpc = new Set(['기본']);
+  const autoTags = h('input', { type: 'checkbox', checked: true });
+  const sceneRow = (set) => h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: set.has(sc.name), onchange: (e) => { if (e.target.checked) set.add(sc.name); else set.delete(sc.name); } }), ' ' + sc.name)));
+  const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '한 번에 맡기기');
+  const close = sheet('🎨 모두 한 번에 그리기',
+    h('p', { class: 'hint' }, '런팟 공방이 켜져 있어야 해요. 인물마다 첫 옷차림으로 그리고, 다 그려지면 봇 그림에 자동으로 들어가요.'),
+    h('label', { class: 'f' }, '누구를'),
+    h('div', { class: 'menu' }, people.map((p, i) => h('label', { class: 'row chk', style: { padding: '6px 0' } },
+      h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) who.add(i); else who.delete(i); } }),
+      h('span', { class: 'grow' }, ` ${p.name}${p.t ? '' : ' (봇)'}`), h('small', { class: 'hint' }, hasTags(p.t) ? '태그 있음' : '태그 없음')))),
+    h('label', { class: 'row', style: { marginTop: '8px' } }, autoTags, ' 태그 없는 인물은 AI로 외형·옷차림 태그부터 뽑기'),
+    h('label', { class: 'f' }, '주인공(봇) 장면'), sceneRow(picksMain),
+    h('label', { class: 'f' }, '다른 인물 장면'), sceneRow(picksNpc),
+    go);
+  go.onclick = async () => {
+    const list = people.filter((_, i) => who.has(i));
+    if (!list.length) return toast('그릴 인물을 골라 주세요');
+    busy(go, true);
+    const jobs = (await db.getKv('gbJobs')) || [];
+    let sent = 0, total = 0;
+    const skipped = [];
+    for (const p of list) {
+      try {
+        const scenes = gb.SCENES.filter((sc) => (p.t ? picksNpc : picksMain).has(sc.name));
+        if (!scenes.length) continue;
+        let look = lookOf(p.t);
+        if (!String(look.appearance || '').trim()) {
+          if (!autoTags.checked) { skipped.push(p.name); continue; }
+          go.textContent = `${p.name} 태그 뽑는 중…`;
+          look = await autoLook(p.t);
+        }
+        go.textContent = `${p.name} 맡기는 중…`;
+        await saveNow();
+        const outfit = (look.outfits[0] || { name: '평소' }).name;
+        const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, meta: { bot: b.name } });
+        jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
+        await db.setKv('gbJobs', jobs);
+        sent++; total += r.total || scenes.length;
+      } catch (e) { skipped.push(`${p.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+    }
+    if (sent) { close(); pollJobs(); }
+    else busy(go, false, '한 번에 맡기기');
+    toast(`${sent}명 ${total}장 맡겼어요${skipped.length ? ` · 못 한 인물: ${skipped.join(', ')}` : ''}`, skipped.length ? 8000 : 3000);
+  };
+}
+
+// ---------- 🕘 버전 기록 ----------
+const VER_MAX = 20;
+const verKey = (id) => 'ver:' + id;
+async function addVersion(b, label) {
+  const list = (await db.getKv(verKey(b.id))) || [];
+  const last = list[0];
+  const snap = structuredClone(b);
+  const sig = JSON.stringify({ ...snap, images: snap.images.map((i) => i.id), updated: 0 });
+  if (last && last.sig === sig) return false;
+  list.unshift({ at: Date.now(), label, sig, bot: snap });
+  await db.setKv(verKey(b.id), list.slice(0, VER_MAX));
+  return true;
+}
+async function versionsSheet() {
+  const b = state.bot;
+  const list = (await db.getKv(verKey(b.id))) || [];
+  const close = sheet('🕘 버전 기록',
+    h('p', { class: 'hint' }, `💾 저장할 때마다 그때 모습을 남겨요(최근 ${VER_MAX}개). 누르면 그 버전으로 되돌려요. 되돌리기 전 모습도 남아요.`),
+    h('button', { class: 'btn', style: { marginBottom: '8px' }, onclick: async () => { await saveNow(); toast((await addVersion(b, '직접 남김')) ? '지금 모습을 남겼어요' : '마지막 버전과 같아요'); close(); versionsSheet(); } }, '+ 지금 버전 남기기'),
+    list.length ? h('div', { class: 'menu' }, list.map((v) => h('button', { onclick: async () => {
+      if (!confirm(`${new Date(v.at).toLocaleString('ko-KR')} 버전으로 되돌릴까요?\n(지금 모습은 버전 기록에 남아요)`)) return;
+      await saveNow();
+      await addVersion(b, '되돌리기 전');
+      const nb = structuredClone(v.bot);
+      nb.id = b.id; nb.updated = Date.now();
+      state.bot = nb; state.undo = null;
+      await saveNow();
+      close(); renderBot();
+      toast('그 버전으로 되돌렸어요');
+    } }, h('b', {}, new Date(v.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + v.label),
+      h('small', {}, `${v.bot.name || '(이름 없음)'} · 로어북 ${v.bot.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${v.bot.images.length}`))))
+      : h('p', { class: 'hint' }, '아직 남긴 버전이 없어요.'));
+}
+
+// ---------- 📋 템플릿 ----------
+async function templates() { return (await db.getKv('templates')) || []; }
+// 로어북 일부를 다른 봇에 넣을 수 있게: 묶음 id를 새로 매겨요
+function cloneLore(entries) {
+  const map = new Map();
+  const out = structuredClone(entries).map((l) => {
+    l.id = crypto.randomUUID();
+    const f = extOf(l).da_folder;
+    if (f && f.id) { const nid = crypto.randomUUID(); map.set(f.id, nid); f.id = nid; }
+    return l;
+  });
+  for (const l of out) {
+    const p = extOf(l).da_parent;
+    if (p) { if (map.has(p)) extOf(l).da_parent = map.get(p); else delete extOf(l).da_parent; }
+    if (l.risu && l.risu.folder) l.risu = { ...l.risu, folder: '' };
+    delete extOf(l).gongbang_bid;
+  }
+  return out;
+}
+function saveTemplateSheet() {
+  const b = state.bot;
+  const groups = groupsOf(b);
+  let mode = 'bot';
+  const gsel = new Set(groups.map((g) => g.id));
+  const name = h('input', { type: 'text', value: b.name ? `${b.name} 틀` : '' });
+  const gbox = h('div', {});
+  const seg = h('div', { class: 'seg', style: { width: 'fit-content', margin: '6px 0' } });
+  const draw = () => {
+    seg.replaceChildren(...[['bot', '봇 전체 틀'], ['lore', '로어북 묶음만']].map(([k, t]) => h('button', { class: mode === k ? 'on' : '', onclick: () => { mode = k; draw(); } }, t)));
+    gbox.replaceChildren(mode === 'bot'
+      ? h('p', { class: 'hint' }, '설명·성격·상황·첫 메시지·로어북·시스템 프롬프트를 틀로 남겨요(그림·리스 모듈은 빼요). 홈의 "📋 템플릿으로 시작"에서 새 봇을 만들어요.')
+      : h('div', {}, h('p', { class: 'hint' }, '고른 묶음의 로어북만 남겨요. 다른 봇에서 ⋯ → 📋 템플릿 넣기로 붙여요. 세계관·세력·인물 틀에 좋아요.'),
+        groups.length ? groups.map((g) => h('label', { class: 'row chk', style: { padding: '4px 0' } }, h('input', { type: 'checkbox', checked: gsel.has(g.id), onchange: (e) => { if (e.target.checked) gsel.add(g.id); else gsel.delete(g.id); } }), ` ${g.name}`))
+          : h('p', { class: 'hint' }, '묶음이 없어서 로어북 전체를 남겨요.')));
+  };
+  draw();
+  const close = sheet('📋 템플릿으로 저장', seg, gbox, h('label', { class: 'f' }, '템플릿 이름'), name,
+    h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' }, onclick: async () => {
+      if (!name.value.trim()) return toast('이름을 적어 주세요');
+      let data;
+      if (mode === 'bot') {
+        const c = structuredClone(b);
+        c.images = []; delete c.risum; delete c.look; delete c.board; delete c.eras;
+        data = c;
+      } else {
+        const inGroup = (l) => { const gid = groupIdOf(l) || parentOf(l); return groups.length ? gsel.has(gid) : true; };
+        data = { lore: b.lore.filter(inGroup) };
+        if (!data.lore.length) return toast('고른 묶음이 없어요');
+      }
+      const list = await templates();
+      list.unshift({ id: crypto.randomUUID(), name: name.value.trim(), kind: mode, at: Date.now(), data });
+      await db.setKv('templates', list);
+      close();
+      toast('템플릿으로 남겼어요');
+    } }, '저장'));
+}
+async function templatePicker(kind, onPick) {
+  const list = (await templates()).filter((t) => kind === 'any' || t.kind === kind || (kind === 'lore' && t.kind === 'bot'));
+  const close = sheet('📋 템플릿',
+    list.length ? h('div', { class: 'menu' }, list.map((t) => h('div', { class: 'row' },
+      h('button', { class: 'grow', style: { textAlign: 'left' }, onclick: () => { close(); onPick(t); } }, h('b', {}, t.name),
+        h('small', {}, `${t.kind === 'bot' ? '봇 전체 틀' : '로어북 묶음'} · 로어북 ${t.data.lore.filter((l) => !groupIdOf(l)).length}개`)),
+      h('button', { class: 'btn small danger', onclick: async (e) => {
+        e.stopPropagation();
+        if (!confirm(`템플릿 "${t.name}"을 지울까요?`)) return;
+        await db.setKv('templates', (await templates()).filter((x) => x.id !== t.id));
+        close(); templatePicker(kind, onPick);
+      } }, '지우기'))))
+      : h('p', { class: 'hint' }, '아직 템플릿이 없어요. 작업판 ⋯ → 📋 템플릿으로 저장에서 만들어요.'));
+}
+function startFromTemplate() {
+  templatePicker('bot', async (t) => {
+    const nb = { ...newBot(), ...structuredClone(t.data) };
+    nb.id = crypto.randomUUID(); nb.updated = Date.now(); nb.images = [];
+    nb.lore = cloneLore(t.data.lore || []);
+    delete nb.extra;
+    if (nb.extensions && nb.extensions.gongbang_botmaker) delete nb.extensions.gongbang_botmaker;
+    await db.putBot(nb);
+    toast(`"${t.name}" 틀로 새 봇을 만들었어요`);
+    openBot(nb.id);
+  });
+}
+function insertTemplate() {
+  templatePicker('lore', (t) => {
+    const b = state.bot;
+    snapshot();
+    const add = cloneLore(t.data.lore || []);
+    b.lore.push(...add);
+    touch(); redraw();
+    toast(`로어북 ${add.filter((l) => !groupIdOf(l)).length}개를 넣었어요`, 8000, ['되돌리기', undoNow]);
+  });
 }
 
 // ---------- 설정 ----------
