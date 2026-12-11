@@ -217,9 +217,9 @@ async function openBot(id) {
 function renderBot() {
   const b = state.bot;
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -229,7 +229,7 @@ function renderBot() {
       h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, probe),
+    h('div', { class: 'subbar' }, seg, state.view !== 'tier' && probe),
     body,
     aiBar(),
   );
@@ -1915,6 +1915,137 @@ async function sendToRisu() {
     download(blob, file.name);
     toast('charx를 받았어요. 리스·포켓리스·더스크에서 "캐릭터 가져오기"로 여세요', 6000);
   } catch (e) { toast(e.message, 5000); }
+}
+
+// ---------- 🏆 티어표 ----------
+const TIER_COLORS = ['#ff7f7f', '#ffbf7f', '#ffdf7f', '#bfff7f', '#7fbfff', '#c9b6ff'];
+const tiersOf = (b) => {
+  const t = (b.tiers ||= {});
+  t.title ||= '강함';
+  t.rows ||= ['S', 'A', 'B', 'C', 'D'].map((name, i) => ({ name, color: TIER_COLORS[i] }));
+  t.items ||= {};
+  return t;
+};
+const TIER_LINE_RE = /\n*^\[티어·자동\].*$/m;
+// 티어표 → 각 인물 로어북 항목에 한 줄 "[티어·자동] 강함 A (동급: … / 바로 위: … / 바로 아래: …)"
+// [관계·자동] 칸이 있으면 그 위에 넣어요. 그 밖의 본문은 건드리지 않아요.
+function syncTierLore(b) {
+  const t = tiersOf(b);
+  const main = b.name || '주인공';
+  const nm = (n) => (n === main ? '{{char}}' : n);
+  const old = b.lore.findIndex((x) => extOf(x).gongbang_tier);
+  if (old >= 0) b.lore.splice(old, 1);
+  const tierIdx = (n) => t.items[n] ? t.rows.findIndex((r) => r.name === t.items[n].tier) : -1;
+  const ranked = castOf(b).filter((n) => tierIdx(n) >= 0);
+  const at = (i) => ranked.filter((n) => tierIdx(n) === i);
+  const nearest = (i, dir) => { for (let k = i + dir; k >= 0 && k < t.rows.length; k += dir) { const xs = at(k); if (xs.length) return xs; } return []; };
+  for (const l of b.lore) {
+    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    let body = String(l.content || '').replace(TIER_LINE_RE, '');
+    const i = tierIdx(l.name);
+    if (t.toLore && i >= 0) {
+      const same = at(i).filter((n) => n !== l.name), up = nearest(i, -1), down = nearest(i, 1);
+      const parts = [same.length && `동급: ${same.map(nm).join(', ')}`, up.length && `바로 위: ${up.map(nm).join(', ')}`, down.length && `바로 아래: ${down.map(nm).join(', ')}`].filter(Boolean);
+      const line = `[티어·자동] ${t.title} ${t.rows[i].name}티어${t.items[l.name].note ? ` · ${t.items[l.name].note}` : ''}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+      const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
+      body = m ? body.slice(0, m.index) + `\n\n${line}` + m[0] : `${body}\n\n${line}`;
+    }
+    l.content = body;
+  }
+}
+function tierView() {
+  const b = state.bot;
+  const t = tiersOf(b);
+  const cast = castOf(b);
+  const faceOf = (n) => {
+    const im = n === (b.name || '주인공') ? (b.images.find((i) => i.kind === 'icon') || b.images.find((i) => i.main && i.face))
+      : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n));
+    return im ? h('img', { src: blobUrl(im), alt: '' }) : h('span', { class: 'ph' }, n.slice(0, 1));
+  };
+  const save = () => { syncTierLore(b); touch(); };
+  let dragName = null;
+  const chip = (n) => {
+    const v = t.items[n];
+    const el = h('div', { class: 'tchip', draggable: 'true', title: v && v.note || '', onclick: () => chipSheet(n) }, faceOf(n), h('span', { class: 'tn' }, n));
+    el.addEventListener('dragstart', () => { dragName = n; });
+    return el;
+  };
+  const dropTo = (tier) => (e) => {
+    e.preventDefault();
+    if (!dragName) return;
+    if (tier) t.items[dragName] = { ...(t.items[dragName] || {}), tier }; else delete t.items[dragName];
+    dragName = null; save(); redraw();
+  };
+  const zone = (tier, kids) => {
+    const z = h('div', { class: 'tzone' }, kids);
+    z.addEventListener('dragover', (e) => e.preventDefault());
+    z.addEventListener('drop', dropTo(tier));
+    return z;
+  };
+  const chipSheet = (n) => {
+    const v = t.items[n] || {};
+    const note = h('input', { type: 'text', value: v.note || '', placeholder: '한 줄 이유 (예: 검술로 왕국 최강)' });
+    const close = sheet(`🏆 ${n}`,
+      h('label', { class: 'f' }, '티어'),
+      h('div', { class: 'row' }, t.rows.map((r) => h('button', { class: 'btn tierbtn' + (v.tier === r.name ? ' on' : ''), style: { background: r.color }, onclick: () => { t.items[n] = { tier: r.name, note: note.value.trim() }; save(); close(); } }, r.name)),
+        h('button', { class: 'btn small', onclick: () => { delete t.items[n]; save(); close(); } }, '미정으로')),
+      h('label', { class: 'f' }, '이유'), note,
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (t.items[n]) t.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('티어를 먼저 골라 주세요'); save(); close(); } }, '저장'));
+    onClose(redraw);
+  };
+  const rowSheet = () => {
+    const list = h('div', {});
+    const draw = () => list.replaceChildren(...t.rows.map((r, i) => h('div', { class: 'row', style: { marginBottom: '6px' } },
+      h('input', { type: 'color', value: r.color, oninput: (e) => { r.color = e.target.value; touch(); } }),
+      h('input', { type: 'text', value: r.name, style: { flex: 1 }, onchange: (e) => {
+        const nv = e.target.value.trim(); if (!nv || t.rows.some((x) => x !== r && x.name === nv)) { e.target.value = r.name; return toast('비었거나 겹치는 이름이에요'); }
+        for (const v of Object.values(t.items)) if (v.tier === r.name) v.tier = nv;
+        r.name = nv; save();
+      } }),
+      h('button', { class: 'btn small', onclick: () => { if (i) { [t.rows[i - 1], t.rows[i]] = [t.rows[i], t.rows[i - 1]]; save(); draw(); } } }, '↑'),
+      h('button', { class: 'btn small danger', onclick: () => { for (const [k, v] of Object.entries(t.items)) if (v.tier === r.name) delete t.items[k]; t.rows.splice(i, 1); save(); draw(); } }, '✕'))));
+    draw();
+    sheet('티어 줄 고치기',
+      h('label', { class: 'f' }, '무엇으로 나눌까요'),
+      h('input', { type: 'text', value: t.title, placeholder: '강함 / 인기 / 위험도 / 매력 …', oninput: (e) => { t.title = e.target.value.trim() || '강함'; save(); } }),
+      h('label', { class: 'f' }, '줄'), list,
+      h('button', { class: 'btn small', onclick: () => { t.rows.push({ name: `${t.rows.length + 1}`, color: TIER_COLORS[t.rows.length % TIER_COLORS.length] }); save(); draw(); } }, '+ 줄'));
+    onClose(redraw);
+  };
+  const aiBtn = h('button', { class: 'btn small ai' }, '✨ AI로 매기기');
+  aiBtn.onclick = async () => {
+    if (cast.length < 2) return toast('로어북에 인물이 있어야 해요');
+    busy(aiBtn, true);
+    try {
+      const { text } = fullContext(b, 40000);
+      const j = ai.extractJson(await ai.chat(state.settings, ai.TIER_SYSTEM, `기준: ${t.title}\n티어(높은 순): ${t.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 }));
+      const names = new Set(t.rows.map((r) => r.name));
+      const got = (j.items || []).filter((x) => x && cast.includes(x.name) && names.has(String(x.tier)));
+      if (!got.length) throw new Error('AI가 티어를 못 매겼어요');
+      snapshot();
+      for (const x of got) t.items[x.name] = { tier: String(x.tier), note: String(x.note || '') };
+      save(); redraw();
+      toast(`${got.length}명을 매겼어요. 칸을 눌러 고치거나 끌어서 옮겨요`, 8000, ['되돌리기', undoNow]);
+    } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ AI로 매기기'); }
+  };
+  const unranked = cast.filter((n) => !t.items[n] || !t.rows.some((r) => r.name === t.items[n].tier));
+  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+  return h('div', { class: 'tierwrap' },
+    h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, `🏆 ${t.title} 티어`),
+    h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
+      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '줄·기준 고치기'), lore),
+    cast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
+    h('div', { class: 'tside' }, h('span', {}, `↑ ${t.title} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
+    h('div', { class: 'tiers' },
+      t.rows.map((r) => h('div', { class: 'trow' },
+        h('div', { class: 'tlabel', style: { background: r.color } }, r.name),
+        zone(r.name, cast.filter((n) => t.items[n] && t.items[n].tier === r.name).map(chip))))),
+    h('div', { class: 'tside' }, h('span', {}, `↓ ${t.title} 낮음`)),
+    h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
+    zone(null, unranked.map(chip)),
+    Object.keys(t.items).some((n) => cast.includes(n) && t.items[n].note) && h('div', { class: 'tnotes' },
+      t.rows.flatMap((r) => cast.filter((n) => t.items[n] && t.items[n].tier === r.name && t.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, r.name), h('b', {}, n), ' ', t.items[n].note)))),
+    h('div', { style: { height: '90px' } }));
 }
 
 // ---------- 설정 ----------

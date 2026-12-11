@@ -94,7 +94,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -198,6 +198,7 @@ export function fromCardJson(card, files = {}) {
   if (mark && mark.illust && typeof mark.illust === 'object') bot.illust = mark.illust;
   if (mark && Array.isArray(mark.eras)) bot.eras = mark.eras.filter((e) => e && e.id && e.name);
   if (mark && mark.board && typeof mark.board === 'object') bot.board = mark.board;
+  if (mark && mark.tiers && typeof mark.tiers === 'object') bot.tiers = mark.tiers;
   if (mark && Array.isArray(mark.relations)) bot.relations = mark.relations.filter((r) => r && r.a && r.b);
   const { character_book, assets, ...rest } = data;
   const keepBook = character_book ? { ...character_book } : undefined;
