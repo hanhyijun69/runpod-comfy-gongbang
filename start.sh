@@ -149,6 +149,7 @@ fi
 step "Comfy공방 시작"
 if [ -n "${RUNPOD_POD_ID:-}" ]; then
     echo "폰 브라우저 주소:  https://${RUNPOD_POD_ID}-${PROXY_PORT}.proxy.runpod.net/"
+    echo "리스 삽화 주소:    https://${RUNPOD_POD_ID}-28202.proxy.runpod.net  (Pod 의 HTTP 포트에 28202 가 있어야 함)"
 fi
 while true; do
     # 앱 안의 '업데이트'는 수정된 파일을 원본으로 되돌리므로, 켤 때마다 리눅스 패치를 다시 확인한다

@@ -288,7 +288,7 @@ async def cors(request: web.Request, handler):
         return web.Response(status=204, headers={
             "Access-Control-Allow-Origin": origin,
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": f"{PASSWORD_HEADER}, Content-Type",
+            "Access-Control-Allow-Headers": f"{PASSWORD_HEADER}, Content-Type, X-Comfy-Settings, X-Comfy-Settings-Schema",
             "Access-Control-Max-Age": "600",
             "Vary": "Origin",
         })

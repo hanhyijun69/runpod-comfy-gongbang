@@ -4,6 +4,7 @@
 #   gongbang setup    처음 한 번: API 키, 네트워크 볼륨, 비밀번호 등 저장
 #   gongbang start    Pod 만들고 켜질 때까지 기다린 뒤 브라우저로 열기
 #   gongbang open     켜져 있는 Pod 주소를 브라우저로 열기
+#   gongbang risu     리스(RisuAI)에 넣을 삽화 주소 보기·복사
 #   gongbang status   상태와 시간당 요금 보기
 #   gongbang log      Pod 로그 보기 (Ctrl+C 로 나가기)
 #   gongbang stop     Pod 삭제 (요금 멈춤, 데이터는 볼륨에 남음)
@@ -61,6 +62,20 @@ proxy_url() {  # Pod 로그에서 start.sh 가 찍은 주소를 찾고, 없으�
           | grep -o 'https://[A-Za-z0-9_-]*-8080\.proxy\.runpod\.net/' | tail -1)
     [ -n "$url" ] && { say "$url"; return; }
     say "https://${id#pod_}-8080.proxy.runpod.net/"
+}
+
+risu_url() {  # 리스 삽화 통로(공방 28202). Pod 를 새로 만들면 바뀐다
+    say "https://${1#pod_}-28202.proxy.runpod.net"
+}
+
+show_risu() {
+    local url; url=$(risu_url "$1")
+    say ""
+    say "리스(RisuAI) 삽화 주소: $url"
+    say "  → 리스 설정 › 기타봇 › 이미지 생성 › ComfyUI 요청 URL, Soya Comfy 플러그인 › 서버 HTTPS 주소 두 곳에 넣으세요."
+    if command -v termux-clipboard-set >/dev/null 2>&1; then
+        printf '%s' "$url" | termux-clipboard-set && say "  (클립보드에 복사했어요)"
+    fi
 }
 
 open_url() {
@@ -128,7 +143,7 @@ cmd_start() {
               gpu:{id:$gpu, count:1, minCudaVersion:"12.8"},
               disk:$disk,
               mounts:{network:[{volumeId:$vol, path:"/workspace"}]},
-              ports:["8080/http","22/tcp"],
+              ports:["8080/http","28202/http","22/tcp"],
               env:{GONGBANG_PASSWORD:$pw, IDLE_STOP_MINUTES:$idle, PROXY_PORT:"8080"},
               startSsh:true,
               entrypoint:["bash","-c"], cmd:[$boot]
@@ -150,7 +165,7 @@ cmd_start() {
         if [ "$st" = "RUNNING" ]; then
             [ -z "$url" ] && url=$(proxy_url "$id")
             if curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${url}__login" | grep -q '^200$'; then
-                say "준비 완료: $url"; open_url "$url"; return
+                say "준비 완료: $url"; show_risu "$id"; open_url "$url"; return
             fi
         fi
         printf '\r  상태: %-12s (%ds)' "$st" $((i * 10)); sleep 10
@@ -161,7 +176,13 @@ cmd_start() {
 cmd_open() {
     load
     local id; id=$(find_pod); [ -n "$id" ] || die "켜진 Pod 가 없습니다. 'gongbang start'"
-    local url; url=$(proxy_url "$id"); say "$url"; open_url "$url"
+    local url; url=$(proxy_url "$id"); say "$url"; show_risu "$id"; open_url "$url"
+}
+
+cmd_risu() {
+    load
+    local id; id=$(find_pod); [ -n "$id" ] || die "켜진 Pod 가 없습니다. 'gongbang start'"
+    show_risu "$id"
 }
 
 cmd_status() {
@@ -190,9 +211,10 @@ case "${1:-}" in
     setup)  cmd_setup ;;
     start)  cmd_start ;;
     open)   cmd_open ;;
+    risu)   cmd_risu ;;
     status) cmd_status ;;
     log|logs) cmd_log ;;
     stop)   cmd_stop ;;
     gpus)   load; tr ',' '\n' <<< "$GPUS" ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
