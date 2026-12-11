@@ -91,7 +91,7 @@ uv --version || die "uv 를 찾을 수 없음"
 # ---------------------------------------------------------------- 원본 코드
 step "Comfy공방 코드 준비 ($UPSTREAM_REPO)"
 PATCHED_FILES=(src/comfy_installer/system_probe.py src/comfy_installer/install_modes.py src/comfy_installer/e2e.py
-              src/internal_lora_runtime.py src/settings_assets.py src/modes/asset_mode.py)
+              src/internal_lora_runtime.py src/settings_assets.py src/modes/asset_mode.py src/server.py)
 if [ ! -d "$APP/.git" ]; then
     git clone --branch "$UPSTREAM_BRANCH" "$UPSTREAM_REPO" "$APP" || die "원본 저장소를 받지 못했습니다"
 elif [ "$AUTO_UPDATE" = "1" ]; then
