@@ -132,6 +132,23 @@ async function saveSettings() { await db.setKv('settings', state.settings); }
 
 // ---------- 홈 ----------
 let homeFilter = '';
+// ---------- 장르 시작 틀: 고르면 AI 초안에 장르 규칙을 더하고, 티어·도감·상태판 칸을 장르에 맞게 ----------
+const GENRES = [
+  { key: 'hunter', label: '⚔️ 헌터물', hint: `장르: 현대 헌터물. 게이트(던전)가 열리는 세계, 각성한 사람이 헌터가 돼요.
+로어북에 꼭 넣어: 헌터 등급 기준(E~S, 그 위 SS·EX는 아주 드묾), 게이트 등급·종류와 브레이크(던전 범람), 헌터 협회, 주요 길드 2~3곳, 각성 규칙(각성 시기·능력 종류), 상태창(시스템 창) 표시 규칙, 마석·아이템 거래.
+인물마다 헌터 등급과 대표 스킬을 정해.`,
+    setup(b) {
+      Object.assign(tiersOf(b), { title: '헌터 등급', rows: ['EX', 'SS', 'S', 'A', 'B', 'C', 'D', 'E'].map((name, i) => ({ name, color: ['#ff5f8f', ...TIER_COLORS][i % 7] })) });
+      worldOf(b).status.fields = ['등급', '레벨', 'HP', 'MP', '상태이상', '위치'];
+      worldOf(b).toLore.factions = true;
+    } },
+  { key: 'fantasy', label: '🏰 판타지', hint: '장르: 검과 마법의 판타지. 로어북에 나라·세력, 마법 체계, 종족, 주요 장소, 화폐를 넣어.', setup(b) { worldOf(b).status.fields = ['부상', '위치', '소지품', '감정']; worldOf(b).toLore.factions = true; } },
+  { key: 'murim', label: '🗡 무협', hint: '장르: 무협. 로어북에 문파·세가(정파·사파·마교), 무공 경지(삼류~화경·현경), 강호 규칙, 주요 장소를 넣어. 인물마다 경지와 대표 무공을 정해.',
+    setup(b) { Object.assign(tiersOf(b), { title: '무공 경지', rows: ['현경', '화경', '초절정', '절정', '일류', '이류', '삼류'].map((name, i) => ({ name, color: TIER_COLORS[i % 6] })) }); worldOf(b).status.fields = ['경지', '내상', '위치', '감정']; worldOf(b).toLore.factions = true; } },
+  { key: 'school', label: '🏫 학원', hint: '장르: 학원물. 로어북에 학교·반·동아리, 선생님, 학교 행사, 자주 가는 장소를 넣어.', setup(b) { worldOf(b).status.fields = ['호감도', '기분', '위치']; } },
+  { key: 'romance', label: '💕 연애', hint: '장르: 연애 시뮬. 로어북에 주요 인물들의 취향·비밀·연애 조건, 데이트 장소를 넣어. 인물마다 처음 호감도를 정해.', setup(b) { worldOf(b).status.fields = ['호감도', '기분', '관계']; } },
+];
+let homeGenre = '';
 async function home() {
   await saveNow();
   state.bot = null;
@@ -142,7 +159,10 @@ async function home() {
   const go = h('button', { class: 'btn primary' }, '✨ AI로 만들기');
   const full = h('input', { type: 'checkbox', checked: state.settings.draftFull !== false, onchange: (e) => { state.settings.draftFull = e.target.checked; saveSettings(); } });
   const drawToo = h('input', { type: 'checkbox', checked: !!state.settings.podUrl && !!state.settings.draftDraw, onchange: (e) => { state.settings.draftDraw = e.target.checked; saveSettings(); } });
-  go.onclick = () => aiCreate(prompt.value, go, { full: full.checked, draw: full.checked && drawToo.checked });
+  go.onclick = () => aiCreate(prompt.value, go, { full: full.checked, draw: full.checked && drawToo.checked, genre: GENRES.find((g) => g.key === homeGenre) });
+  const genreRow = h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', margin: '0 0 6px' } });
+  const drawGenres = () => genreRow.replaceChildren(h('span', { class: 'hint' }, '장르:'), ...GENRES.map((g) => h('button', { class: 'btn small' + (homeGenre === g.key ? ' on' : ''), onclick: () => { homeGenre = homeGenre === g.key ? '' : g.key; drawGenres(); } }, g.label)));
+  drawGenres();
   const list = h('div', { class: 'list' });
   const draw = () => {
     const q = homeFilter.trim().toLowerCase();
@@ -162,6 +182,7 @@ async function home() {
     h('main', { class: 'home' },
       h('section', { class: 'hero' },
         h('div', { class: 'hero-t' }, '봇 만들기'),
+        genreRow,
         prompt,
         h('div', { class: 'row', style: { gap: '12px', margin: '2px 0 8px' } },
           h('label', { class: 'chk' }, full, ' 통째로 (인물·관계·외형까지)'),
@@ -1160,11 +1181,13 @@ function aiPrefill(text) {
 }
 
 async function aiCreate(text, btn, opts = {}) {
-  if (!text.trim()) return toast('어떤 봇인지 적어 주세요');
+  if (!text.trim() && !opts.genre) return toast('어떤 봇인지 적어 주세요');
+  if (!text.trim()) text = `${opts.genre.label.replace(/^\S+\s/, '')} 봇을 알아서 만들어 줘`;
   busy(btn, true);
   try {
-    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT + (opts.full ? '\n' + ai.DRAFT_FULL_HINT : ''), text, { maxTokens: opts.full ? 16000 : 8000 }));
+    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT + (opts.full ? '\n' + ai.DRAFT_FULL_HINT : '') + (opts.genre ? '\n\n' + opts.genre.hint : ''), text, { maxTokens: opts.full ? 16000 : 8000 }));
     const b = newBot();
+    if (opts.genre) opts.genre.setup(b);
     for (const k of ['name', 'description', 'personality', 'scenario', 'first_mes']) if (typeof j[k] === 'string' && j[k]) b[k] = j[k];
     if (Array.isArray(j.alternate_greetings)) b.alternate_greetings.push(...j.alternate_greetings.filter((x) => typeof x === 'string' && x));
     for (const x of j.lore || []) applyChange(b, { op: 'lore_add', ...x });
@@ -2899,6 +2922,8 @@ function statusPane() {
     paneHead('📋 인물 상태판', aiBtn, h('button', { class: 'btn small primary', onclick: () => moduleOutSheet('status') }, '📦 리스 모듈로')),
     h('p', { class: 'hint' }, '리스 모듈로 넣으면 채팅 화면 맨 아래 답에 상태 카드가 붙고, 이야기 중 다치거나 자리를 옮기면 알아서 바뀌어요. 여기 적은 건 이야기 시작 상태예요.'),
     h('label', { class: 'f' }, '칸', h('small', {}, ' · 쉼표로, 8개까지')), fields,
+    h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginTop: '6px' } }, h('span', { class: 'hint' }, '장르 칸:'),
+      GENRES.map((g) => h('button', { class: 'btn small', onclick: () => { const tmp = { world: { status: {} } }; worldOf(tmp); g.setup(tmp); st.fields = worldOf(tmp).status.fields; touch(); redraw(); } }, g.label))),
     h('div', { class: 'items', style: { marginTop: '10px' } }, cast.map((who) => {
       const cur = st.people[who] || {};
       return h('div', { class: 'icard scard', style: { borderColor: '#c4b1ff', cursor: 'default' } },
