@@ -88,3 +88,77 @@ revoke all on function public.bm_ok(text) from public, anon, authenticated;
 grant execute on function public.bm_list(text), public.bm_get(text, text), public.bm_put(text, text, text, bigint, jsonb),
   public.bm_delete(text, text, bigint), public.bm_blob_get(text, text, text), public.bm_blob_put(text, text, text, text, bigint, text),
   public.bm_blob_keep(text, text, text[]) to anon;
+
+-- ▶ 플레이 이야기(대화 + 기억)와 함께 쓰는 설정(프롬프트 등). 어느 기기에서든 같은 이야기를 이어 해요.
+create table if not exists public.botmaker_plays (
+  id text primary key,
+  bot_id text not null,
+  title text not null default '',
+  turns int not null default 0,
+  updated bigint not null default 0,
+  deleted boolean not null default false,
+  data jsonb not null default '{}'::jsonb
+);
+create index if not exists botmaker_plays_bot on public.botmaker_plays (bot_id);
+create table if not exists public.botmaker_kv (
+  key text primary key,
+  updated bigint not null default 0,
+  data jsonb not null default 'null'::jsonb
+);
+alter table public.botmaker_plays enable row level security;
+alter table public.botmaker_kv enable row level security;
+revoke all on public.botmaker_plays, public.botmaker_kv from anon, authenticated;
+
+create or replace function public.bm_play_list(p_code text, p_bot text)
+returns table (id text, title text, turns int, updated bigint, deleted boolean)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  return query select p.id, p.title, p.turns, p.updated, p.deleted from botmaker_plays p where p.bot_id = p_bot;
+end $$;
+
+create or replace function public.bm_play_get(p_code text, p_id text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  return (select jsonb_build_object('data', p.data, 'updated', p.updated) from botmaker_plays p where p.id = p_id and not p.deleted);
+end $$;
+
+create or replace function public.bm_play_put(p_code text, p_id text, p_bot text, p_title text, p_turns int, p_updated bigint, p_data jsonb) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  insert into botmaker_plays (id, bot_id, title, turns, updated, deleted, data) values (p_id, p_bot, p_title, p_turns, p_updated, false, p_data)
+  on conflict (id) do update set bot_id = excluded.bot_id, title = excluded.title, turns = excluded.turns, updated = excluded.updated, data = excluded.data
+  where botmaker_plays.updated <= excluded.updated and not botmaker_plays.deleted;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+
+create or replace function public.bm_play_delete(p_code text, p_id text, p_updated bigint) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  update botmaker_plays set deleted = true, updated = p_updated, data = '{}'::jsonb where id = p_id;
+end $$;
+
+create or replace function public.bm_kv_get(p_code text, p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  return (select jsonb_build_object('data', k.data, 'updated', k.updated) from botmaker_kv k where k.key = p_key);
+end $$;
+
+create or replace function public.bm_kv_put(p_code text, p_key text, p_updated bigint, p_data jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  insert into botmaker_kv (key, updated, data) values (p_key, p_updated, p_data)
+  on conflict (key) do update set updated = excluded.updated, data = excluded.data where botmaker_kv.updated <= excluded.updated;
+end $$;
+
+revoke all on function public.bm_play_list(text, text), public.bm_play_get(text, text), public.bm_play_put(text, text, text, text, int, bigint, jsonb),
+  public.bm_play_delete(text, text, bigint), public.bm_kv_get(text, text), public.bm_kv_put(text, text, bigint, jsonb) from public;
+grant execute on function public.bm_play_list(text, text), public.bm_play_get(text, text), public.bm_play_put(text, text, text, text, int, bigint, jsonb),
+  public.bm_play_delete(text, text, bigint), public.bm_kv_get(text, text), public.bm_kv_put(text, text, bigint, jsonb) to anon;

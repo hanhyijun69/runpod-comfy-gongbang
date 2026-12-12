@@ -147,3 +147,11 @@ export async function check(s) {
   await rpc(s, 'bm_list', {});
   return true;
 }
+
+// ---------- ▶ 플레이 이야기 · 함께 쓰는 설정 ----------
+export const playList = (s, botId) => rpc(s, 'bm_play_list', { p_bot: botId }).then((r) => r || []);
+export const playGet = (s, id) => rpc(s, 'bm_play_get', { p_id: id });
+export const playPut = (s, p) => rpc(s, 'bm_play_put', { p_id: p.id, p_bot: p.botId, p_title: p.title || '', p_turns: ((p.snap && p.snap.message) || []).length, p_updated: p.updated || Date.now(), p_data: p });
+export const playDelete = (s, id) => rpc(s, 'bm_play_delete', { p_id: id, p_updated: Date.now() });
+export const kvGet = (s, key) => rpc(s, 'bm_kv_get', { p_key: key });
+export const kvPut = (s, key, updated, data) => rpc(s, 'bm_kv_put', { p_key: key, p_updated: updated, p_data: data });

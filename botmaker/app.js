@@ -1269,7 +1269,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await db.setKv(playKey(x.id), null); await db.setKv(playsKey(b.id), []); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -1683,16 +1683,96 @@ const playKey = (id) => 'play:' + id;
 const KIND_LABEL = { person: '👤 인물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
 const newMem = () => ({ now: '', wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
-async function playSave(p) {
-  p.updated = Date.now();
+async function playSave(p, pulled) {
+  if (!pulled) p.updated = Date.now();
   await db.setKv(playKey(p.id), p);
   const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
   list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length });
+  list.sort((a, c) => c.updated - a.updated);
   await db.setKv(playsKey(p.botId), list);
+  if (!pulled) playPushSoon(p.id);
 }
 async function playRemove(p) {
   await db.setKv(playKey(p.id), null);
   await db.setKv(playsKey(p.botId), (await playList(p.botId)).filter((x) => x.id !== p.id));
+  playPending.delete(p.id);
+  if (cloud.configured(state.settings)) cloud.playDelete(state.settings, p.id).catch((e) => cloudMark('bad', e.message));
+}
+// ☁️ 이야기도 클라우드로: 어느 기기에서든 같은 이야기를 이어 해요 (나중에 저장한 쪽이 이겨요)
+const playPending = new Set();
+let playPushTimer, playPushing = false;
+function playPushSoon(id, ms = 6000) {
+  if (!cloud.configured(state.settings)) return;
+  playPending.add(id);
+  clearTimeout(playPushTimer);
+  playPushTimer = setTimeout(playFlush, ms);
+}
+async function playFlush() {
+  if (playPushing) { playPushSoon([...playPending][0], 2000); return; }
+  playPushing = true;
+  try {
+    for (const id of [...playPending]) {
+      playPending.delete(id);
+      const p = await db.getKv(playKey(id));
+      if (!p) continue;
+      try { await cloud.playPut(state.settings, { ...p, mem: { ...p.mem, prev: null } }); cloudMark('ok'); }
+      catch (e) { playPending.add(id); cloudMark('bad', e.message); throw e; }
+    }
+  } catch (e) { console.warn('이야기 올리기 실패', e); }
+  playPushing = false;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && playPending.size) { clearTimeout(playPushTimer); playFlush(); } });
+// 이 봇의 이야기 목록을 클라우드와 맞춰요. 클라우드가 더 새로우면 목록에 ☁️ 표시만 해 두고, 열 때 받아요.
+async function playCloudMerge(botId) {
+  if (!cloud.configured(state.settings)) return false;
+  const remote = await cloud.playList(state.settings, botId);
+  let list = await playList(botId);
+  const byId = new Map(list.map((x) => [x.id, x]));
+  let changed = false;
+  for (const r of remote) {
+    const l = byId.get(r.id);
+    if (r.deleted) {
+      if (l && l.updated <= r.updated) { await db.setKv(playKey(r.id), null); list = list.filter((x) => x.id !== r.id); changed = true; }
+      continue;
+    }
+    if (!l) { list.push({ id: r.id, title: r.title, updated: r.updated, turns: r.turns, cloud: true }); changed = true; }
+    else if (l.updated < r.updated) { Object.assign(l, { title: r.title, updated: r.updated, turns: r.turns, cloud: true }); changed = true; }
+  }
+  const rIds = new Map(remote.map((r) => [r.id, r]));
+  for (const l of list) { const r = rIds.get(l.id); if (!l.cloud && (!r || (!r.deleted && r.updated < l.updated))) playPushSoon(l.id, 500); }
+  if (changed) { list.sort((a, c) => c.updated - a.updated); await db.setKv(playsKey(botId), list); }
+  return changed;
+}
+// 이야기 열기: 클라우드 것이 더 새로우면 먼저 받아요
+async function playLoad(x) {
+  let p = await db.getKv(playKey(x.id));
+  if (cloud.configured(state.settings) && (!p || x.cloud || (p.updated || 0) < x.updated)) {
+    try {
+      const g = await cloud.playGet(state.settings, x.id);
+      if (g && g.data && g.data.id && (!p || (p.updated || 0) < g.updated)) { p = g.data; p.updated = g.updated; await playSave(p, true); }
+    } catch (e) { if (!p) throw e; toast('클라우드에서 최신 이야기를 못 받았어요. 이 기기에 있던 것으로 열어요', 6000); }
+  }
+  return p;
+}
+// 프롬프트 설정(기본·내 프롬프트·리스 프리셋)도 같이 써요
+const b64u8 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); };
+const u8b64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+async function playPromptPush() {
+  state.settings.playPromptAt = Date.now(); await saveSettings();
+  if (!cloud.configured(state.settings)) return;
+  const pr = await db.getKv('playPreset');
+  cloud.kvPut(state.settings, 'playPrompt', state.settings.playPromptAt, { mode: state.settings.playPromptMode || 'basic', prompt: state.settings.playPrompt || '', preset: pr && pr.bytes ? { name: pr.name, file: pr.file, b64: b64u8(new Uint8Array(pr.bytes)) } : null }).catch((e) => cloudMark('bad', e.message));
+}
+async function playPromptPull() {
+  if (!cloud.configured(state.settings)) return;
+  try {
+    const g = await cloud.kvGet(state.settings, 'playPrompt');
+    if (!g || !g.data || g.updated <= (state.settings.playPromptAt || 0)) return;
+    const d = g.data;
+    Object.assign(state.settings, { playPromptMode: d.mode || 'basic', playPrompt: d.prompt || '', playPromptAt: g.updated });
+    await db.setKv('playPreset', d.preset && d.preset.b64 ? { name: d.preset.name, file: d.preset.file, bytes: u8b64(d.preset.b64) } : null);
+    await saveSettings();
+  } catch (e) { console.warn('프롬프트 설정 받기 실패', e); }
 }
 // 📜 옛 기억 찾기: 지금 말·직전 답과 글자(두 글자 묶음)가 많이 겹치는 오래된 사건 줄과 옛 대화 원문을 골라요.
 // 요약으로 뭉개진 아주 오래전 일도, 이름·물건·장소가 다시 나오면 그때의 원래 기록을 꺼내 와요.
@@ -1827,9 +1907,15 @@ async function playHome() {
   let E;
   try { E = await risuEngine(); } catch { toast('플레이는 리스 엔진이 필요해요. 사이트에서 열어 주세요', 6000); return; }
   await saveNow();
+  let cloudNote = '';
+  if (cloud.configured(state.settings)) {
+    try { await Promise.all([playCloudMerge(b.id), playPromptPull()]); cloudNote = '☁️ 이야기가 클라우드에 저장돼서 다른 기기에서도 이어 할 수 있어요.'; }
+    catch (e) { cloudNote = '☁️ 클라우드에 못 닿았어요. 이 기기에 있는 이야기만 보여요.'; }
+  } else cloudNote = '이야기는 이 기기에만 저장돼요. ⚙ 설정에서 ☁️ 클라우드를 연결하면 폰·PC에서 같이 써요.';
   const list = await playList(b.id);
   const greets = [b.first_mes, ...b.alternate_greetings];
   const close = sheet(`▶ 플레이 · ${b.name || '봇'}`,
+    h('p', { class: 'hint' }, cloudNote),
     h('p', { class: 'hint' }, '이야기를 길게 즐기는 곳이에요. 진행되는 동안 Claude가 바뀐 내용(인물 상태·관계·사건)을 알아서 기록하고, 다음 답에 반영해요. 플러그인·모듈 설치는 필요 없어요.'),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
@@ -1855,9 +1941,9 @@ async function playHome() {
         } catch (e) { toast(e.message, 6000); }
       } }, '📥 리스 대화 가져오기')),
     list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
-      h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async () => { const p = await db.getKv(playKey(x.id)); if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
-        h('b', {}, x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)),
-      h('button', { class: 'btn small', onclick: async () => { const p = await db.getKv(playKey(x.id)); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
+      h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
+        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)),
+      h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
 
@@ -1996,8 +2082,8 @@ async function playScreen(p, fresh) {
       h('h3', {}, '📜 프롬프트'),
       h('p', { class: 'hint' }, '기본 시뮬 프롬프트가 들어 있어요(현실감·재미·액션, 대사는 큰따옴표). 리스에서 쓰던 유저 제작 프롬프트(프리셋 파일)를 가져와 쓸 수도 있어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
-        h('button', { class: 'btn small' + (state.settings.playPromptMode !== 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'basic'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '기본 시뮬 프롬프트'),
-        presetName && h('button', { class: 'btn small' + (state.settings.playPromptMode === 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'preset'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '📜 ' + presetName),
+        h('button', { class: 'btn small' + (state.settings.playPromptMode !== 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'basic'; await playPromptPush(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '기본 시뮬 프롬프트'),
+        presetName && h('button', { class: 'btn small' + (state.settings.playPromptMode === 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'preset'; await playPromptPush(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '📜 ' + presetName),
         h('button', { class: 'btn small', onclick: async () => {
           const [f] = await pickFile('.risup,.risupreset,.json,.preset');
           if (!f) return;
@@ -2005,7 +2091,7 @@ async function playScreen(p, fresh) {
           try {
             const r = await E.usePreset(bytes, f.name);
             await db.setKv('playPreset', { name: r.name, file: f.name, bytes });
-            state.settings.playPromptMode = 'preset'; await saveSettings();
+            state.settings.playPromptMode = 'preset'; await playPromptPush();
             promptName = '📜 프리셋: ' + r.name; status();
             toast(`프리셋 "${r.name}"을 넣었어요`, 4000); c(); optSheet();
           } catch (e) { toast(e.message || String(e), 7000); }
@@ -2014,7 +2100,7 @@ async function playScreen(p, fresh) {
           const ta = h('textarea', { rows: 16, style: { width: '100%' }, value: state.settings.playPrompt || ai.PLAY_SIM_PROMPT });
           const cc = sheet('기본 시뮬 프롬프트 고치기', h('p', { class: 'hint' }, '{{user}}·{{char}}는 리스가 이름으로 바꿔요.'), ta,
             h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } },
-              h('button', { class: 'btn primary', onclick: async () => { state.settings.playPrompt = ta.value.trim() === ai.PLAY_SIM_PROMPT.trim() ? '' : ta.value; state.settings.playPromptMode = 'basic'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); cc(); toast('저장했어요'); } }, '저장'),
+              h('button', { class: 'btn primary', onclick: async () => { state.settings.playPrompt = ta.value.trim() === ai.PLAY_SIM_PROMPT.trim() ? '' : ta.value; state.settings.playPromptMode = 'basic'; await playPromptPush(); promptName = await applyPlayPrompt(E); status(); cc(); toast('저장했어요'); } }, '저장'),
               h('button', { class: 'btn', onclick: () => { ta.value = ai.PLAY_SIM_PROMPT; } }, '처음 글로')));
         } }, '✏️ 기본 프롬프트 보기·고치기')));
   };
@@ -2029,6 +2115,17 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small', onclick: exportSheet }, '📲 포켓리스'),
       h('button', { class: 'btn small', onclick: optSheet }, '⚙')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
+  const closeMe = () => { const bgEl = host.closest('.sheet-bg'); if (bgEl) bgEl.remove(); };
+  // 다른 기기에서 이 이야기를 더 진행했으면, 이 화면으로 돌아왔을 때 알려 줘요
+  const onBack = async () => {
+    if (!host.isConnected) { document.removeEventListener('visibilitychange', onBack); return; }
+    if (document.hidden || busyNow || recording || playPending.has(p.id) || !cloud.configured(state.settings)) return;
+    try {
+      const r = (await cloud.playList(state.settings, b.id)).find((x) => x.id === p.id);
+      if (r && !r.deleted && r.updated > (p.updated || 0)) toast('☁️ 다른 기기에서 이 이야기를 더 진행했어요', 15000, ['최신으로 받기', async () => { const np = await playLoad({ id: p.id, updated: r.updated, cloud: true }).catch(() => null); if (np) { closeMe(); playScreen(np); } }]);
+    } catch {}
+  };
+  document.addEventListener('visibilitychange', onBack);
   try {
     await E.load(new Uint8Array(await (await charxOut(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
     E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
