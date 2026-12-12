@@ -487,7 +487,7 @@ function profileSheet(l) {
   // 인물은 복장별 칸으로: 기본(얼굴·전신) → 전투(얼굴·전신) → 다른 복장 1, 2, 3…
   const slots = l && kindOf(l) === 'person' && pics.length ? outfitSlots(b, l) : null;
   const cell = (im, label) => (im
-    ? h('figure', { class: 'pf-cell', onclick: () => zoomImage(slots.pics, slots.pics.indexOf(im)) }, h('img', { src: blobUrl(im), alt: im.name }), h('figcaption', {}, label))
+    ? h('figure', { class: 'pf-cell', onclick: () => zoomImage(slots.pics, slots.pics.indexOf(im)) }, h('img', { src: blobUrl(im), alt: im.name, onload: (e) => { const g = e.target; if (g.naturalWidth > g.naturalHeight * 1.1) g.parentElement.classList.add('wide'); } }), h('figcaption', {}, label))
     : h('figure', { class: 'pf-cell empty' }, h('div', {}, '아직 없음'), h('figcaption', {}, label)));
   const fitRow = (r, title, cls) => h('div', { class: 'pf-fit ' + cls },
     h('div', { class: 'pf-fit-h' }, title),
