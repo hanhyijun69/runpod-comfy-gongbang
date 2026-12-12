@@ -3717,6 +3717,13 @@ window.addEventListener('hashchange', () => {
       setTimeout(() => toast('📱 내 PC의 구독에 연결했어요. 이제 AI를 쓰면 PC의 Claude가 답해요', 6000), 300);
     } else setTimeout(() => toast('링크 주소가 이상해요. PC 창에 나온 링크를 그대로 써 주세요', 6000), 300);
   }
+  // 폰 런처(Termux의 gongbang 명령)가 여는 링크: #sub=http://127.0.0.1:8790 → 이 폰 안의 구독 연결을 써요
+  if (location.hash === '#sub=http://127.0.0.1:8790') {
+    history.replaceState(null, '', location.pathname + location.search);
+    Object.assign(state.settings, { provider: 'sub', subRelay: '', subToken: '' });
+    await saveSettings();
+    setTimeout(() => ai.subHealth(state.settings).then(() => toast('📱 이 폰의 구독 연결에 붙었어요. 이제 AI를 쓰면 이 폰의 Claude가 답해요', 6000), () => toast('폰의 구독 연결에 못 붙었어요. Termux에 gongbang 이 켜져 있는지, 브라우저가 "이 기기의 다른 앱 연결"을 허용했는지 봐 주세요', 9000)), 300);
+  }
   // Claude가 준 클라우드 연결 링크: #cloud=<주소>&key=<키>&code=<코드>
   const cm = location.hash.match(/^#cloud=([^&]+)&key=([^&]+)&code=([A-Za-z0-9]+)$/);
   if (cm) {
