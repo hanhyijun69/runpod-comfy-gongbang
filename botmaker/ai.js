@@ -92,8 +92,23 @@ async function subChat(settings, system, user) {
   return j.text || '';
 }
 
-async function vertexChat(settings, system, user, maxTokens) {
-  const turns = Array.isArray(user) ? user : [{ role: 'user', text: user }];
+// 글자수(출력 길이) 제한: 모델이 허락하는 최대로 보내고, 그래도 끊기면 이어서 받아 붙여요
+const MAX_OUT_GEMINI = 65535;
+const MAX_OUT_CLAUDE = 32000;
+const MAX_CONTINUE = 4;
+const CONTINUE_ASK = '답이 길이 제한으로 끊겼어. 앞에 쓴 내용은 반복하지 말고, 끊긴 바로 그 글자 다음부터 그대로 이어서 써. 인사·설명 없이 이어지는 내용만.';
+async function vertexChat(settings, system, user, _maxTokens) {
+  const turns = Array.isArray(user) ? [...user] : [{ role: 'user', text: user }];
+  let out = '';
+  for (let i = 0; i <= MAX_CONTINUE; i++) {
+    const { text, cut } = await vertexOnce(settings, system, i ? [...turns, { role: 'assistant', text: out }, { role: 'user', text: CONTINUE_ASK }] : turns);
+    out += text;
+    if (!cut) return out;
+  }
+  return out;
+}
+
+async function vertexOnce(settings, system, turns) {
   if (!settings.sa) throw new Error('설정에서 Vertex AI 서비스 계정 JSON을 넣어 주세요');
   const sa = settings.sa;
   const region = (settings.region || 'global').trim();
@@ -106,7 +121,7 @@ async function vertexChat(settings, system, user, maxTokens) {
     url = `${vertexBase(sa, region)}/publishers/anthropic/models/${model}:rawPredict`;
     body = {
       anthropic_version: 'vertex-2023-10-16',
-      max_tokens: maxTokens,
+      max_tokens: MAX_OUT_CLAUDE,
       system,
       messages: turns.map((t) => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: t.text })),
     };
@@ -115,35 +130,130 @@ async function vertexChat(settings, system, user, maxTokens) {
     body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
-      generationConfig: { maxOutputTokens: maxTokens, temperature: 0.9 },
+      generationConfig: { maxOutputTokens: MAX_OUT_GEMINI, temperature: 0.9 },
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
         .map((category) => ({ category, threshold: 'BLOCK_NONE' })),
     };
   }
-  const res = await fetch(url, {
+  const send = () => fetch(url, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const j = await res.json().catch(() => ({}));
+  let res = await send();
+  let j = await res.json().catch(() => ({}));
+  // 옛 모델이라 최대 길이가 더 짧으면 그 모델 한도로 다시 보내요
+  if (res.status === 400 && /max_tokens|maxOutputTokens|output tokens/i.test(JSON.stringify(j))) {
+    const lim = Number((JSON.stringify(j).match(/(\d{3,6})(?![\s\S]*\d{3,6})/) || [])[1]) || 8192;
+    if (isClaude) body.max_tokens = Math.min(lim, MAX_OUT_CLAUDE); else body.generationConfig.maxOutputTokens = Math.min(lim, MAX_OUT_GEMINI);
+    res = await send();
+    j = await res.json().catch(() => ({}));
+  }
   if (!res.ok) {
     const msg = (j.error && (j.error.message || j.error.status)) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || res.status;
     throw new Error('Vertex AI 오류: ' + msg);
   }
-  if (isClaude) return (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  if (isClaude) return { text: (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''), cut: j.stop_reason === 'max_tokens' };
   const cand = (j.candidates || [])[0];
   if (!cand) throw new Error('AI가 답을 안 줬어요' + (j.promptFeedback ? ' (' + (j.promptFeedback.blockReason || '') + ')' : ''));
-  return ((cand.content && cand.content.parts) || []).filter((x) => !x.thought).map((x) => x.text || '').join('');
+  return { text: ((cand.content && cand.content.parts) || []).filter((x) => !x.thought).map((x) => x.text || '').join(''), cut: cand.finishReason === 'MAX_TOKENS' };
 }
 
-// AI 답에서 JSON 꺼내기
+// AI 답에서 JSON 꺼내기 (조금 깨졌거나 끝이 잘려도 최대한 살려요)
 export function extractJson(text) {
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const src = fence ? fence[1] : text;
+  const fence = String(text || '').match(/```(?:json)?\s*([\s\S]*?)(?:```|$)/);
+  const src = fence ? fence[1] : String(text || '');
   const a = src.indexOf('{');
+  if (a < 0) throw new Error('AI 답에서 봇 정보를 못 찾았어요');
   const b = src.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('AI 답에서 봇 정보를 못 찾았어요');
-  return JSON.parse(src.slice(a, b + 1));
+  if (b > a) { try { return JSON.parse(src.slice(a, b + 1)); } catch {} }
+  return JSON.parse(repairJson(src.slice(a)));
+}
+
+// 흔한 깨짐 고치기: 문자열 안 줄바꿈, 빠진 쉼표, 끝 쉼표, 잘린 끝(열린 따옴표·괄호 닫기)
+export function repairJson(src) {
+  let out = '';
+  const stack = [];
+  let inStr = false, esc = false;
+  let lastSig = ''; // 문자열 밖 마지막 의미 있는 글자
+  let keyAt = -1; // 아직 값이 안 붙은 키가 시작된 곳
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) {
+      if (esc) { esc = false; out += c; continue; }
+      if (c === '\\') { esc = true; out += c; continue; }
+      if (c === '"') { inStr = false; out += c; lastSig = '"'; continue; }
+      if (c === '\n') { out += '\\n'; continue; }
+      if (c === '\r') continue;
+      if (c === '\t') { out += '\\t'; continue; }
+      out += c; continue;
+    }
+    if (/\s/.test(c)) { out += c; continue; }
+    // 값 다음에 쉼표 없이 새 값/키가 오면 쉼표를 넣어요
+    if ((c === '"' || c === '{' || c === '[' || /[0-9tfn-]/.test(c)) && /["}\]0-9el]/.test(lastSig) && stack.length) {
+      const prevColon = lastSig === ':' ;
+      if (!prevColon) { out += ','; lastSig = ','; }
+    }
+    if (c === '"') { if (stack[stack.length - 1] === '}' && /[{,]/.test(lastSig || ',')) keyAt = out.length; inStr = true; out += c; continue; }
+    if (c === ':') keyAt = -1;
+    if (c === '{' || c === '[') { stack.push(c === '{' ? '}' : ']'); out += c; lastSig = c; continue; }
+    if (c === '}' || c === ']') {
+      keyAt = -1;
+      out = out.replace(/,\s*$/, '');
+      if (stack.length) stack.pop();
+      out += c; lastSig = c;
+      if (!stack.length) return out;
+      continue;
+    }
+    out += c; lastSig = c;
+  }
+  // 잘린 끝 마무리
+  if (keyAt >= 0) { out = out.slice(0, keyAt); inStr = false; } // 값 없이 끝난 키는 버려요
+  const wasStr = inStr;
+  if (inStr) { if (esc) out = out.slice(0, -1); out += '"'; }
+  if (!wasStr) out = out.replace(/\b(t|tr|tru|f|fa|fal|fals|n|nu|nul)$/, 'null').replace(/([0-9])(\.|[eE][+-]?)$/, '$1').replace(/-$/, '0');
+  out = out.replace(/[\s,]+$/, '');
+  out = out.replace(/,?\s*"[^"]*"\s*:\s*$/, ''); // 값 없이 끝난 키는 버려요
+  out = out.replace(/:\s*$/, ': null');
+  while (stack.length) out += stack.pop();
+  return out;
+}
+
+// JSON 답을 받을 때: 그래도 못 읽으면 AI에게 한 번 고쳐 달라고 해요
+export async function chatJson(settings, system, user, opts = {}) {
+  let text = await chat(settings, system, user, opts);
+  // 끝이 잘렸으면(괄호가 덜 닫힘) 이어서 받아 붙여요 (구독 Claude·Codex도 똑같이)
+  const turns = Array.isArray(user) ? user : [{ role: 'user', text: user }];
+  for (let i = 0; i < MAX_CONTINUE && looksCut(text); i++) {
+    const more = await chat(settings, system, [...turns, { role: 'assistant', text }, { role: 'user', text: CONTINUE_ASK }], opts);
+    if (!more.trim()) break;
+    text += joinCut(text, more);
+  }
+  let err;
+  try { return extractJson(text); } catch (e) { err = e; }
+  const fixed = await chat(settings, '너는 JSON 고치는 도구야. 받은 글을 문법이 맞는 JSON 하나로만 고쳐서 답해. 내용은 바꾸지 말고, 끝이 잘렸으면 자연스럽게 닫아. 설명·마크다운 금지.', text, opts);
+  try { return extractJson(fixed); } catch { throw new Error('AI 답(JSON)이 깨져서 못 읽었어요. 한 번 더 눌러 주세요. (' + err.message + ')'); }
+}
+// 괄호가 다 안 닫혔으면 잘린 걸로 봐요
+function looksCut(text) {
+  const src = String(text).replace(/```(?:json)?/g, '');
+  const a = src.indexOf('{');
+  if (a < 0) return false;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = a; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true; else if (c === '{' || c === '[') depth++; else if (c === '}' || c === ']') { depth--; if (depth === 0) return false; }
+  }
+  return true;
+}
+// 이어 받은 글이 앞부분을 조금 되풀이하면 겹친 곳을 빼요
+function joinCut(prev, more) {
+  let m = more.replace(/^```(?:json)?\s*/, '');
+  for (let n = Math.min(200, prev.length, m.length); n >= 8; n--) {
+    if (m.startsWith(prev.slice(-n))) return m.slice(n);
+  }
+  return m;
 }
 
 export const DRAFT_SYSTEM = `너는 RisuAI 캐릭터 봇 제작을 돕는 작가야. 사용자의 요청으로 봇 초안을 만들어.
