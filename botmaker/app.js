@@ -646,7 +646,7 @@ function placeSection(l) {
   aiBtn.onclick = async () => {
     busy(aiBtn, true);
     try {
-      const j = ai.extractJson(await ai.chat(state.settings, ib.PLACE_SYSTEM, `세계관 요약: ${clip(state.bot.scenario || state.bot.description, 500)}\n\n장소: ${l.name}\n${plain(l.content)}`, { maxTokens: 800 }));
+      const j = await ai.chatJson(state.settings, ib.PLACE_SYSTEM, `세계관 요약: ${clip(state.bot.scenario || state.bot.description, 500)}\n\n장소: ${l.name}\n${plain(l.content)}`, { maxTokens: 800 });
       if (typeof j.tags === 'string' && j.tags.trim()) { pl.tags = j.tags.trim(); tags.value = pl.tags; touch(); toast('배경 태그를 채웠어요'); }
     } catch (err) { toast(err.message, 6000); }
     busy(aiBtn, false, '✨ 설명에서 배경 태그 뽑기');
@@ -832,8 +832,8 @@ function eraSection(target, look, closeParent) {
           busy(aiBtn, true);
           try {
             const who = target ? `${target.name}: ${clip(plain(target.content), 400)}` : `${b.name}: ${clip(b.description, 400)}`;
-            const j = ai.extractJson(await ai.chat(state.settings, ib.ERA_LOOK_SYSTEM,
-              `인물 ${who}\n기본 모습("${eras[0].name}"): ${look.appearance}\n기본 옷차림: ${look.outfits.map((o) => `${o.name}=${o.tags}`).join(' / ')}\n바꿀 시기: "${era.name}" ${era.note || ''}`, { maxTokens: 1500 }));
+            const j = await ai.chatJson(state.settings, ib.ERA_LOOK_SYSTEM,
+              `인물 ${who}\n기본 모습("${eras[0].name}"): ${look.appearance}\n기본 옷차림: ${look.outfits.map((o) => `${o.name}=${o.tags}`).join(' / ')}\n바꿀 시기: "${era.name}" ${era.note || ''}`, { maxTokens: 1500 });
             if (typeof j.appearance === 'string') { v.appearance = j.appearance; appear.value = j.appearance; }
             if (Array.isArray(j.outfits) && j.outfits.length) { v.outfits.splice(0, v.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) }))); outs.redraw(); }
             touch();
@@ -866,7 +866,7 @@ function lookSheet(target) {
     busy(aiBtn, true);
     try {
       const src = target ? `인물: ${target.name}\n${plain(target.content)}` : `인물: ${b.name}\n${b.description}\n${b.personality}`;
-      const j = ai.extractJson(await ai.chat(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 }));
+      const j = await ai.chatJson(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 });
       if (typeof j.appearance === 'string') { look.appearance = j.appearance; appear.value = j.appearance; }
       if (Array.isArray(j.outfits) && j.outfits.length) { look.outfits.splice(0, look.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) }))); outs.redraw(); }
       touch();
@@ -1185,7 +1185,7 @@ async function aiCreate(text, btn, opts = {}) {
   if (!text.trim()) text = `${opts.genre.label.replace(/^\S+\s/, '')} 봇을 알아서 만들어 줘`;
   busy(btn, true);
   try {
-    const j = ai.extractJson(await ai.chat(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT + (opts.full ? '\n' + ai.DRAFT_FULL_HINT : '') + (opts.genre ? '\n\n' + opts.genre.hint : ''), text, { maxTokens: opts.full ? 16000 : 8000 }));
+    const j = await ai.chatJson(state.settings, ai.DRAFT_SYSTEM + '\n' + ai.DRAFT_V2_HINT + (opts.full ? '\n' + ai.DRAFT_FULL_HINT : '') + (opts.genre ? '\n\n' + opts.genre.hint : ''), text, { maxTokens: opts.full ? 16000 : 8000 });
     const b = newBot();
     if (opts.genre) opts.genre.setup(b);
     for (const k of ['name', 'description', 'personality', 'scenario', 'first_mes']) if (typeof j[k] === 'string' && j[k]) b[k] = j[k];
@@ -1279,7 +1279,7 @@ async function aiEdit(text, btn, inp) {
   btn.disabled = true;
   btn.replaceChildren(h('span', { class: 'spin' }));
   try {
-    const j = ai.extractJson(await ai.chat(state.settings, ai.EDIT_SYSTEM, `지금 봇:\n${botContext(b)}\n\n요청: ${text}`));
+    const j = await ai.chatJson(state.settings, ai.EDIT_SYSTEM, `지금 봇:\n${botContext(b)}\n\n요청: ${text}`);
     const changes = Array.isArray(j.changes) ? j.changes : [];
     if (!changes.length) throw new Error('AI가 바꿀 내용을 안 줬어요' + (j.summary ? ': ' + j.summary : ''));
     inp.value = '';
@@ -1563,7 +1563,7 @@ function greetingsGenSheet() {
     busy(go, true);
     try {
       const prompt = `봇 설정:\n${botContext(b)}\n\n지금 다른 첫 메시지 ${b.alternate_greetings.length}개.\n\n요청: 첫 메시지 ${num.value}개. ${req.value}`;
-      const j = ai.extractJson(await ai.chat(state.settings, ai.GREETINGS_SYSTEM, prompt));
+      const j = await ai.chatJson(state.settings, ai.GREETINGS_SYSTEM, prompt);
       const list = (j.greetings || []).filter((g) => g && typeof g.text === 'string' && g.text.trim());
       if (!list.length) throw new Error('AI가 첫 메시지를 안 줬어요');
       out.replaceChildren(...list.map((g) => {
@@ -1592,7 +1592,7 @@ async function voiceCheck(msgs, user, btn) {
   busy(btn, true);
   try {
     const setting = [`이름: ${b.name}`, `설명:\n${clip(b.description, 2500)}`, `성격: ${b.personality}`, `상황: ${clip(b.scenario, 800)}`, b.mes_example && `대화 예시:\n${clip(b.mes_example, 2000)}`].filter(Boolean).join('\n');
-    const j = ai.extractJson(await ai.chat(state.settings, ai.VOICE_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화에서 캐릭터가 한 말:\n${lines.slice(-8).map((t, i) => `(${i + 1}) ${clip(t, 1500)}`).join('\n\n')}`, { maxTokens: 3000 }));
+    const j = await ai.chatJson(state.settings, ai.VOICE_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화에서 캐릭터가 한 말:\n${lines.slice(-8).map((t, i) => `(${i + 1}) ${clip(t, 1500)}`).join('\n\n')}`, { maxTokens: 3000 });
     const issues = Array.isArray(j.issues) ? j.issues : [];
     sheet('🗣 말투 점검',
       h('p', {}, (issues.length ? '⚠ ' : '✓ ') + (j.summary || (issues.length ? '설정과 다른 곳이 있어요' : '설정과 잘 맞아요'))),
@@ -1651,7 +1651,7 @@ function loreCheckSheet() {
   ai_.onclick = async () => {
     busy(ai_, true);
     try {
-      const j = ai.extractJson(await ai.chat(state.settings, ai.GAPS_SYSTEM, `지금 봇:\n${botContext(b)}`));
+      const j = await ai.chatJson(state.settings, ai.GAPS_SYSTEM, `지금 봇:\n${botContext(b)}`);
       const changes = (Array.isArray(j.changes) ? j.changes : []).filter((c) => c && c.op === 'lore_add');
       if (!changes.length) { toast(j.summary || '빠진 설정을 찾지 못했어요', 6000); busy(ai_, false, '✨ AI에게 빠진 설정 찾게 하기'); return; }
       close();
@@ -1671,7 +1671,7 @@ async function autoLook(target) {
   const b = state.bot;
   const look = lookOf(target);
   const src = target ? `인물: ${target.name}\n${plain(target.content)}` : `인물: ${b.name}\n${b.description}\n${b.personality}`;
-  const j = ai.extractJson(await ai.chat(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 }));
+  const j = await ai.chatJson(state.settings, gb.LOOK_SYSTEM, `세계관 요약: ${clip(b.scenario || b.description, 600)}\n\n${src}`, { maxTokens: 1500 });
   if (typeof j.appearance === 'string') look.appearance = j.appearance;
   if (Array.isArray(j.outfits) && j.outfits.length) look.outfits.splice(0, look.outfits.length, ...j.outfits.filter((o) => o && o.tags).map((o) => ({ name: String(o.name || '평소'), tags: String(o.tags) })));
   touch();
@@ -1943,7 +1943,7 @@ function autoTestSheet() {
       let bi = 0;
       const transcript = msgs.map((m) => (m.role === 'assistant' ? `[봇 #${++bi}] ` : `[${user}] `) + clip(fill(m.text, b, user), 1500)).join('\n\n');
       const setting = [`이름: ${b.name}`, `설명:\n${clip(b.description, 3000)}`, `성격: ${b.personality}`, `상황: ${clip(b.scenario, 800)}`, b.mes_example && `대화 예시:\n${clip(b.mes_example, 1500)}`].filter(Boolean).join('\n');
-      const j = ai.extractJson(await ai.chat(state.settings, ai.BREAK_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화:\n${transcript}`, { maxTokens: 3000 }));
+      const j = await ai.chatJson(state.settings, ai.BREAK_SYSTEM, `봇 설정:\n${setting}\n\n시험 대화:\n${transcript}`, { maxTokens: 3000 });
       const breaks = Array.isArray(j.breaks) ? j.breaks : [];
       draw(new Map(breaks.filter((x) => Number.isInteger(x.turn)).map((x) => [x.turn, x.problem || ''])));
       const tips = Array.isArray(j.tips) ? j.tips.filter(Boolean) : [];
@@ -1981,7 +1981,7 @@ async function polishAll(btn) {
   const { text, cutAt } = fullContext(b);
   busy(btn, true);
   try {
-    const j = ai.extractJson(await ai.chat(state.settings, ai.POLISH_SYSTEM, `봇 전체:\n${text}`, { maxTokens: 16000 }));
+    const j = await ai.chatJson(state.settings, ai.POLISH_SYSTEM, `봇 전체:\n${text}`, { maxTokens: 16000 });
     const changes = Array.isArray(j.changes) ? j.changes.filter((c) => c && c.op) : [];
     if (!changes.length) toast(j.summary || '고칠 곳이 없대요', 6000);
     else reviewSheet((j.summary || '') + (cutAt ? ` (너무 길어서 ${cutAt}개 항목은 못 읽었어요)` : ''), changes);
@@ -2076,7 +2076,7 @@ function relationSheet() {
     if (cast.length < 2) return toast('인물이 두 명 이상 있어야 해요');
     busy(aiBtn, true);
     try {
-      const j = ai.extractJson(await ai.chat(state.settings, ai.RELATION_SYSTEM, `봇 설정:\n${botContext(b)}\n\n인물: ${cast.join(', ')}\n이미 있는 관계:\n${relsOf(b).map((r) => `${r.a} - ${r.b}: ${r.label}`).join('\n') || '없음'}`, { maxTokens: 3000 }));
+      const j = await ai.chatJson(state.settings, ai.RELATION_SYSTEM, `봇 설정:\n${botContext(b)}\n\n인물: ${cast.join(', ')}\n이미 있는 관계:\n${relsOf(b).map((r) => `${r.a} - ${r.b}: ${r.label}`).join('\n') || '없음'}`, { maxTokens: 3000 });
       const have = new Set(relsOf(b).map((r) => [r.a, r.b].sort().join('|')));
       const add = (j.relations || []).filter((r) => r && cast.includes(r.a) && cast.includes(r.b) && r.a !== r.b && !have.has([r.a, r.b].sort().join('|')));
       if (!add.length) toast('채울 관계를 못 찾았어요', 5000);
@@ -2219,7 +2219,7 @@ function tierView() {
     busy(aiBtn, true);
     try {
       const { text } = fullContext(b, 40000);
-      const j = ai.extractJson(await ai.chat(state.settings, ai.TIER_SYSTEM, `기준: ${t.title}\n티어(높은 순): ${t.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 }));
+      const j = await ai.chatJson(state.settings, ai.TIER_SYSTEM, `기준: ${t.title}\n티어(높은 순): ${t.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 });
       const names = new Set(t.rows.map((r) => r.name));
       const got = (j.items || []).filter((x) => x && cast.includes(x.name) && names.has(String(x.tier)));
       if (!got.length) throw new Error('AI가 티어를 못 매겼어요');
@@ -2378,7 +2378,7 @@ function itemsView() {
     busy(aiBtn, true);
     try {
       const { text } = fullContext(b, 40000);
-      const j = ai.extractJson(await ai.chat(state.settings, ai.ITEMS_SYSTEM, `등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}\n인물: ${castOf(b).join(', ')}\n이미 있는 아이템: ${t.list.map((x) => x.name).join(', ') || '없음'}\n\n봇 설정:\n${text}`, { maxTokens: 6000 }));
+      const j = await ai.chatJson(state.settings, ai.ITEMS_SYSTEM, `등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}\n인물: ${castOf(b).join(', ')}\n이미 있는 아이템: ${t.list.map((x) => x.name).join(', ') || '없음'}\n\n봇 설정:\n${text}`, { maxTokens: 6000 });
       const have = new Set(t.list.map((x) => x.name));
       const got = (j.items || []).filter((x) => x && x.name && !have.has(x.name)).map((x) => ({ id: crypto.randomUUID(), type: ITEM_TYPES.some((y) => y[0] === x.type) ? x.type : '아이템', name: String(x.name), grade: gradeIdx(t, x.grade) >= 0 ? x.grade : t.grades[0].name, owner: splitNames(Array.isArray(x.owner) ? x.owner.join(',') : x.owner).join(', '), origin: String(x.origin || ''), history: (Array.isArray(x.history) ? x.history : []).map(String).filter(Boolean), effect: String(x.effect || ''), desc: String(x.desc || '') }));
       if (!got.length) throw new Error('새 아이템을 못 찾았어요');
@@ -2700,7 +2700,7 @@ function factionsPane() {
     busy(aiBtn, true);
     try {
       const cast = castOf(b);
-      const j = ai.extractJson(await ai.chat(state.settings, ai.FACTIONS_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 세력: ${w.factions.map((f) => f.name).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 }));
+      const j = await ai.chatJson(state.settings, ai.FACTIONS_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 세력: ${w.factions.map((f) => f.name).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 });
       const have = new Set(w.factions.map((f) => f.name));
       const got = (j.factions || []).filter((f) => f && f.name && !have.has(f.name)).map((f, i) => {
         const ranks = (Array.isArray(f.ranks) ? f.ranks : []).map(String).filter(Boolean);
@@ -2776,7 +2776,7 @@ function eventCheckSheet(b, btn) {
   (async () => {
     try {
       const tl = w.events.map((e, i) => `${i + 1}. [${e.when || '?'}] ${e.title}: ${e.desc}${(e.who || []).length ? ` (인물: ${e.who.join(', ')})` : ''}`).join('\n');
-      const j = ai.extractJson(await ai.chat(state.settings, ai.TIMELINE_CHECK_SYSTEM, `연표:\n${tl}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 }));
+      const j = await ai.chatJson(state.settings, ai.TIMELINE_CHECK_SYSTEM, `연표:\n${tl}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 });
       const issues = (j.issues || []).filter((x) => x && x.problem);
       sheet('🔍 연표 점검',
         issues.length ? h('div', { class: 'menu' }, issues.map((x) => {
@@ -2795,7 +2795,7 @@ function eventsPane() {
     busy(aiBtn, true);
     try {
       const cast = castOf(b);
-      const j = ai.extractJson(await ai.chat(state.settings, ai.TIMELINE_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 사건: ${w.events.map((e) => e.title).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 }));
+      const j = await ai.chatJson(state.settings, ai.TIMELINE_SYSTEM, `인물: ${cast.join(', ')}\n이미 있는 사건: ${w.events.map((e) => e.title).join(', ') || '없음'}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 5000 });
       const have = new Set(w.events.map((e) => e.title));
       const got = (j.events || []).filter((e) => e && e.title && !have.has(e.title)).map((e) => ({ id: crypto.randomUUID(), when: String(e.when || ''), title: String(e.title), desc: String(e.desc || ''), who: (Array.isArray(e.who) ? e.who : []).filter((n) => cast.includes(n)), place: String(e.place || '') }));
       if (!got.length) throw new Error('새 사건을 못 찾았어요');
@@ -2881,7 +2881,7 @@ function placesPane() {
     busy(aiBtn, true);
     try {
       const cast = castOf(b);
-      const j = ai.extractJson(await ai.chat(state.settings, ai.PLACES_SYSTEM, `인물: ${cast.join(', ')}\n채울 장소: ${todo.map((l) => l.name).join(', ')}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 6000 }));
+      const j = await ai.chatJson(state.settings, ai.PLACES_SYSTEM, `인물: ${cast.join(', ')}\n채울 장소: ${todo.map((l) => l.name).join(', ')}\n\n봇 설정:\n${fullContext(b, 40000).text}`, { maxTokens: 6000 });
       snapshot();
       let n = 0;
       for (const x of j.places || []) {
@@ -2921,7 +2921,7 @@ function statusPane() {
   aiBtn.onclick = async () => {
     busy(aiBtn, true);
     try {
-      const j = ai.extractJson(await ai.chat(state.settings, ai.STATUS_SYSTEM, `칸: ${st.fields.join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 }));
+      const j = await ai.chatJson(state.settings, ai.STATUS_SYSTEM, `칸: ${st.fields.join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${fullContext(b, 30000).text}`, { maxTokens: 3000 });
       snapshot();
       for (const [who, vals] of Object.entries(j.status || {})) {
         if (!cast.includes(who) || !vals || typeof vals !== 'object') continue;
@@ -3005,7 +3005,7 @@ async function autoDrawItem(b, it) {
   try {
     let tags = it.look && it.look.appearance;
     if (!tags) {
-      const j = ai.extractJson(await ai.chat(state.settings, ai.ITEM_LOOK_SYSTEM, `${itemType(it)}: ${it.name}\n효과: ${it.effect || ''}\n설명: ${it.desc || ''}`, { maxTokens: 600 }));
+      const j = await ai.chatJson(state.settings, ai.ITEM_LOOK_SYSTEM, `${itemType(it)}: ${it.name}\n효과: ${it.effect || ''}\n설명: ${it.desc || ''}`, { maxTokens: 600 });
       tags = String(j.tags || '').trim();
       if (!tags) return;
       it.look = { appearance: tags, outfits: [{ name: '기본', tags: '' }] };
