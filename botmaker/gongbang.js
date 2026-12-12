@@ -91,7 +91,7 @@ export async function startJob(s, { character, look, outfit, scenes, meta, seed,
 // reference: {b64, ext} — 대표 그림 참조(브리지가 지원할 때만 쓰이고, 옛 브리지는 그냥 무시해요)
 // 플레이 삽화용 그림체: 기본 그림체는 '흰 배경 서 있는 그림'용이라 장면 배경이 사라진다.
 // 그래서 배경이 살아 있는 그림체를 골라 한 번만 쓴다. (사용자가 고르면 그걸 쓴다)
-const SCENE_STYLE_PREFER = ['게임 일러스트', '공방-애니마용', '공방-애니마_IL용'];
+const SCENE_STYLE_PREFER = ['공방-애니마용', '공방-애니마_IL용', '게임 일러스트'];
 let sceneStyleCache = null;
 export async function sceneStyles(s) {
   if (sceneStyleCache && sceneStyleCache.url === s.podUrl) return sceneStyleCache.list;
