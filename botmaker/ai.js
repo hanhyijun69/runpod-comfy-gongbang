@@ -93,7 +93,18 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
   try {
     let out;
     if (p === 'vertex') out = await vertexChat(settings, system, user, maxTokens);
-    else if (p === 'sub') out = await subChat(settings, system, user);
+    else if (p === 'sub') {
+      // 연결 프로그램이 한꺼번에 몇 개만 받으므로, 꽉 찼으면 잠깐 기다렸다가 다시 보내요 (여러 일을 동시에 맡길 때)
+      for (let tries = 0; ; tries++) {
+        try { out = await subChat(settings, system, user); break; }
+        catch (e) {
+          if (!/이미 AI가 일하는 중/.test(e.message || '') || tries >= 80 || signal().aborted) throw e;
+          progress('⏳ 다른 AI 작업이 끝나길 기다리는 중');
+          await new Promise((r) => setTimeout(r, 3000));
+          checkStop();
+        }
+      }
+    }
     else throw new Error('AI 연결을 먼저 설정해 주세요');
     activity.live = '';
     note(`📩 답 받음 ${kchars(out.length)} · ${Math.round((Date.now() - t0) / 1000)}초`);
@@ -625,7 +636,8 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "form": 전투·변신 모습을 썼으면 그 모습의 이름을 대괄호 안 글자 그대로(예: 전투·변신: 각인 갑옷), 평소 모습이면 빈 문자열. 투구·가면으로 얼굴이 가려지는 모습이면 맨얼굴 태그를 appearance에서 빼고 가려진 모습으로 써.
 - "그릴 장수"가 2장 이상이면 그 수만큼 서로 다른 그림을 골라: 장면 속 다른 순간(처음·절정·끝), 다른 인물, 다른 구도(얼굴 가까이·전신·멀리서 본 풍경). 같은 그림을 되풀이하지 마. 장면에 나오는 인물이 여럿이면 중심 인물을 바꿔 가며 골라. 본문 순서대로 놓아.
 - 인물 목록에 사람이 있으면 모든 그림에 중심 인물을 한 명 정해("who"를 비우지 마). 풍경을 보여 주고 싶으면 인물을 작게 넣은 넓은 구도(wide shot, from behind, small figure)로 써. 사람 없는 풍경만 그리면 엉뚱한 얼굴이 끼어들어(실제 시험).
-JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":""}]}`;
+- "anchor": 그 그림이 들어갈 자리. 그 순간이 나오는 본문 문장에서 10~20자를 글자 그대로 베껴 써(고치거나 줄이지 마). 그림은 그 문단 바로 아래에 놓여.
+JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":"","anchor":""}]}`;
 
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요

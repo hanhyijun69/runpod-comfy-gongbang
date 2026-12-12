@@ -2247,7 +2247,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
 const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
-img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .illwait{margin-top:8px;padding:10px 12px;border:1px dashed #4a4470;border-radius:12px;color:#a9a3c9;font-size:13px}
+img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .body img.ill{display:block;width:calc(100% + 28px);max-width:none;max-height:none;margin:2px -14px 16px;border-radius:0;border:0;background:none}
+@media (min-width:900px){.body img.ill{width:min(100%,560px);margin:4px auto 18px;border-radius:14px}} .illwait{margin-top:8px;padding:10px 12px;border:1px dashed #4a4470;border-radius:12px;color:#a9a3c9;font-size:13px}
 mark{background:none;color:#ffd866} .wait{color:#a9a3c9;display:flex;align-items:center;gap:8px;flex-wrap:wrap} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}
 @media (min-width:900px){.body{font-size:17px;line-height:1.9;padding:14px 20px} .who{font-size:13px} .m{margin-bottom:18px}}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid #8f7bff;border-right-color:transparent;border-radius:50%;animation:gbs .8s linear infinite;flex:none} @keyframes gbs{to{transform:rotate(360deg)}}
@@ -2377,6 +2378,7 @@ async function playScreen(p, fresh) {
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
   const status = () => {
     const m = p.mem;
+    const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
       p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
     side();
@@ -2425,19 +2427,34 @@ async function playScreen(p, fresh) {
     if (x.state === 'error') return h('div', { class: 'illwait err' }, h('div', {}, `🎨 삽화를 못 그렸어요: ${x.error || '알 수 없는 문제'}`),
       h('div', { class: 'illbtns' }, h('button', { class: 'gsw', onclick: () => { p.illust = p.illust.filter((y) => y !== x); illustrate(x.at, false, true); } }, '↻ 다시 그리기'),
         h('button', { class: 'gsw', onclick: async () => { p.illust = p.illust.filter((y) => y !== x); await playSave(p); draw(); } }, '지우기')));
-    return h('div', { class: 'illwait', 'data-ill': x.id }, h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + illLine(x)), h('button', { class: 'gsw stop', title: '이 그림 그만 그리기', onclick: () => cancelIll(x) }, '✕ 취소')),
-      h('div', { class: 'illsteps' }, ILL_STEPS.map((n, i) => h('span', { class: i < (x.step || 0) ? 'on' : i === (x.step || 0) ? 'now' : '' }, n))),
-      x.caption ? h('div', { class: 'illcap' }, x.caption) : '');
+    return '';
+  };
+  // 한 답의 삽화 여러 장은 진행 카드 하나로: "1/3장 완성 · 지금 하는 일 · 걸린 시간", 취소도 한 번에
+  const illGroup = (at) => {
+    const all = p.illust.filter((y) => y.at === at && y.state !== 'error');
+    const waits = all.filter((y) => y.state === 'wait');
+    const done = all.length - waits.length;
+    const cur = [...waits].sort((a, c) => (c.step || 0) - (a.step || 0))[0];
+    return { all, waits, done, cur, line: cur ? `삽화 ${done}/${all.length}장 완성 · ${illLine({ ...cur, t0: Math.min(...waits.map((y) => y.t0 || Date.now())) })}` : '' };
+  };
+  const illGroupBox = (at) => {
+    const g = illGroup(at);
+    if (!g.cur) return '';
+    return h('div', { class: 'illwait', 'data-illg': String(at) },
+      h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + g.line),
+        h('button', { class: 'gsw stop', title: '남은 그림 그만 그리기', onclick: async () => { for (const x of g.waits) await cancelIll(x, true); await playSave(p); await draw(); status(); } }, '✕ 취소')),
+      h('div', { class: 'illsteps' }, g.all.map((_, i) => h('span', { class: i < g.done ? 'on' : i === g.done ? 'now' : '' }, i < g.done ? `${i + 1}장 ✓` : i === g.done ? `${i + 1}장 ${ILL_STEPS[g.cur.step || 0]}` : `${i + 1}장`))),
+      g.cur.caption ? h('div', { class: 'illcap' }, g.cur.caption) : '');
   };
   const illStage = (x, step, stage) => {
     x.step = step; x.stage = stage; plog(`🎨 ${stage}${x.caption ? ` — ${x.caption}` : ''}`);
-    const el = root.querySelector(`[data-ill="${x.id}"]`);
-    if (el) el.replaceWith(illBox(x));
+    const el = root.querySelector(`[data-illg="${x.at}"]`);
+    if (el) { const nb = illGroupBox(x.at); if (nb) el.replaceWith(nb); }
   };
   let pendEl = null, pendInfo = null;
   const ticker = setInterval(() => {
     if (!host.isConnected) { clearInterval(ticker); return; }
-    for (const el of root.querySelectorAll('[data-ill]')) { const x = p.illust.find((y) => y.id === el.dataset.ill); const t = el.querySelector('.illtxt'); if (x && t) t.textContent = '🎨 ' + illLine(x); }
+    for (const el of root.querySelectorAll('[data-illg]')) { const g = illGroup(Number(el.dataset.illg)); const t = el.querySelector('.illtxt'); if (g.cur && t) t.textContent = '🎨 ' + g.line; }
     if (pendEl && pendInfo) {
       const sec = Math.round((Date.now() - pendInfo.t0) / 1000);
       pendEl.textContent = `${pendInfo.stage} · ${sec}초${sec >= 45 ? ' (긴 답은 1~3분 걸려요)' : ''}`;
@@ -2464,16 +2481,29 @@ async function playScreen(p, fresh) {
         who.append(h('button', { class: 'gsw', onclick: go(-1) }, '‹'), ` ${greets.slice(0, gi + 1).filter(Boolean).length}/${greets.filter(Boolean).length} `, h('button', { class: 'gsw', onclick: go(1) }, '›'));
       }
       const pics = (p.illust || []).filter((x) => x.at === idx);
-      const picEls = [];
+      // 삽화는 그 장면이 나오는 문단 바로 아래에 넣어요 (감독이 골라 준 본문 구절로 자리를 찾고, 못 찾으면 고르게 나눠요)
+      const rest = [];
+      const done = [];
       for (const x of pics) {
         const url = await illustUrl(x);
-        picEls.push(url ? h('img', { class: 'ill', src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }) : illBox(x));
+        if (url) done.push({ x, el: h('img', { class: 'ill', src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }) });
+        else if (x.state === 'error') rest.push(illBox(x));
       }
-      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c'), 'data-idx': String(idx) }, who, body,
-        (() => { // 다 그린 그림은 옆으로 넘겨 보는 묶음으로, 그리는 중인 카드는 그 아래에 차례로
-          const done = picEls.filter((el) => el.tagName === 'IMG'), rest = picEls.filter((el) => el.tagName !== 'IMG');
-          return [done.length > 1 ? [h('div', { class: 'illstrip' }, done), h('div', { class: 'illhint' }, `삽화 ${done.length}장 · 옆으로 넘겨 보세요`)] : done, rest];
-        })());
+      { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
+      if (done.length) {
+        const wrap = [...body.querySelectorAll('div')].find((d) => d.firstElementChild && /^📡/.test(d.firstElementChild.textContent || ''));
+        const paras = [...body.querySelectorAll('p, li, blockquote')].filter((e) => !(wrap && wrap.contains(e)) && e.textContent.trim() && !e.querySelector('p'));
+        const norm = (t) => String(t || '').replace(/[\s"'“”‘’*_.,!?…]/g, '');
+        const lastAt = new Map();
+        done.forEach(({ x, el }, i) => {
+          const a = norm(x.anchor);
+          let t = a.length >= 4 ? (paras.find((e) => norm(e.textContent).includes(a)) || paras.find((e) => norm(e.textContent).includes(a.slice(0, 8)))) : null;
+          if (!t && paras.length) t = paras[Math.min(paras.length - 1, Math.floor(((i + 1) * paras.length) / (done.length + 1)))];
+          if (t) { (lastAt.get(t) || t).after(el); lastAt.set(t, el); }
+          else if (wrap) wrap.before(el); else body.append(el);
+        });
+      }
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c'), 'data-idx': String(idx) }, who, body, rest);
     };
     const start = Math.max(0, msgs.length - shown);
     if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
@@ -2533,7 +2563,6 @@ async function playScreen(p, fresh) {
     const hit = all.filter((c) => [c.name, ...c.keys].some((k) => k && low.includes(String(k).toLowerCase())));
     return (hit.length ? hit : all).slice(0, 8);
   };
-  let drawing = 0;
   const illustrate = async (idx, quiet, single) => {
     if (!state.settings.podUrl) await podPull(); // 다른 기기에서 넣어 둔 공방 주소가 있으면 받아 와요
     if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
@@ -2545,7 +2574,7 @@ async function playScreen(p, fresh) {
     if (p.illust.some((y) => y.at === idx && y.state === 'wait')) { if (!quiet) toast('이 장면은 이미 그리는 중이에요'); return; }
     const want = single ? 1 : Math.min(6, Math.max(1, p.opts.illustCount || 3));
     const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 장면을 그릴지 고르는 중' }));
-    p.illust.push(...xs); drawing += want;
+    p.illust.push(...xs);
     plog(`🎨 삽화 ${want}장 시작: 어떤 순간을 그릴지 고르는 중`);
     await draw(); status();
     let shots = [], cast = [];
@@ -2572,24 +2601,23 @@ async function playScreen(p, fresh) {
     // 고른 장면이 적으면 남는 자리는 치워요
     p.illust = p.illust.filter((y) => !xs.slice(Math.max(shots.length, 1)).includes(y));
     await Promise.all(xs.map(async (x, i) => {
-      try { if (shots[i] && !x.cancel && x.state === 'wait') await drawShot(x, shots[i], cast, quiet); }
-      finally { drawing--; }
+      if (shots[i] && !x.cancel && x.state === 'wait') await drawShot(x, shots[i], cast, quiet);
     }));
     if (host.isConnected) { await playSave(p); await draw(); status(); }
   };
   // ✕ 취소: 그리던 것을 멈추고(공방에 맡긴 뒤면 공방 작업도 취소) 카드를 치워요
-  const cancelIll = async (x) => {
+  const cancelIll = async (x, many) => {
     x.cancel = true;
     if (x.jid) gb.cancelJob(state.settings, x.jid).catch(() => {});
     p.illust = p.illust.filter((y) => y !== x);
     plog('🎨 삽화 취소' + (x.caption ? ` — ${x.caption}` : ''));
-    await playSave(p); await draw(); status();
+    if (!many) { await playSave(p); await draw(); status(); }
   };
   const drawShot = async (x, sh, cast, quiet) => {
     try {
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
-      x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim();
+      x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
       x.tags = { appearance: String(sh.appearance || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
@@ -2688,6 +2716,7 @@ async function playScreen(p, fresh) {
     busyNow = false; send.disabled = false;
     await draw(); status();
     const mm = E.messages();
+    if (!failed && mm.length && mm[mm.length - 1].role === 'char') preloadBuzz(mm.length - 1);
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
   };
   send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
@@ -2819,6 +2848,7 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
       h('h3', {}, '📰 세상 반응'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: b.buzz === true, onchange: async (e) => { b.buzz = e.target.checked; touch(); await saveNow(); p.snap = E.snapshot(); await reload(); await draw(); toast(b.buzz ? '다음 답부터 아래에 게시판·뉴스 반응이 붙어요' : '세상 반응을 껐어요'); } }), ' 답 아래에 그 시점의 게시판·뉴스 반응 붙이기 (봇 파일에도 들어가서 포켓리스에서도 나와요)'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.buzzPre !== false, onchange: async (e) => { p.opts.buzzPre = e.target.checked; await playSave(p); } }), ' 기사·게시글 전문을 미리 받아 두기 (누르면 바로 열려요. AI를 답마다 2번 더 써요)'),
       h('h3', {}, '🎨 삽화'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
       h('label', { class: 'f' }, '한 번에 그릴 장수'),
@@ -2902,7 +2932,9 @@ async function playScreen(p, fresh) {
     const title = ((card.querySelector('[data-gbt]') || card).textContent || '').trim();
     openBuzz(idx, kind, title);
   });
-  const openBuzz = (idx, kind, title) => {
+  // 한 줄(기사·게시글)의 정보와, 전문을 받아 오는 일. 같은 것을 두 번 받지 않게 하는 중인 일은 buzzJobs에 둬요.
+  const buzzJobs = new Map();
+  const buzzInfo = (idx, kind, title) => {
     const msgs = E.messages();
     const raw = idx < 0 ? String(greeting() || '') : String((msgs[idx] || {}).data || '');
     const block = (raw.match(BUZZ_RE) || []).join('\n').replace(/<\/?gb-buzz>/g, '').trim();
@@ -2912,8 +2944,42 @@ async function playScreen(p, fresh) {
     const f = line.replace(/^\[[^\]]+\]\s*/, '').split('|').map((t) => t.trim());
     const replies = [];
     if (kind === '게시판' && li >= 0) for (let i = li + 1; i < lines.length && lines[i].startsWith('[댓글]'); i++) replies.push(lines[i]);
-    const isBoard = kind === '게시판';
-    const key = `${idx}:${kind}:${title}`.slice(0, 160);
+    return { msgs, raw, block, lines, line, f, replies, isBoard: kind === '게시판', key: `${idx}:${kind}:${title}`.slice(0, 160) };
+  };
+  const buzzFetch = (idx, kind, title, again) => {
+    const o = buzzInfo(idx, kind, title);
+    p.buzzViews ||= {};
+    if (p.buzzViews[o.key] && !again) return Promise.resolve(p.buzzViews[o.key].d);
+    if (buzzJobs.has(o.key)) return buzzJobs.get(o.key);
+    const t0 = Date.now();
+    plog(`📰 ${o.isBoard ? '게시글' : '기사'} 불러오는 중: ${title}`);
+    const job = (async () => {
+      try {
+        ai.setTask('📰 세상 반응 펼쳐 보기');
+        const before = o.msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((mm) => clip(msgText(mm, b, user), 500)).join('\n');
+        const d = await ai.chatJson(state.settings, ai.PLAY_BUZZ_VIEW_SYSTEM,
+          `세계관: ${clip(b.scenario || b.description, 600)}\n지금 상황: ${clip(p.mem.now, 500)}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}방금 장면:\n${cut(o.raw.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' '), 3000)}\n\n그 장면 아래 붙은 세상 반응 카드 전체:\n${o.block}\n\n펼칠 것 (종류: ${o.isBoard ? 'board' : 'news'}):\n${o.line}${o.replies.length ? `\n이 글에 이미 달린 댓글(그대로 포함해):\n${o.replies.join('\n')}` : ''}`, { maxTokens: 2500 });
+        p.buzzViews[o.key] = { d, t: Date.now() };
+        const ks = Object.keys(p.buzzViews);
+        if (ks.length > 40) for (const k of ks.sort((a, c) => p.buzzViews[a].t - p.buzzViews[c].t).slice(0, ks.length - 40)) delete p.buzzViews[k];
+        await playSave(p);
+        plog(`📰 ${o.isBoard ? '게시글' : '기사'} 준비됨 · ${Math.round((Date.now() - t0) / 1000)}초`);
+        return d;
+      } catch (e) { plog('📰 못 불러왔어요: ' + (e.message || e), 'error'); throw e; }
+      finally { buzzJobs.delete(o.key); }
+    })();
+    buzzJobs.set(o.key, job);
+    return job;
+  };
+  // 답이 오면 기사·게시글을 뒤에서 미리 받아 둬요 (기사 하나 + 게시글 하나를 동시에). 누르면 바로 열려요.
+  const preloadBuzz = (idx) => {
+    if (p.opts.buzzPre === false || !buzzOn(b)) return;
+    const o = buzzInfo(idx, '', '');
+    const pick = (kinds) => { for (const l of o.lines) { const m = l.match(/^\[([^\]]+)\]\s*(.*)$/); if (m && kinds.includes(m[1])) { const f = m[2].split('|').map((t) => t.trim()); const title = m[1] === '뉴스' ? f[2] : f[1]; if (title) return [m[1], title]; } } return null; };
+    for (const it of [pick(['뉴스']) || pick(['속보']), pick(['게시판'])]) if (it) buzzFetch(idx, it[0], it[1]).catch(() => {});
+  };
+  const openBuzz = (idx, kind, title) => {
+    const { f, isBoard, key } = buzzInfo(idx, kind, title);
     p.buzzViews ||= {};
     const pic = (p.illust || []).find((x) => x.at === idx && x.state === 'done');
     const body = h('div', { class: 'bv-body' });
@@ -2960,22 +3026,12 @@ async function playScreen(p, fresh) {
       if (hit && !again) return show(hit.d);
       const t0 = Date.now();
       const tx = h('span', {}, isBoard ? '게시글을 불러오는 중' : '기사를 불러오는 중');
-      body.replaceChildren(h('div', { class: 'bv-load' }, h('span', { class: 'spin' }), tx, h('small', {}, '처음 열 때만 걸려요. 보통 20초~1분')));
+      body.replaceChildren(h('div', { class: 'bv-load' }, h('span', { class: 'spin' }), tx, h('small', {}, '보통 20초~1분 걸려요. 답이 온 뒤 잠깐 기다리면 미리 받아 둬요')));
       const tk = setInterval(() => { tx.textContent = `${isBoard ? '게시글을 불러오는 중' : '기사를 불러오는 중'} · ${Math.round((Date.now() - t0) / 1000)}초`; }, 1000);
-      plog(`📰 ${isBoard ? '게시글' : '기사'} 펼치는 중: ${title}`);
       try {
-        ai.setTask('📰 세상 반응 펼쳐 보기');
-        const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((mm) => clip(msgText(mm, b, user), 500)).join('\n');
-        const d = await ai.chatJson(state.settings, ai.PLAY_BUZZ_VIEW_SYSTEM,
-          `세계관: ${clip(b.scenario || b.description, 600)}\n지금 상황: ${clip(p.mem.now, 500)}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}방금 장면:\n${cut(raw.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' '), 3000)}\n\n그 장면 아래 붙은 세상 반응 카드 전체:\n${block}\n\n펼칠 것 (종류: ${isBoard ? 'board' : 'news'}):\n${line}${replies.length ? `\n이 글에 이미 달린 댓글(그대로 포함해):\n${replies.join('\n')}` : ''}`, { maxTokens: 2500 });
-        p.buzzViews[key] = { d, t: Date.now() };
-        const ks = Object.keys(p.buzzViews);
-        if (ks.length > 30) for (const k of ks.sort((a, c) => p.buzzViews[a].t - p.buzzViews[c].t).slice(0, ks.length - 30)) delete p.buzzViews[k];
-        await playSave(p);
-        plog(`📰 펼침 · ${Math.round((Date.now() - t0) / 1000)}초`);
+        const d = await buzzFetch(idx, kind, title, again);
         if (view === my) await show(d);
       } catch (e) {
-        plog('📰 못 펼쳤어요: ' + (e.message || e), 'error');
         if (view === my) body.replaceChildren(h('div', { class: 'bv-load' }, `못 불러왔어요: ${e.stopped ? '멈췄어요' : (e.message || e)}`, h('button', { class: 'btn small', onclick: () => load(true) }, '다시 시도')));
       } finally { clearInterval(tk); }
     };

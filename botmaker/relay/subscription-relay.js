@@ -15,7 +15,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const PORT = Number(process.env.SUB_RELAY_PORT) || 8790;
 const ORIGINS = (process.env.SUB_RELAY_ORIGINS || "https://hanhyijun69.github.io").split(",").map((s) => s.trim()).filter(Boolean);
 const TIMEOUT_MS = 10 * 60 * 1000;
-const MAX_RUNNING = 2;
+const MAX_RUNNING = 4; // 답 쓰기 + 기억 기록 + 삽화 고르기 + 기사·게시글 미리 받기를 동시에
 const MAX_BODY = 4 * 1024 * 1024;
 const WIN = process.platform === "win32";
 // 폰 연결: 클라우드플레어 임시 주소(trycloudflare)로 바깥에서 이 PC에 닿게 하고, 연결 코드로 막는다.
