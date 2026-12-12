@@ -580,7 +580,7 @@ const aiPanel = (() => {
       if (!since) since = Date.now();
       const sec = Math.round((Date.now() - since) / 1000);
       el.className = 'aipanel';
-      el.replaceChildren(h('span', { class: 'spin' }), h('span', { class: 'aip-t' }, h('b', {}, (A.task || 'AI 작업') + ` · ${sec}초`), h('small', {}, last ? last.text : '준비 중…')),
+      el.replaceChildren(h('span', { class: 'spin' }), h('span', { class: 'aip-t' }, h('b', {}, (A.task || 'AI 작업') + ` · ${sec}초`), h('small', {}, A.live || (last ? last.text : '준비 중…'))),
         h('button', { class: 'aip-stop', onclick: (e) => { e.stopPropagation(); ai.stopAll(); } }, '⏹ 멈추기'));
       el.hidden = false;
       if (!timer) timer = setInterval(draw, 1000);

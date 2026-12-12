@@ -73,7 +73,7 @@ function versionOf(engine) {
 
 // ---- 실행 ----
 const SAFE_ARG = /^[\w.:\-\[\]\/\\ ~가-힣]*$/; // .cmd 를 셸로 돌릴 때 따옴표 안에 넣어도 안전한 글자만
-function run(engine, args, input, cwd, signal) {
+function run(engine, args, input, cwd, signal, onOut) {
   return new Promise((resolve, reject) => {
     const exe = EXE[engine];
     const shell = WIN && /\.(cmd|bat)$/i.test(exe);
@@ -88,7 +88,7 @@ function run(engine, args, input, cwd, signal) {
     };
     if (signal) { if (signal.aborted) kill(); else signal.addEventListener("abort", kill, { once: true }); }
     const timer = setTimeout(() => { child.kill(); reject(new Error("AI 답이 10분 넘게 안 와서 멈췄어요")); }, TIMEOUT_MS);
-    child.stdout.on("data", (b) => { out += b; });
+    child.stdout.on("data", (b) => { out += b; if (onOut) onOut(String(b)); });
     child.stderr.on("data", (b) => { err += b; if (err.length > 20000) err = err.slice(-20000); });
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
     child.on("close", (code) => { clearTimeout(timer); resolve({ code, out, err }); });
@@ -107,17 +107,34 @@ function flatten(messages) {
 }
 
 const MODEL_OK = /^[\w.\-:\[\]]{1,80}$/;
-async function askClaude({ system, messages, model }, dir, signal) {
+async function askClaude({ system, messages, model }, dir, signal, onDelta) {
   const sp = path.join(dir, "system.txt");
   fs.writeFileSync(sp, system || "", "utf8");
-  const args = ["-p", "--output-format", "json", "--tools", "", "--no-session-persistence", "--system-prompt-file", sp];
+  const live = typeof onDelta === "function";
+  const args = ["-p", "--output-format", live ? "stream-json" : "json", ...(live ? ["--verbose", "--include-partial-messages"] : []), "--tools", "", "--no-session-persistence", "--system-prompt-file", sp];
   if (model) args.push("--model", model);
-  const r = await run("claude", args, flatten(messages), dir, signal);
-  let j = null;
-  try { j = JSON.parse(r.out.trim().split(/\r?\n/).pop()); } catch {}
+  let buf = "", last = null;
+  const onOut = live ? (chunk) => {
+    buf += chunk;
+    let k;
+    while ((k = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1);
+      if (!line) continue;
+      let ev; try { ev = JSON.parse(line); } catch { continue; }
+      if (ev.type === "result") last = ev;
+      const e = ev.type === "stream_event" && ev.event;
+      if (e && e.type === "content_block_delta" && e.delta) {
+        if (e.delta.type === "text_delta" && e.delta.text) onDelta({ d: e.delta.text });
+        else if (e.delta.type === "thinking_delta" && e.delta.thinking) onDelta({ think: e.delta.thinking.length });
+      }
+    }
+  } : null;
+  const r = await run("claude", args, flatten(messages), dir, signal, onOut);
+  let j = last;
+  if (!j) { try { j = JSON.parse(r.out.trim().split(/\r?\n/).pop()); } catch {} }
   if (j && !j.is_error && typeof j.result === "string") return j.result;
-  const why = (j && j.result) || r.err.trim() || r.out.trim() || `종료 코드 ${r.code}`;
-  throw new Error("Claude Code: " + why.slice(0, 600));
+  const why = (j && j.result) || r.err.trim() || (live ? "" : r.out.trim()) || `종료 코드 ${r.code}`;
+  throw new Error("Claude Code: " + String(why).slice(0, 600));
 }
 async function askCodex({ system, messages, model }, dir, signal) {
   const outFile = path.join(dir, "answer.txt");
@@ -136,7 +153,7 @@ async function askCodex({ system, messages, model }, dir, signal) {
 }
 
 let running = 0;
-async function chat(body, signal) {
+async function chat(body, signal, onDelta) {
   const engine = body.engine === "codex" ? "codex" : "claude";
   if (!EXE[engine]) throw Object.assign(new Error(engine === "claude"
     ? "이 PC에서 Claude Code(claude)를 찾지 못했어요. 설치하고 한 번 로그인한 뒤 연결 프로그램을 다시 켜 주세요."
@@ -149,7 +166,7 @@ async function chat(body, signal) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gongbang-sub-"));
   const started = Date.now();
   try {
-    const text = engine === "claude" ? await askClaude({ system: String(body.system || ""), messages, model }, dir, signal) : await askCodex({ system: String(body.system || ""), messages, model }, dir, signal);
+    const text = engine === "claude" ? await askClaude({ system: String(body.system || ""), messages, model }, dir, signal, onDelta) : await askCodex({ system: String(body.system || ""), messages, model }, dir, signal);
     if (signal && signal.aborted) throw new Error("멈췄어요");
     console.log(`[${new Date().toLocaleTimeString()}] ${engine} 답 ${text.length}자 (${Math.round((Date.now() - started) / 1000)}초)`);
     return text;
@@ -212,6 +229,18 @@ const server = http.createServer((req, res) => {
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(req, res, 400, { error: "요청을 읽지 못했어요" }); }
       const ac = new AbortController();
       res.on("close", () => { if (!res.writableFinished) { ac.abort(); console.log(`[${new Date().toLocaleTimeString()}] 멈춤 요청 → AI 작업을 끝냈어요`); } });
+      if (body.stream) {
+        // 한 줄씩 실시간으로 보내요(받은 글자·생각 중). 15초마다 빈 줄로 연결이 끊기지 않게 해요
+        const h = { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", vary: "Origin", "x-accel-buffering": "no" };
+        if (allowedOrigin(req.headers.origin)) h["access-control-allow-origin"] = req.headers.origin;
+        res.writeHead(200, h);
+        const line = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
+        const tick = setInterval(() => line({ tick: 1 }), 15000);
+        try { line({ text: await chat(body, ac.signal, line) }); }
+        catch (e) { console.warn("실패:", e.message); line({ error: e.message }); }
+        finally { clearInterval(tick); res.end(); }
+        return;
+      }
       try { send(req, res, 200, { text: await chat(body, ac.signal) }); }
       catch (e) { console.warn("실패:", e.message); send(req, res, e.status || 502, { error: e.message }); }
     });

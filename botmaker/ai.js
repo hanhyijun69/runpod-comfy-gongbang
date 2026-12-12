@@ -72,6 +72,11 @@ export function note(text, kind = 'info') {
   for (const f of activity.listeners) { try { f(); } catch {} }
 }
 export function setTask(name) { activity.task = name || ''; }
+// 진행 창의 지금 상태 한 줄(기록에는 안 남겨요)
+export function progress(text) {
+  activity.live = text;
+  for (const f of activity.listeners) { try { f(); } catch {} }
+}
 const providerName = (settings) => (settings.provider === 'sub'
   ? `내 구독 ${settings.subEngine === 'codex' ? 'Codex' : 'Claude'}`
   : `버텍스 ${(settings.model || '').trim()}`);
@@ -90,9 +95,11 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
     if (p === 'vertex') out = await vertexChat(settings, system, user, maxTokens);
     else if (p === 'sub') out = await subChat(settings, system, user);
     else throw new Error('AI 연결을 먼저 설정해 주세요');
+    activity.live = '';
     note(`📩 답 받음 ${kchars(out.length)} · ${Math.round((Date.now() - t0) / 1000)}초`);
     return out;
   } catch (e) {
+    activity.live = '';
     if (signal().aborted || e.name === 'AbortError') throw stopped();
     note('⚠️ ' + (e.message || e), 'error');
     throw e;
@@ -123,12 +130,47 @@ async function subChat(settings, system, user) {
       signal: signal(),
       method: 'POST',
       headers: relayHeaders(settings, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages }),
+      body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages, stream: true }),
     });
   } catch (e) { if (signal().aborted) throw stopped(); throw new Error(RELAY_DOWN); }
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(j.error || '구독 연결 오류 ' + res.status);
-  return j.text || '';
+  if (!/ndjson/.test(res.headers.get('content-type') || '')) {
+    // 옛 연결 프로그램: 다 끝나야 한 번에 와요
+    progress('⏳ PC의 AI가 쓰는 중 (옛 연결 프로그램이라 글자 수는 끝나야 보여요)');
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || '구독 연결 오류 ' + res.status);
+    return j.text || '';
+  }
+  // 새 연결 프로그램: 한 줄씩 실시간으로 와요
+  let text = '', final = null, err = '', thought = 0;
+  progress('⏳ PC의 AI가 생각을 시작했어요');
+  try {
+    const rd = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, k).trim();
+        buf = buf.slice(k + 1);
+        if (!line) continue;
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (typeof ev.d === 'string') text += ev.d;
+        if (typeof ev.think === 'number') thought += ev.think;
+        if (typeof ev.text === 'string') final = ev.text;
+        if (ev.error) err = ev.error;
+        progress(text ? `📥 답 받는 중 ${kchars(text.length)}` : thought ? `🤔 생각하는 중 (${kchars(thought)})` : '⏳ PC의 AI가 쓰는 중');
+      }
+    }
+  } catch (e) {
+    if (signal().aborted) throw stopped();
+    if (text) return text; // 끊겼어도 받은 데까지 (JSON이면 이어 받기가 나머지를 채워요)
+    throw new Error(NET_FAIL);
+  }
+  if (err) throw new Error(err);
+  return final != null ? final : text;
 }
 
 // 글자수(출력 길이) 제한: 모델이 허락하는 최대로 보내고, 그래도 끊기면 이어서 받아 붙여요
@@ -139,17 +181,50 @@ const CONTINUE_ASK = '답이 길이 제한으로 끊겼어. 앞에 쓴 내용은
 async function vertexChat(settings, system, user, _maxTokens) {
   const turns = Array.isArray(user) ? [...user] : [{ role: 'user', text: user }];
   let out = '';
-  for (let i = 0; i <= MAX_CONTINUE; i++) {
+  let netFails = 0;
+  for (let i = 0; i <= MAX_CONTINUE + 2; i++) {
     checkStop();
-    const { text, cut } = await vertexOnce(settings, system, i ? [...turns, { role: 'assistant', text: out }, { role: 'user', text: CONTINUE_ASK }] : turns);
-    out += text;
-    if (!cut) return out;
-    if (i < MAX_CONTINUE) note(`✂️ 길이 제한에 걸려서 이어 받는 중 (${i + 1}/${MAX_CONTINUE})`);
+    const ask = out ? [...turns, { role: 'assistant', text: out }, { role: 'user', text: CONTINUE_ASK }] : turns;
+    const r = await vertexOnce(settings, system, ask, out.length);
+    out += out ? joinCut(out, r.text) : r.text;
+    if (r.net) {
+      // 폰 네트워크가 끊겼어요: 받은 데까지 살리고 다시 시도
+      if (++netFails > 2) throw new Error(NET_FAIL + (out ? ` (받은 ${kchars(out.length)}까지는 살렸지만 끝까지 못 받았어요)` : ''));
+      note(`📶 연결이 끊겨서 다시 시도해요 (${netFails}/2)${out ? ` · 받은 ${kchars(out.length)}부터 이어서` : ''}`);
+      await new Promise((res) => setTimeout(res, 1500));
+      continue;
+    }
+    if (!r.cut) return out;
+    if (i >= MAX_CONTINUE) return out;
+    note(`✂️ 길이 제한에 걸려서 이어 받는 중`);
   }
   return out;
 }
+const NET_FAIL = '인터넷 연결이 중간에 끊겼어요. 와이파이·데이터가 잘 잡히는지 보고 다시 눌러 주세요. 화면을 끄거나 다른 앱으로 가면 끊길 수 있어요';
 
-async function vertexOnce(settings, system, turns) {
+// 서버가 보내는 SSE(data: …) 줄을 하나씩 읽어요
+async function readSse(res, onData) {
+  const rd = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let k;
+    while ((k = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, k).trim();
+      buf = buf.slice(k + 1);
+      if (!line.startsWith('data:')) continue;
+      const d = line.slice(5).trim();
+      if (!d || d === '[DONE]') continue;
+      try { onData(JSON.parse(d)); } catch {}
+    }
+  }
+}
+
+// 실시간으로 받아요: 생각 중·받은 글자 수가 진행 창에 보이고, 연결이 끊겨도 받은 데까지 남아요
+async function vertexOnce(settings, system, turns, already = 0) {
   if (!settings.sa) throw new Error('설정에서 Vertex AI 서비스 계정 JSON을 넣어 주세요');
   const sa = settings.sa;
   const region = (settings.region || 'global').trim();
@@ -159,19 +234,20 @@ async function vertexOnce(settings, system, turns) {
   const isClaude = model.startsWith('claude');
   let url, body;
   if (isClaude) {
-    url = `${vertexBase(sa, region)}/publishers/anthropic/models/${model}:rawPredict`;
+    url = `${vertexBase(sa, region)}/publishers/anthropic/models/${model}:streamRawPredict`;
     body = {
       anthropic_version: 'vertex-2023-10-16',
       max_tokens: MAX_OUT_CLAUDE,
+      stream: true,
       system,
       messages: turns.map((t) => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: t.text })),
     };
   } else {
-    url = `${vertexBase(sa, region)}/publishers/google/models/${model}:generateContent`;
+    url = `${vertexBase(sa, region)}/publishers/google/models/${model}:streamGenerateContent?alt=sse`;
     body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
-      generationConfig: { maxOutputTokens: MAX_OUT_GEMINI, temperature: 0.9 },
+      generationConfig: { maxOutputTokens: MAX_OUT_GEMINI, temperature: 0.9, thinkingConfig: { includeThoughts: true } },
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
         .map((category) => ({ category, threshold: 'BLOCK_NONE' })),
     };
@@ -182,23 +258,61 @@ async function vertexOnce(settings, system, turns) {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  let res = await send();
-  let j = await res.json().catch(() => ({}));
-  // 옛 모델이라 최대 길이가 더 짧으면 그 모델 한도로 다시 보내요
-  if (res.status === 400 && /max_tokens|maxOutputTokens|output tokens/i.test(JSON.stringify(j))) {
-    const lim = Number((JSON.stringify(j).match(/(\d{3,6})(?![\s\S]*\d{3,6})/) || [])[1]) || 8192;
-    if (isClaude) body.max_tokens = Math.min(lim, MAX_OUT_CLAUDE); else body.generationConfig.maxOutputTokens = Math.min(lim, MAX_OUT_GEMINI);
+  let res;
+  try {
     res = await send();
-    j = await res.json().catch(() => ({}));
+    for (let fix = 0; fix < 2 && res.status === 400; fix++) {
+      const j = await res.json().catch(() => ({}));
+      const msg = JSON.stringify(j);
+      if (!isClaude && /thinking|includeThoughts/i.test(msg) && body.generationConfig.thinkingConfig) delete body.generationConfig.thinkingConfig; // 생각 안 하는 모델
+      else if (/max_tokens|maxOutputTokens|output tokens/i.test(msg)) {
+        // 옛 모델이라 최대 길이가 더 짧으면 그 모델 한도로 다시 보내요
+        const lim = Number((msg.match(/(\d{3,6})(?![\s\S]*\d{3,6})/) || [])[1]) || 8192;
+        if (isClaude) body.max_tokens = Math.min(lim, MAX_OUT_CLAUDE); else body.generationConfig.maxOutputTokens = Math.min(lim, MAX_OUT_GEMINI);
+      } else { res = { ok: false, status: 400, json: async () => j }; break; }
+      res = await send();
+    }
+  } catch (e) {
+    if (signal().aborted) throw stopped();
+    return { text: '', net: true };
   }
   if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
     const msg = (j.error && (j.error.message || j.error.status)) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || res.status;
     throw new Error('Vertex AI 오류: ' + msg);
   }
-  if (isClaude) return { text: (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''), cut: j.stop_reason === 'max_tokens' };
-  const cand = (j.candidates || [])[0];
-  if (!cand) throw new Error('AI가 답을 안 줬어요' + (j.promptFeedback ? ' (' + (j.promptFeedback.blockReason || '') + ')' : ''));
-  return { text: ((cand.content && cand.content.parts) || []).filter((x) => !x.thought).map((x) => x.text || '').join(''), cut: cand.finishReason === 'MAX_TOKENS' };
+  let text = '', thought = 0, cut = false, blocked = '', ended = false;
+  const show = () => progress(text ? `📥 답 받는 중 ${kchars(already + text.length)}` : thought ? `🤔 생각하는 중 (${kchars(thought)})` : '⏳ AI가 생각을 시작했어요');
+  show();
+  try {
+    await readSse(res, (ev) => {
+      if (isClaude) {
+        if (ev.type === 'content_block_delta' && ev.delta) {
+          if (ev.delta.type === 'text_delta') text += ev.delta.text || '';
+          else if (ev.delta.type === 'thinking_delta') thought += (ev.delta.thinking || '').length;
+        } else if (ev.type === 'message_delta' && ev.delta) { cut = ev.delta.stop_reason === 'max_tokens'; ended = true; }
+        else if (ev.type === 'message_stop') ended = true;
+        else if (ev.type === 'error') throw new Error('Vertex AI 오류: ' + ((ev.error && ev.error.message) || ''));
+      } else {
+        if (ev.error) throw new Error('Vertex AI 오류: ' + (ev.error.message || ev.error.status || ''));
+        const cand = (ev.candidates || [])[0];
+        if (!cand) { if (ev.promptFeedback && ev.promptFeedback.blockReason) blocked = ev.promptFeedback.blockReason; return; }
+        for (const part of (cand.content && cand.content.parts) || []) {
+          if (part.thought) thought += (part.text || '').length;
+          else text += part.text || '';
+        }
+        if (cand.finishReason) { ended = true; cut = cand.finishReason === 'MAX_TOKENS'; if (!['STOP', 'MAX_TOKENS'].includes(cand.finishReason) && !text) blocked = cand.finishReason; }
+      }
+      show();
+    });
+  } catch (e) {
+    if (signal().aborted) throw stopped();
+    if (/^Vertex AI 오류/.test(e.message)) throw e;
+    return { text, net: true };
+  }
+  if (!ended && !blocked) return { text, net: true }; // 끝 표시 없이 끊겼어요
+  if (blocked && !text) throw new Error('AI가 답을 안 줬어요 (' + blocked + ')');
+  return { text, cut };
 }
 
 // AI 답에서 JSON 꺼내기 (조금 깨졌거나 끝이 잘려도 최대한 살려요)
