@@ -329,3 +329,6 @@ header.top .btn.play { color: #5b46d6; font-weight: 700; }
 .pf-cell figcaption { font-size: 12px; color: var(--dim); margin-top: 3px; }
 .pf-more { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; }
 .pf-more img { height: 72px; border-radius: 8px; flex: none; cursor: zoom-in; }
+/* 가로로 넓은 그림(용을 탄 전신 등)은 한 줄을 다 써서 크게 */
+.pf-cell.wide { grid-column: 1 / -1; }
+.pf-cell.wide img { aspect-ratio: auto; height: auto; }
