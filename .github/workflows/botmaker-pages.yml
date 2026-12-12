@@ -26,6 +26,13 @@ jobs:
           node-version: 22
       - name: 리스 엔진 묶기 (RisuAI 원본, 시험 대화용)
         run: bash botmaker/engine/build.sh
+      - name: 새 버전 표시 (폰 브라우저가 옛 파일을 쓰지 않게)
+        run: |
+          V="$(date -u +%m%d-%H%M)-${GITHUB_SHA::7}"
+          cd botmaker
+          sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g; s#import\('\./risu/risu-engine\.js'\)#import('./risu/risu-engine.js?v=$V')#g; s#__GB_VERSION__#$V#g" *.js
+          sed -i -E "s#src=\"app\.js\"#src=\"app.js?v=$V\"#; s#href=\"style\.css\"#href=\"style.css?v=$V\"#" index.html
+          grep -c "?v=$V" app.js index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

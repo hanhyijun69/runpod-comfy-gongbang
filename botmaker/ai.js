@@ -101,6 +101,7 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
   } catch (e) {
     activity.live = '';
     if (signal().aborted || e.name === 'AbortError') throw stopped();
+    if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) e = new Error(NET_FAIL);
     note('⚠️ ' + (e.message || e), 'error');
     throw e;
   } finally { activity.running--; for (const f of activity.listeners) { try { f(); } catch {} } }
