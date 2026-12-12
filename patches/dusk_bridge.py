@@ -16,6 +16,7 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
   GET  /api/dusk/style               기본 그림체와 그림체 목록
   POST /api/dusk/style               {style_preset: 이름 또는 id} 기본 그림체로 저장 ('' 이면 해제)
   (그림 맡길 때 options.style_preset 으로 한 번만 다른 그림체를 쓸 수도 있다)
+  그림체에 LoRA 를 붙이려면 data/dusk/style_loras.json 에 {"그림체 이름": [{"lora_path", "str", "trigger"}]}
 그림은 원래 경로 /api/asset_mode/characters/{c}/outfits/{o}/expressions/{e}/images/{file} 로 받는다.
 (런팟 8080 에서는 설정 서버 통로 /api/asset/asset_mode/... 로 받는다.)
 
@@ -291,6 +292,24 @@ def register(server) -> None:
         settings = preset.get("settings") or {}
         return {**(settings.get("defaults") or {}), **(settings.get("values") or {})}
 
+    style_lora_file = Path(data_root()) / "dusk" / "style_loras.json"
+
+    def style_loras(preset: dict) -> list[dict]:
+        try:
+            table = json.loads(style_lora_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except Exception:
+            traceback.print_exc()
+            return []
+        raw = table.get(preset.get("id")) or table.get(preset.get("name")) or []
+        out = []
+        for x in raw if isinstance(raw, list) else []:
+            if isinstance(x, dict) and isinstance(x.get("lora_path"), str) and x["lora_path"]:
+                out.append({"lora_path": x["lora_path"], "str": float(x.get("str", 1.0)),
+                            "BASE": str(x.get("BASE") or "anima"), "trigger": str(x.get("trigger") or "")})
+        return out
+
     def apply_style(body: dict, item: dict, style_name: str) -> tuple[list[str], list[str]]:
         """그림체를 생성 본문에 얹고, 프롬프트에 더할 태그·네거티브에 더할 태그를 돌려준다."""
         preset = find_style(style_name)
@@ -299,6 +318,12 @@ def register(server) -> None:
                 print(f"[DUSK] 그림체 '{style_name}' 를 찾지 못해 공방 기본값으로 그립니다", flush=True)
             return [], []
         values = style_values(preset)
+        # 그림체 프리셋에는 LoRA 를 담을 수 없어서(공방 검사), data/dusk/style_loras.json 에
+        # {"그림체 이름 또는 id": [{"lora_path", "str", "trigger"?}]} 로 따로 적어 두면 같이 건다.
+        loras = style_loras(preset)
+        if loras and "lora_activate" not in body and "lora_data" not in body:
+            body["lora_activate"] = True
+            body["lora_data"] = json.dumps({"list": loras}, ensure_ascii=False)
         for key in ("artist_preset", "anima_artist_preset", "quality_preset", "anima_quality_preset",
                     "negative_preset", "anima_negative_preset", "background_preset", "asset_workflow_type"):
             if isinstance(values.get(key), str) and values[key] and key not in body:
