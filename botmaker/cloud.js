@@ -155,3 +155,7 @@ export const playPut = (s, p) => rpc(s, 'bm_play_put', { p_id: p.id, p_bot: p.bo
 export const playDelete = (s, id) => rpc(s, 'bm_play_delete', { p_id: id, p_updated: Date.now() });
 export const kvGet = (s, key) => rpc(s, 'bm_kv_get', { p_key: key });
 export const kvPut = (s, key, updated, data) => rpc(s, 'bm_kv_put', { p_key: key, p_updated: updated, p_data: data });
+// 플레이 삽화 파일 (botmaker_blobs 에 'play:<이야기 id>' 묶음으로)
+export const playBlobPut = async (s, playId, key, blob) => rpc(s, 'bm_blob_put', { p_id: 'play:' + playId, p_key: key, p_type: blob.type || '', p_size: blob.size, p_b64: await b64of(blob) });
+export const playBlobGet = async (s, playId, key) => { const r = await rpc(s, 'bm_blob_get', { p_id: 'play:' + playId, p_key: key }); return r && r.b64 ? blobOf(r.b64, r.type) : null; };
+export const playBlobKeep = (s, playId, keys) => rpc(s, 'bm_blob_keep', { p_id: 'play:' + playId, p_keys: keys });

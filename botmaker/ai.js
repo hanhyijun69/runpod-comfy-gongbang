@@ -566,7 +566,13 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - 문서를 지워야 하면(잘못 만든 것) {"name":"...","delete":true}.
 3) "events": 이번 대화에서 실제로 일어난 일을 시간순 한 줄씩(누가·무엇을·결과). 사소한 잡담은 빼고 1~4줄.
 "참고용 앞 대화"는 맥락 파악용이야. 거기 나온 일은 이미 기록됐으니 다시 적지 마. 사용자의 요청·바람은 실제로 일어나기 전엔 사건이 아니야.
-JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."]}`;
+4) "looks": 이번 대화로 겉모습이 바뀐 인물만. 삽화를 그릴 때 쓰니 정확히 적어. 바뀐 인물은 아래 칸을 "지금 기준 전체"로 다시 써(예전 기록에 이어서).
+- "perm": 다시 돌아오지 않는 몸의 변화만. 잘린 팔·다리, 의수·기계 팔·기계 눈, 흉터, 실명·안대, 각성으로 바뀐 눈·머리색, 문신·각인, 나이 듦, 영구 변신. 예전 기록의 perm은 이야기에서 분명히 되돌려졌을 때(재생·치료 등)만 빼고, 아니면 반드시 그대로 이어 적어.
+- "form": 지금 변신·각성 상태일 때만(풀리면 빈 문자열).
+- "outfit": 지금 입고 있는 옷·장비·무기. 갈아입으면 통째로 바꿔.
+- "temp": 곧 사라질 상태. 피범벅, 흙투성이, 젖음, 붕대, 찢어진 옷, 땀, 멍. 씻거나 치료받거나 시간이 지나면 빈 문자열로.
+- 각 칸은 {"ko":"한국어 한 줄","tags":"영어 Danbooru 태그, 쉼표로"}. tags 예: "missing left arm, mechanical right arm, prosthetic arm", "scar across face, eyepatch", "cybernetic eye, glowing left eye", "blood on face, blood on clothes, torn clothes", "black combat suit, katana".
+JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
@@ -602,3 +608,14 @@ export const PLAY_SIM_PROMPT = `너는 살아 있는 세계를 굴리는 시뮬�
 - 3인칭 작가 시점. 묘사는 오감으로 촘촘하게, 문단은 3~6개.
 - 인물의 말은 반드시 "큰따옴표", 속생각은 '작은따옴표'로 쓴다. 나머지는 묘사다.
 - {{user}}의 대사·행동을 대신 쓰지 않는다. {{user}}가 끼어들 여지를 남기고 장면 한가운데서 멈춘다. 앞뒤 해설·요약·선택지 목록은 붙이지 않는다.`;
+
+// ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
+export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
+- "who": 그림의 중심 인물 한 명(주어진 인물 목록의 이름 그대로). 인물이 안 나오는 풍경·사물 장면이면 빈 문자열.
+- "appearance": 그 인물의 기본 외형 태그에 "지금 모습"을 반영해 고친 최종 외형 태그. 영구 변화(perm)·변신(form)과 부딪히는 기본 태그는 빼거나 바꿔(예: 왼팔을 잃었으면 missing left arm 을 넣고, 눈이 기계가 됐으면 눈 색 태그를 고쳐). 얼굴·머리처럼 안 바뀐 것은 기본 태그 그대로 둬.
+- "outfit": 지금 입은 옷·장비 태그(지금 모습의 outfit이 있으면 그것, 없으면 기본 옷차림) + 일시 상태(temp) 태그.
+- "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
+- "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
+- "caption": 그림 설명 한국어 한 줄.
+- 영어 Danbooru 태그만 쓰고 문장은 쓰지 마. 장면에 없는 것은 지어내지 마. 선정적인 태그는 넣지 마.
+JSON만 답해: {"who":"","appearance":"","outfit":"","scene":"","size":"portrait","caption":""}`;
