@@ -2029,6 +2029,56 @@ async function playPromptPull() {
     await saveSettings();
   } catch (e) { console.warn('프롬프트 설정 받기 실패', e); }
 }
+// 🎨 공방 주소·비밀번호: 한 기기에서 넣으면 다른 기기에서도 쓰이게 내 클라우드에 같이 둬요 (podSync 를 켠 경우만)
+async function podPush() {
+  const s = state.settings;
+  s.podAt = Date.now(); await saveSettings();
+  if (!s.podSync || !cloud.configured(s)) return;
+  try { await cloud.kvPut(s, 'pod', s.podAt, { url: s.podUrl || '', password: s.podPassword || '' }); } catch (e) { cloudMark('bad', e.message); }
+}
+async function podPull() {
+  const s = state.settings;
+  if (!cloud.configured(s)) return false;
+  try {
+    const g = await cloud.kvGet(s, 'pod');
+    if (!g || !g.data || !g.data.url || g.updated <= (s.podAt || 0)) return false;
+    Object.assign(s, { podUrl: g.data.url, podPassword: g.data.password || '', podAt: g.updated, podSync: true });
+    await saveSettings();
+    return true;
+  } catch (e) { console.warn('공방 주소 받기 실패', e.message); return false; }
+}
+// 공방 연결 창: 플레이 화면 등에서 바로 열어요. 저장하기 전에 연결을 확인해요.
+function podSheet(onDone) {
+  const s = state.settings;
+  const hasCloud = cloud.configured(s);
+  const url = h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', inputmode: 'url', autocapitalize: 'off' });
+  const pw = h('input', { type: 'password', value: s.podPassword || '', placeholder: '공방 비밀번호' });
+  const sync = h('input', { type: 'checkbox', checked: hasCloud && s.podSync !== false });
+  const msg = h('p', { class: 'hint' }, '');
+  const c = sheet('🎨 공방 연결',
+    h('p', { class: 'hint' }, '삽화는 런팟 공방이 그려요. 주소와 비밀번호를 한 번만 넣으면 돼요. 공방(런팟)이 꺼져 있으면 삽화만 안 되고 이야기는 그대로 할 수 있어요.'),
+    h('label', { class: 'f' }, '공방 주소'), url,
+    h('label', { class: 'f' }, '공방 비밀번호'), pw,
+    hasCloud ? h('label', { class: 'chk', style: { marginTop: '10px' } }, sync, ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)') : h('p', { class: 'hint' }, '☁ 클라우드를 연결해 두면 한 번 넣은 주소를 다른 기기에서도 쓸 수 있어요.'),
+    msg,
+    h('div', { class: 'row', style: { marginTop: '10px' } },
+      h('button', { class: 'btn primary', onclick: async (e) => {
+        const btn = e.currentTarget;
+        const u = url.value.trim().replace(/\/+$/, '');
+        if (!/^https?:\/\//.test(u)) { msg.textContent = '주소는 https:// 로 시작해야 해요.'; return; }
+        const next = { ...s, podUrl: u, podPassword: pw.value };
+        btn.disabled = true; msg.textContent = '공방에 연결해 보는 중…';
+        let ok = false, why = '';
+        try { await gb.health(next); ok = true; } catch (err) { why = err.message || String(err); }
+        btn.disabled = false;
+        if (!ok && !confirm(`공방에 연결하지 못했어요: ${why}\n\n공방이 꺼져 있거나 주소·비밀번호가 다를 수 있어요. 그래도 저장할까요?`)) { msg.textContent = '연결 실패: ' + why; return; }
+        Object.assign(s, { podUrl: u, podPassword: pw.value, podSync: hasCloud && sync.checked });
+        await podPush();
+        c(); toast(ok ? '🎨 공방에 연결했어요' : '저장했어요. 공방을 켠 뒤 다시 해 보세요', 4000);
+        if (ok && onDone) onDone();
+      } }, '연결 확인하고 저장'),
+      h('button', { class: 'btn', onclick: () => c() }, '취소')));
+}
 // 📜 옛 기억 찾기: 지금 말·직전 답과 글자(두 글자 묶음)가 많이 겹치는 오래된 사건 줄과 옛 대화 원문을 골라요.
 // 요약으로 뭉개진 아주 오래전 일도, 이름·물건·장소가 다시 나오면 그때의 원래 기록을 꺼내 와요.
 const bigrams = (t) => { const s = String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' '); const out = new Set(); for (const w of s.split(' ')) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); return out; };
@@ -2201,7 +2251,11 @@ img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8
 mark{background:none;color:#ffd866} .wait{color:#a9a3c9;display:flex;align-items:center;gap:8px;flex-wrap:wrap} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}
 @media (min-width:900px){.body{font-size:17px;line-height:1.9;padding:14px 20px} .who{font-size:13px} .m{margin-bottom:18px}}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid #8f7bff;border-right-color:transparent;border-radius:50%;animation:gbs .8s linear infinite;flex:none} @keyframes gbs{to{transform:rotate(360deg)}}
-button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px}
+button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
+.illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
+.illhint{font-size:11.5px;color:#7f79a8;text-align:center;margin-top:2px}
+@media (min-width:900px){.illstrip>*{flex-basis:44%}}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
 .illsteps{display:flex;gap:4px;margin-top:8px} .illsteps span{flex:1;text-align:center;font-size:11px;padding:3px 0;border-radius:6px;background:#23232d;color:#6f6c86;border:1px solid #34343f}
 .illsteps span.on{background:#2b2550;color:#b9adff;border-color:#4a4470} .illsteps span.now{background:#4b3fb0;color:#fff;border-color:#6d5fe0}
@@ -2253,7 +2307,7 @@ async function playHome() {
   await saveNow();
   let cloudNote = '';
   if (cloud.configured(state.settings)) {
-    try { await Promise.all([playCloudMerge(b.id), playPromptPull()]); cloudNote = '☁️ 이야기가 클라우드에 저장돼서 다른 기기에서도 이어 할 수 있어요.'; }
+    try { await Promise.all([playCloudMerge(b.id), playPromptPull(), podPull()]); cloudNote = '☁️ 이야기가 클라우드에 저장돼서 다른 기기에서도 이어 할 수 있어요.'; }
     catch (e) { cloudNote = '☁️ 클라우드에 못 닿았어요. 이 기기에 있는 이야기만 보여요.'; }
   } else cloudNote = '이야기는 이 기기에만 저장돼요. ⚙ 설정에서 ☁️ 클라우드를 연결하면 폰·PC에서 같이 써요.';
   const list = await playList(b.id);
@@ -2342,6 +2396,7 @@ async function playScreen(p, fresh) {
     put(
       h('h3', {}, '🎨 삽화'),
       good.length ? h('img', { class: 'ps-big', src: good[0][1], title: good[0][0].caption || '', onclick: () => illustSheet(good[0][0]) }) : h('p', { class: 'ps-dim' }, state.settings.podUrl ? '아직 삽화가 없어요. 아래 🎨 삽화를 누르면 방금 장면을 그려요.' : '삽화는 런팟 공방이 켜져 있을 때 그릴 수 있어요.'),
+      !state.settings.podUrl ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podSheet(() => status()) }, '🎨 공방 연결하기')) : '',
       good.length && good[0][0].caption ? h('p', { class: 'ps-cap' }, good[0][0].caption) : '',
       good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => h('img', { src: u, title: x.caption || '', onclick: () => illustSheet(x) }))) : '',
       h('h3', {}, '📍 지금 상황'),
@@ -2367,9 +2422,9 @@ async function playScreen(p, fresh) {
   const illLine = (x) => `${x.stage || '준비하는 중'} · ${Math.max(0, Math.round((Date.now() - (x.t0 || Date.now())) / 1000))}초`;
   const illBox = (x) => {
     if (x.state === 'error') return h('div', { class: 'illwait err' }, h('div', {}, `🎨 삽화를 못 그렸어요: ${x.error || '알 수 없는 문제'}`),
-      h('div', { class: 'illbtns' }, h('button', { class: 'gsw', onclick: () => { p.illust = p.illust.filter((y) => y !== x); illustrate(x.at); } }, '↻ 다시 그리기'),
+      h('div', { class: 'illbtns' }, h('button', { class: 'gsw', onclick: () => { p.illust = p.illust.filter((y) => y !== x); illustrate(x.at, false, true); } }, '↻ 다시 그리기'),
         h('button', { class: 'gsw', onclick: async () => { p.illust = p.illust.filter((y) => y !== x); await playSave(p); draw(); } }, '지우기')));
-    return h('div', { class: 'illwait', 'data-ill': x.id }, h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + illLine(x))),
+    return h('div', { class: 'illwait', 'data-ill': x.id }, h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + illLine(x)), h('button', { class: 'gsw stop', title: '이 그림 그만 그리기', onclick: () => cancelIll(x) }, '✕ 취소')),
       h('div', { class: 'illsteps' }, ILL_STEPS.map((n, i) => h('span', { class: i < (x.step || 0) ? 'on' : i === (x.step || 0) ? 'now' : '' }, n))),
       x.caption ? h('div', { class: 'illcap' }, x.caption) : '');
   };
@@ -2408,7 +2463,11 @@ async function playScreen(p, fresh) {
         const url = await illustUrl(x);
         picEls.push(url ? h('img', { class: 'ill', src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }) : illBox(x));
       }
-      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c'), 'data-idx': String(idx) }, who, body, picEls);
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c'), 'data-idx': String(idx) }, who, body,
+        (() => { // 다 그린 그림은 옆으로 넘겨 보는 묶음으로, 그리는 중인 카드는 그 아래에 차례로
+          const done = picEls.filter((el) => el.tagName === 'IMG'), rest = picEls.filter((el) => el.tagName !== 'IMG');
+          return [done.length > 1 ? [h('div', { class: 'illstrip' }, done), h('div', { class: 'illhint' }, `삽화 ${done.length}장 · 옆으로 넘겨 보세요`)] : done, rest];
+        })());
     };
     const start = Math.max(0, msgs.length - shown);
     if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
@@ -2468,36 +2527,69 @@ async function playScreen(p, fresh) {
     return (hit.length ? hit : all).slice(0, 8);
   };
   let drawing = 0;
-  const illustrate = async (idx, quiet) => {
-    if (!state.settings.podUrl) { if (!quiet) toast('삽화는 런팟 공방이 켜져 있어야 해요. 홈 ⚙ 설정에서 공방 주소를 넣어 주세요', 7000); return; }
+  const illustrate = async (idx, quiet, single) => {
+    if (!state.settings.podUrl) await podPull(); // 다른 기기에서 넣어 둔 공방 주소가 있으면 받아 와요
+    if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
     const msgs = E.messages();
     if (idx == null) idx = msgs.length - 1;
     const scene = idx < 0 ? String(greeting() || '') : String((msgs[idx] || {}).data || '');
     if (!scene.trim()) return;
-    const x = { id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 장면을 그릴지 고르는 중' };
-    p.illust.push(x); drawing++;
-    plog('🎨 삽화 시작: 어떤 장면을 그릴지 고르는 중');
+    // 같은 장면을 두 번 맡기지 않아요
+    if (p.illust.some((y) => y.at === idx && y.state === 'wait')) { if (!quiet) toast('이 장면은 이미 그리는 중이에요'); return; }
+    const want = single ? 1 : Math.min(6, Math.max(1, p.opts.illustCount || 3));
+    const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 장면을 그릴지 고르는 중' }));
+    p.illust.push(...xs); drawing += want;
+    plog(`🎨 삽화 ${want}장 시작: 어떤 순간을 그릴지 고르는 중`);
     await draw(); status();
+    let shots = [], cast = [];
     try {
       const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((m) => clip(msgText(m, b, user), 500)).join('\n');
       const plainScene = scene.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ');
-      const cast = castForIllust(plainScene + '\n' + before);
+      cast = castForIllust(plainScene + '\n' + before);
       const castText = cast.map((c) => {
         const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
         const st = (p.mem.looks || {})[c.name];
         return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
       }).join('\n\n');
-      const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}`, { maxTokens: 1500 });
-      const who = cast.find((c) => c.name === String(j.who || '').trim());
+      const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
+      shots = (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
+      if (!shots.length) throw new Error('그릴 장면을 못 골랐어요');
+    } catch (e) {
+      const why = e.stopped ? '멈췄어요' : (e.message || String(e));
+      for (const x of xs) { x.state = 'error'; x.error = why; }
+      // 실패 카드는 하나만 남겨요
+      p.illust = p.illust.filter((y) => !xs.slice(1).includes(y));
+      plog('🎨 삽화 실패: ' + why, 'error');
+      if (!quiet) toast('🎨 ' + why, 7000);
+    }
+    // 고른 장면이 적으면 남는 자리는 치워요
+    p.illust = p.illust.filter((y) => !xs.slice(Math.max(shots.length, 1)).includes(y));
+    await Promise.all(xs.map(async (x, i) => {
+      try { if (shots[i] && !x.cancel && x.state === 'wait') await drawShot(x, shots[i], cast, quiet); }
+      finally { drawing--; }
+    }));
+    if (host.isConnected) { await playSave(p); await draw(); status(); }
+  };
+  // ✕ 취소: 그리던 것을 멈추고(공방에 맡긴 뒤면 공방 작업도 취소) 카드를 치워요
+  const cancelIll = async (x) => {
+    x.cancel = true;
+    if (x.jid) gb.cancelJob(state.settings, x.jid).catch(() => {});
+    p.illust = p.illust.filter((y) => y !== x);
+    plog('🎨 삽화 취소' + (x.caption ? ` — ${x.caption}` : ''));
+    await playSave(p); await draw(); status();
+  };
+  const drawShot = async (x, sh, cast, quiet) => {
+    try {
+      const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
-      x.who = who ? who.name : ''; x.caption = String(j.caption || '').trim();
-      x.tags = { appearance: String(j.appearance || lk.appearance || ''), outfit: String(j.outfit || ''), scene: String(j.scene || '') };
+      x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim();
+      x.tags = { appearance: String(sh.appearance || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
       try {
         // 전투·변신 모습으로 그릴 때는 그 모습의 그림(얼굴 우선)을 참조해요. 평소 대표 그림을 쓰면 투구·갑옷이 풀려 버려요 (실제 팟 시험)
-        const formName = normName(String(j.form || '').replace(/^\[|\]$/g, ''));
+        const formName = normName(String(sh.form || '').replace(/^\[|\]$/g, ''));
         const formImgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
@@ -2510,14 +2602,17 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
+      x.jid = jid;
+      if (x.cancel) { gb.cancelJob(state.settings, jid).catch(() => {}); return; }
       if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
       const character = who ? who.name : '장면';
       illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
       for (let n = 0; ; n++) {
         if (n > 150) throw new Error('너무 오래 걸려서 멈췄어요');
         await new Promise((res) => setTimeout(res, 4000));
+        if (x.cancel) return;
         if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; break; }
         const st = await gb.jobStatus(state.settings, jid);
         const it = (st.items || [])[0];
@@ -2534,12 +2629,12 @@ async function playScreen(p, fresh) {
         if ((it && it.state === 'error') || ['error', 'cancelled'].includes(st.state)) throw new Error((it && it.error) || '공방에서 그리지 못했어요');
       }
     } catch (e) {
+      if (x.cancel) return;
       x.state = 'error'; x.error = e.stopped ? '멈췄어요' : (e.message || String(e));
       plog('🎨 삽화 실패: ' + x.error, 'error');
       if (!quiet) toast('🎨 ' + x.error, 7000);
     }
-    drawing--;
-    if (host.isConnected) { await playSave(p); await draw(); status(); }
+    if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); }
   };
   const illustSheet = async (x) => {
     const url = await illustUrl(x);
@@ -2547,7 +2642,7 @@ async function playScreen(p, fresh) {
       x.caption && h('p', { class: 'hint' }, x.caption),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '8px' } },
         h('button', { class: 'btn small', onclick: async () => { const blob = await db.getKv(illKey(x)); if (blob) download(blob, safeName(`${p.title}_${x.who || '장면'}_${x.at + 1}`) + '.png'); } }, '💾 저장'),
-        h('button', { class: 'btn small ai', onclick: () => { c(); illustrate(x.at); } }, '↻ 이 장면 다시 그리기'),
+        h('button', { class: 'btn small ai', onclick: () => { c(); illustrate(x.at, false, true); } }, '↻ 이 장면 한 장 더 그리기'),
         h('button', { class: 'btn small danger', onclick: async () => { if (!confirm('이 삽화를 지울까요?')) return; p.illust = p.illust.filter((y) => y !== x); await db.setKv(illKey(x), null); await playSave(p); c(); draw(); } }, '지우기')),
       x.tags && h('details', { class: 'diff' }, h('summary', {}, '그림 태그 보기'), h('pre', {}, `외형: ${x.tags.appearance}\n옷·상태: ${x.tags.outfit}\n장면: ${x.tags.scene}`)));
   };
@@ -2582,7 +2677,7 @@ async function playScreen(p, fresh) {
     busyNow = false; send.disabled = false;
     await draw(); status();
     const mm = E.messages();
-    if (p.opts.illust === 'auto' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
+    if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
   };
   send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
@@ -2630,7 +2725,9 @@ async function playScreen(p, fresh) {
       h('h3', {}, '📰 세상 반응'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: b.buzz === true, onchange: async (e) => { b.buzz = e.target.checked; touch(); await saveNow(); p.snap = E.snapshot(); await reload(); await draw(); toast(b.buzz ? '다음 답부터 아래에 게시판·뉴스 반응이 붙어요' : '세상 반응을 껐어요'); } }), ' 답 아래에 그 시점의 게시판·뉴스 반응 붙이기 (봇 파일에도 들어가서 포켓리스에서도 나와요)'),
       h('h3', {}, '🎨 삽화'),
-      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust === 'auto', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
+      h('label', { class: 'f' }, '한 번에 그릴 장수'),
+      h('select', { onchange: async (e) => { p.opts.illustCount = Number(e.target.value); await playSave(p); } }, [3, 4, 5].map((n) => h('option', { value: n, selected: (p.opts.illustCount || 3) === n }, `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
       state.settings.podUrl && styleSel,
       h('h3', {}, '🎨 글자 색'),
@@ -2817,6 +2914,15 @@ async function playScreen(p, fresh) {
   };
   document.addEventListener('visibilitychange', onBack);
   try {
+    // 공방 주소: 다른 기기에서 넣어 둔 게 있으면 받고, 이 기기에만 있으면 다른 기기에서도 쓸지 한 번 물어요
+    podPull().then((got) => {
+      const st = state.settings;
+      if (got) { status(); return; }
+      if (st.podUrl && st.podSync === undefined && cloud.configured(st) && !st.podSyncAsked) {
+        st.podSyncAsked = true; saveSettings();
+        toast('🎨 이 기기의 공방 주소를 폰·다른 PC에서도 쓸까요?', 15000, ['네, 같이 쓰기', async () => { st.podSync = true; await podPush(); toast('이제 다른 기기에서도 공방이 연결돼요'); }]);
+      }
+    });
     if (b.buzz === undefined) { b.buzz = true; touch(); await saveNow(); } // ▶ 플레이를 처음 여는 봇은 📰 세상 반응을 켜 둬요
     await reload();
     if (fresh) await persist();
@@ -4566,9 +4672,10 @@ function settingsSheet() {
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
       h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.'),
       h('label', { class: 'f' }, '공방 주소'),
-      h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', oninput: (e) => { s.podUrl = e.target.value.trim(); saveSettings(); } }),
+      h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', oninput: (e) => { s.podUrl = e.target.value.trim(); saveSettings(); }, onchange: () => podPush() }),
       h('label', { class: 'f' }, '공방 비밀번호'),
-      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); } }),
+      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); }, onchange: () => podPush() }),
+      cloud.configured(s) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.podSync, onchange: (e) => { s.podSync = e.target.checked; podPush(); } }), ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)'),
       h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
         const btn = e.currentTarget; busy(btn, true);
         try { const r = await gb.health(s); toast('공방 연결됨 (' + (r.version || 'ok') + ')'); }
