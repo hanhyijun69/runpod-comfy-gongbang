@@ -450,10 +450,33 @@ function profileBody(text) {
     const head = line.match(/^\[([^\]]{1,30})\]\s*(.*)$/);
     const kv = line.match(/^([가-힣A-Za-z·\s]{1,10})\s*[:：]\s*(.+)$/);
     if (head) { out.push(h('div', { class: 'pf-h' }, head[1])); if (head[2]) out.push(h('p', { class: 'pf-p' }, head[2])); }
-    else if (kv) out.push(h('div', { class: 'pf-row' }, h('b', {}, kv[1].trim()), h('span', {}, kv[2])));
+    else if (kv) { const k = kv[1].trim(); const form = /^(전투|변신)/.test(k) ? ' form' : /^평소 모습/.test(k) ? ' calm' : ''; out.push(h('div', { class: 'pf-row' + form }, h('b', {}, (form === ' form' ? '⚔ ' : form ? '🧍 ' : '') + k), h('span', {}, kv[2]))); }
     else out.push(h('p', { class: 'pf-p' }, line));
   }
   return out;
+}
+// 복장별 그림 나누기: 기본 / 전투·변신 / 그 밖의 복장. 그림에 outfit(복장 이름)이 적혀 있으면 그대로, 없으면 이름으로 짐작해요.
+const isBattleName = (n) => /^(전투|변신)/.test(String(n || '').trim());
+const shotOf = (im) => im.shot || (/전신/.test(im.name) ? 'full' : 'face');
+function outfitSlots(b, l) {
+  const pics = picsOf(b, l).filter((im) => !/\(이전/.test(im.name));
+  const outfits = (lookOf(l).outfits || []).filter((o) => o && o.name);
+  const base = outfits[0] ? outfits[0].name : '평소';
+  const short = (n) => String(n).replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '').trim();
+  const which = (im) => {
+    if (im.outfit && (im.outfit === base || outfits.some((o) => o.name === im.outfit))) return im.outfit;
+    if (im.outfit) return im.outfit;
+    const hit = outfits.slice(1).find((o) => im.name.includes(o.name) || (short(o.name).length > 1 && im.name.includes(short(o.name))));
+    if (hit) return hit.name;
+    if (/전투|변신/.test(im.name)) return (outfits.find((o) => isBattleName(o.name)) || { name: '전투' }).name;
+    return base;
+  };
+  const names = [base, ...outfits.slice(1).map((o) => o.name)];
+  const by = new Map(names.map((n) => [n, []]));
+  for (const im of pics) { const n = which(im); if (!by.has(n)) by.set(n, []); by.get(n).push(im); }
+  const row = (n) => { const list = by.get(n) || []; const face = list.find((im) => shotOf(im) === 'face'); const full = list.find((im) => shotOf(im) === 'full'); return { name: n, face, full, more: list.filter((im) => im !== face && im !== full) }; };
+  const battleName = [...by.keys()].find(isBattleName);
+  return { pics, base: row(base), battle: battleName ? row(battleName) : null, extra: [...by.keys()].filter((n) => n !== base && n !== battleName).map(row) };
 }
 function profileSheet(l) {
   const b = state.bot;
@@ -461,9 +484,22 @@ function profileSheet(l) {
   const name = l ? l.name || '(이름 없음)' : b.name || '주인공';
   const tier = l && b.tiers && b.tiers.items && b.tiers.items[l.name];
   const strip = h('div', { class: 'pf-strip' }, pics.map((im, i) => h('figure', { onclick: () => zoomImage(pics, i) }, h('img', { src: blobUrl(im), alt: im.name }), h('figcaption', {}, im.name.replace(name + '_', '')))));
+  // 인물은 복장별 칸으로: 기본(얼굴·전신) → 전투(얼굴·전신) → 다른 복장 1, 2, 3…
+  const slots = l && kindOf(l) === 'person' && pics.length ? outfitSlots(b, l) : null;
+  const cell = (im, label) => (im
+    ? h('figure', { class: 'pf-cell', onclick: () => zoomImage(slots.pics, slots.pics.indexOf(im)) }, h('img', { src: blobUrl(im), alt: im.name }), h('figcaption', {}, label))
+    : h('figure', { class: 'pf-cell empty' }, h('div', {}, '아직 없음'), h('figcaption', {}, label)));
+  const fitRow = (r, title, cls) => h('div', { class: 'pf-fit ' + cls },
+    h('div', { class: 'pf-fit-h' }, title),
+    h('div', { class: 'pf-pair' }, cell(r.face, '얼굴'), cell(r.full, '전신')),
+    r.more.length ? h('div', { class: 'pf-more' }, r.more.map((im) => h('img', { src: blobUrl(im), alt: im.name, title: im.name, onclick: () => zoomImage(slots.pics, slots.pics.indexOf(im)) }))) : null);
+  const board = slots && h('div', { class: 'pf-fits' },
+    fitRow(slots.base, '🧍 기본 복장' + (/^(평소|기본)$/.test(slots.base.name) ? '' : ' · ' + slots.base.name), 'calm'),
+    slots.battle ? fitRow(slots.battle, '⚔ 전투 모습 · ' + slots.battle.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, ''), 'form') : null,
+    slots.extra.map((r, i) => fitRow(r, `${isBattleName(r.name) ? '⚔' : '👕'} 복장 ${i + 1} · ${r.name}`, isBattleName(r.name) ? 'form' : 'extra')));
   const close = sheet(`👤 ${name}`,
-    pics.length ? strip : h('div', { class: 'pf-none' }, '아직 그림이 없어요'),
-    pics.length > 1 && h('p', { class: 'hint', style: { textAlign: 'center' } }, '옆으로 밀면 다른 그림 · 누르면 크게 보여요'),
+    board || (pics.length ? strip : h('div', { class: 'pf-none' }, '아직 그림이 없어요')),
+    board ? h('p', { class: 'hint', style: { textAlign: 'center' } }, '그림을 누르면 크게 보여요') : pics.length > 1 && h('p', { class: 'hint', style: { textAlign: 'center' } }, '옆으로 밀면 다른 그림 · 누르면 크게 보여요'),
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '6px 0' } },
       l && h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
       tier && tier.tier && h('span', { class: 'tag' }, '🏆 ' + tier.tier),
@@ -557,9 +593,16 @@ function mapView() {
   vp.addEventListener('click', (e) => { if (justMoved) { e.stopPropagation(); e.preventDefault(); } }, true);
   vp.addEventListener('wheel', (e) => { e.preventDefault(); mapState.z = Math.min(2, Math.max(0.25, mapState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
   const zoom = (f) => { mapState.z = Math.min(2, Math.max(0.25, mapState.z * f)); apply(); };
+  // 처음 열 때는 화면 너비에 맞춰 보여 줘요 (폰에서 왼쪽이 잘려 보이지 않게)
+  if (!mapState.fitted) requestAnimationFrame(() => {
+    if (!plane.isConnected || !plane.offsetWidth) return;
+    mapState.fitted = true;
+    Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.45, Math.min(1, (vp.clientWidth - 16) / plane.offsetWidth)) });
+    apply();
+  });
   return h('div', { class: 'mapwrap' }, vp,
     h('div', { class: 'legend' }, h('span', { class: 'lg lit' }, '이번에 활성화'), h('span', { class: 'lg always' }, '언제나'), h('span', { class: 'lg idle' }, '키 대기'), h('span', { class: 'lg off' }, '꺼 둠')),
-    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 12, y: 12, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 24) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '전체')),
+    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 16) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '너비 맞춤')),
     h('div', { class: 'fab-row' }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
   );
 }
@@ -1211,7 +1254,7 @@ function drawSheet(target, era = null) {
       const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: (target && kindOf(target) !== 'person' && artStyleOf(state.bot, 'monster')) || artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
       if (ref && useRef.checked && !(await gb.supportsReference(state.settings))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
       const jobs = (await db.getKv('gbJobs')) || [];
-      jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
+      jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', outfit: osel.value, got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       close();
       toast(`공방에 ${r.total}장 맡겼어요`);
@@ -1272,12 +1315,13 @@ async function addDrawn(job, it, blob) {
   if (!b) return;
   const sc = gb.SCENES.find((x) => x.name === it.scene) || { kind: 'other' };
   let kind = 'other', name = job.era ? `${job.character}_${job.era}_${it.scene}` : `${job.character}_${it.scene}`;
+  if (job.outfit && !job.main && !/^(평소|기본)$/.test(job.outfit)) name += ` (${job.outfit})`;
   if (job.main && !job.era) {
     if (sc.kind === 'icon') { kind = b.images.some((x) => x.kind === 'icon') ? 'other' : 'icon'; name = kind === 'icon' ? '대표' : `${job.character}_대표`; }
     else if (sc.kind === 'emotion') { kind = 'emotion'; name = it.scene; }
   }
   const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-  b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob, who: job.character, main: !!job.main, era: job.era || '', ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
+  b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob, who: job.character, main: !!job.main, era: job.era || '', ...(job.outfit ? { outfit: job.outfit } : {}), ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
   b.updated = Date.now();
   if (live) { await saveNow(); redraw(); } else await db.putBot(b);
 }
@@ -2792,7 +2836,7 @@ async function drawPeople(b, list, picksMain, picksNpc, autoTags, progress = () 
       await saveNow();
       const outfit = (look.outfits[0] || { name: '평소' }).name;
       const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, style: artStyleOf(b, 'portrait'), meta: { bot: b.name } });
-      jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
+      jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', outfit, got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       sent++; total += r.total || scenes.length;
     } catch (e) { skipped.push(`${p.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
