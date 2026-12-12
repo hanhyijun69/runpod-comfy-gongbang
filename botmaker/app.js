@@ -574,13 +574,14 @@ const aiPanel = (() => {
   const draw = () => {
     const A = ai.activity;
     const last = A.log[A.log.length - 1];
-    if (!el) { el = h('button', { id: 'aipanel', class: 'aipanel', onclick: () => activitySheet() }); document.body.append(el); }
+    if (!el) { el = h('div', { id: 'aipanel', class: 'aipanel', onclick: () => activitySheet() }); document.body.append(el); }
     clearTimeout(hideT);
     if (A.running > 0) {
       if (!since) since = Date.now();
       const sec = Math.round((Date.now() - since) / 1000);
       el.className = 'aipanel';
-      el.replaceChildren(h('span', { class: 'spin' }), h('span', { class: 'aip-t' }, h('b', {}, (A.task || 'AI 작업') + ` · ${sec}초`), h('small', {}, last ? last.text : '준비 중…')));
+      el.replaceChildren(h('span', { class: 'spin' }), h('span', { class: 'aip-t' }, h('b', {}, (A.task || 'AI 작업') + ` · ${sec}초`), h('small', {}, last ? last.text : '준비 중…')),
+        h('button', { class: 'aip-stop', onclick: (e) => { e.stopPropagation(); ai.stopAll(); } }, '⏹ 멈추기'));
       el.hidden = false;
       if (!timer) timer = setInterval(draw, 1000);
     } else {
@@ -589,8 +590,9 @@ const aiPanel = (() => {
       const sec = Math.round((Date.now() - since) / 1000);
       since = 0;
       const bad = last && last.kind === 'error';
-      el.className = 'aipanel ' + (bad ? 'bad' : 'ok');
-      el.replaceChildren(h('span', {}, bad ? '⚠️' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')));
+      const stop = last && last.kind === 'stop';
+      el.className = 'aipanel ' + (bad ? 'bad' : stop ? '' : 'ok');
+      el.replaceChildren(h('span', {}, bad ? '⚠️' : stop ? '⏹' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : stop ? '멈춤' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')));
       el.hidden = false;
       hideT = setTimeout(() => { el.hidden = true; }, bad ? 12000 : 4000);
     }
