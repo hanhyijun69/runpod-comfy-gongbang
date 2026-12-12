@@ -445,7 +445,7 @@ const boardState = { x: 16, y: 56, z: innerWidth < 600 ? 0.75 : 1, linking: null
 function boardItems(b) {
   const bd = boardOf(b);
   const lore = b.lore.filter((l) => !groupIdOf(l) && !extOf(l).gongbang_era_rule && !extOf(l).gongbang_place_rule && !extOf(l).gongbang_links_rule
-    && (boardState.all || ['person', 'place'].includes(kindOf(l)) || bd.pos[bidOf(l)]));
+    && (boardState.all || ['person', 'place'].includes(kindOf(l))));
   const people = peopleFor(b);
   const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
   let auto = 0;
@@ -1010,6 +1010,12 @@ function setFace(im) {
   const era = im.era ? erasOf(b).find((e) => e.name === im.era) : null;
   if (im.era && !era) return toast(`연표에 "${im.era}" 시기가 없어요`, 5000);
   const look = era ? eraLookOf(lookOf(target), era) : lookOf(target);
+  if (im.face) { // 다시 누르면 얼굴 기준 풀기
+    im.face = false;
+    if (Number.isInteger(im.seed) && look.seed === im.seed) delete look.seed;
+    touch();
+    return toast(`${im.who} 얼굴 기준을 풀었어요`, 4000);
+  }
   if (Number.isInteger(im.seed)) look.seed = im.seed; else delete look.seed;
   const sameFace = (x) => x !== im && x.face && x.who === im.who && (x.era || '') === (im.era || '') && !!x.main === !!im.main;
   for (const x of b.images) if (sameFace(x)) x.face = false;
