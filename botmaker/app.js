@@ -2148,6 +2148,7 @@ const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k]
 function memLore(mem, recall = '') {
   const out = [];
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
+  out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
   const story = [];
   for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
@@ -2203,6 +2204,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
+    Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
+    mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
@@ -2248,7 +2251,23 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     if (!LOOK_PARTS.some(([k]) => cur[k] && (cur[k].ko || cur[k].tags))) delete mem.looks[name];
   }
   mem.eventAt ||= [];
-  for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; }
+  // 🗓 세계 연표: 사건마다 이야기 속 시점을 같이 적어 둬요
+  const when = String(j.when || '').trim().slice(0, 30);
+  if (when) mem.when = when;
+  mem.eventWhen ||= [];
+  for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || ''; }
+  // 👥 인물 근황: 나온 인물만 지금 기준으로 덮어써요 (오래 안 나온 인물은 마지막 근황이 그대로 남아요)
+  mem.cast ||= {};
+  for (const c of Array.isArray(j.cast) ? j.cast : []) {
+    let name = String((c && c.name) || '').trim();
+    if (!name) continue;
+    const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === name || (l.keys || []).includes(name)));
+    const wk = mem.wiki.find((y) => y.name === name || (y.keys || []).includes(name));
+    name = (lo && lo.name) || (wk && wk.name) || name;
+    const line = (v) => String(v || '').trim().slice(0, 80);
+    mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), at: to, when: when || mem.when || '' };
+  }
+  { const ks = Object.keys(mem.cast); if (ks.length > 400) ks.sort((x, y) => (mem.cast[x].at || 0) - (mem.cast[y].at || 0)).slice(0, ks.length - 400).forEach((k) => delete mem.cast[k]); }
   mem.recordedTo = to;
   // 사건이 20줄 쌓이면 한 장으로, 장이 10개 넘으면 오래된 6장을 한 부로
   while (mem.events.length - mem.chapteredTo >= 20) {
@@ -2273,6 +2292,22 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   }
 }
 
+// 삽화를 그 장면이 나오는 문단 바로 아래에 넣어요 (감독이 골라 준 본문 구절로 자리를 찾고, 못 찾으면 고르게 나눠요)
+const buzzWrapOf = (body) => [...body.querySelectorAll('div')].find((d) => d.firstElementChild && /^📡/.test(d.firstElementChild.textContent || ''));
+function placeIll(body, done) {
+  if (!done.length) return;
+  const wrap = buzzWrapOf(body);
+  const paras = [...body.querySelectorAll('p, li, blockquote')].filter((e) => !(wrap && wrap.contains(e)) && e.textContent.trim() && !e.querySelector('p'));
+  const norm = (t) => String(t || '').replace(/[\s"'“”‘’*_.,!?…]/g, '');
+  const lastAt = new Map();
+  done.forEach(({ x, el }, i) => {
+    const a = norm(x.anchor);
+    let t = a.length >= 4 ? (paras.find((e) => norm(e.textContent).includes(a)) || paras.find((e) => norm(e.textContent).includes(a.slice(0, 8)))) : null;
+    if (!t && paras.length) t = paras[Math.min(paras.length - 1, Math.floor(((i + 1) * paras.length) / (done.length + 1)))];
+    if (t) { (lastAt.get(t) || t).after(el); lastAt.set(t, el); }
+    else if (wrap) wrap.before(el); else body.append(el);
+  });
+}
 const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
@@ -2285,6 +2320,7 @@ button.gsw.more{margin-left:auto;padding:0 9px;font-size:15px;line-height:20px;o
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
+.m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
 .illhint{font-size:11.5px;color:#7f79a8;text-align:center;margin-top:2px}
 @media (min-width:900px){.illstrip>*{flex-basis:44%}}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
@@ -2439,6 +2475,8 @@ async function playScreen(p, fresh) {
       h('h3', {}, `📖 기억 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}`),
       h('div', { class: 'ps-btns' },
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
+        h('button', { class: 'btn small', onclick: () => timelineSheet() }, '🗓 연표'),
+        h('button', { class: 'btn small', onclick: () => castSheet() }, '👥 인물 근황'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
         h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
   };
@@ -2519,20 +2557,10 @@ async function playScreen(p, fresh) {
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
-      if (done.length) {
-        const wrap = [...body.querySelectorAll('div')].find((d) => d.firstElementChild && /^📡/.test(d.firstElementChild.textContent || ''));
-        const paras = [...body.querySelectorAll('p, li, blockquote')].filter((e) => !(wrap && wrap.contains(e)) && e.textContent.trim() && !e.querySelector('p'));
-        const norm = (t) => String(t || '').replace(/[\s"'“”‘’*_.,!?…]/g, '');
-        const lastAt = new Map();
-        done.forEach(({ x, el }, i) => {
-          const a = norm(x.anchor);
-          let t = a.length >= 4 ? (paras.find((e) => norm(e.textContent).includes(a)) || paras.find((e) => norm(e.textContent).includes(a.slice(0, 8)))) : null;
-          if (!t && paras.length) t = paras[Math.min(paras.length - 1, Math.floor(((i + 1) * paras.length) / (done.length + 1)))];
-          if (t) { (lastAt.get(t) || t).after(el); lastAt.set(t, el); }
-          else if (wrap) wrap.before(el); else body.append(el);
-        });
-      }
-      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c'), 'data-idx': String(idx) }, who, body, rest);
+      placeIll(body, done);
+      const cue = role === 'user' && idx >= 0 && /^\s*🎬/.test(String((msgs[idx] || {}).data || ''));
+      if (cue) who.firstChild.textContent = '🎬 작가 개입';
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') + (cue ? ' cue' : ''), 'data-idx': String(idx) }, who, body, rest);
     };
     const start = Math.max(0, msgs.length - shown);
     if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
@@ -2778,7 +2806,8 @@ async function playScreen(p, fresh) {
     }
     // 너무 오래전이라 사본이 없을 때: 그 뒤에 생긴 사건 줄만 빼고 알려요
     const ea = p.mem.eventAt || [];
-    if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); }
+    if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); if (p.mem.eventWhen) p.mem.eventWhen = p.mem.eventWhen.slice(0, keepN); }
+    for (const [k, c] of Object.entries(p.mem.cast || {})) if ((c.at || 0) > n) delete p.mem.cast[k];
     p.mem.recordedTo = n; p.mem.chapteredTo = Math.min(p.mem.chapteredTo || 0, p.mem.events.length);
     plog('📖 오래전 대화라 기억을 완전히 되돌리지 못했어요', 'error');
     toast('아주 오래전 대화를 바꿔서 기억을 다 되돌리지는 못했어요. ☰ 더보기 → 📖 이야기 기록에서 확인해 주세요', 9000);
@@ -2924,10 +2953,11 @@ async function playScreen(p, fresh) {
     info, host,
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
-    h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
+    h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn small', onclick: () => reroll() }, '↻ 다시 쓰기'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
+      h('button', { class: 'btn small', onclick: () => cueSheet() }, '🎬 개입'),
       h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
     h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
@@ -3068,10 +3098,180 @@ async function playScreen(p, fresh) {
   };
   // 다른 기기에서 이 이야기를 더 진행했으면, 이 화면으로 돌아왔을 때 알려 줘요
   // ☰ 더보기: 자주 안 쓰는 것은 여기 모아 화면을 단순하게
+  // ---------- 🗓 세계 연표 · 👥 인물 근황 · 🎬 작가 개입 · 📕 책으로 내보내기 ----------
+  const dayOf = (w) => { const d = /D\s*\+\s*\d+/i.exec(w || ''); return d ? d[0].replace(/\s/g, '').toUpperCase() : String(w || '').trim(); };
+  const timelineSheet = () => {
+    const m = p.mem; const ew = m.eventWhen || [];
+    const groups = []; let last = '';
+    m.events.forEach((e, i) => {
+      if (ew[i]) last = ew[i];
+      const day = dayOf(last) || '날짜를 적기 전';
+      let g = groups[groups.length - 1];
+      if (!g || g.day !== day) groups.push(g = { day, items: [] });
+      g.items.push({ e, t: last.replace(/D\s*\+\s*\d+/i, '').trim() });
+    });
+    let newest = true, q = '';
+    const list = h('div', { class: 'tl' });
+    const paint = () => {
+      const qq = q.trim().toLowerCase();
+      let gs = groups.map((g) => ({ day: g.day, items: qq ? g.items.filter((x) => (x.e + ' ' + g.day).toLowerCase().includes(qq)) : g.items })).filter((g) => g.items.length);
+      if (newest) gs = gs.slice().reverse();
+      const openN = qq ? 30 : 3;
+      list.replaceChildren(...(gs.length ? gs.map((g, gi) => h('details', { class: 'tl-day', open: gi < openN ? '' : null },
+        h('summary', {}, h('b', {}, g.day), h('span', {}, `${g.items.length}건`)),
+        h('ul', {}, g.items.map((x, k) => h('li', {}, x.t && (!k || g.items[k - 1].t !== x.t) ? h('span', { class: 'tl-t' }, x.t) : '', x.e)))))
+        : [h('p', { class: 'hint' }, qq ? '찾는 말이 들어간 사건이 없어요.' : '아직 적힌 사건이 없어요. 두 번 주고받을 때마다 일어난 일이 날짜와 함께 여기에 쌓여요.')]));
+    };
+    const ord = h('button', { class: 'btn small', onclick: () => { newest = !newest; ord.textContent = newest ? '최근 일부터 ⇅' : '처음부터 ⇅'; paint(); } }, '최근 일부터 ⇅');
+    sheet('🗓 세계 연표',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${m.when} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜`),
+      h('div', { class: 'row', style: { gap: '6px', marginBottom: '8px' } }, h('input', { class: 'grow', placeholder: '사건·인물 찾기', oninput: (e) => { q = e.target.value; paint(); } }), ord),
+      list);
+    paint();
+  };
+  const faceUrls = new Map();
+  const faceOf = (name) => {
+    if (faceUrls.has(name)) return faceUrls.get(name);
+    const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && x.blob && x.blob.size > 0);
+    const u = im ? URL.createObjectURL(im.blob) : '';
+    faceUrls.set(name, u);
+    return u;
+  };
+  const castSheet = () => {
+    const m = p.mem; const total = E.messages().length;
+    const names = [...new Set([...Object.keys(m.cast || {}), ...Object.keys(m.looks || {})])];
+    const seen = (n) => ((m.cast || {})[n] || {}).at || 0;
+    names.sort((x, y) => seen(y) - seen(x));
+    let q = '';
+    const list = h('div', { class: 'cast' });
+    const row = (k, v, cls) => (v ? h('div', { class: 'cast-row' + (cls ? ' ' + cls : '') }, h('span', {}, k), h('span', {}, v)) : '');
+    const paint = () => {
+      const qq = q.trim().toLowerCase();
+      const ns = names.filter((n) => !qq || (n + ' ' + JSON.stringify((m.cast || {})[n] || {})).toLowerCase().includes(qq));
+      list.replaceChildren(...(ns.length ? ns.map((n) => {
+        const c = (m.cast || {})[n] || {}; const lk = (m.looks || {})[n] || {};
+        const tier = b.tiers && b.tiers.items && b.tiers.items[n];
+        const tierName = tier && typeof tier === 'object' ? (tier.name || tier.tier || '') : (typeof tier === 'string' ? tier : '');
+        const wk = m.wiki.find((y) => y.name === n || (y.keys || []).includes(n));
+        const ago = c.at ? Math.max(0, Math.round((total - c.at) / 2)) : -1;
+        const dead = /사망|죽/.test(c.state || '');
+        const face = faceOf(n);
+        return h('div', { class: 'cast-card' + (dead ? ' dead' : '') },
+          h('div', { class: 'cast-top' }, face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1)),
+            h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
+              h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? c.when + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
+          row('📍 있는 곳', c.where), row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
+          row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
+          wk ? h('details', {}, h('summary', {}, '이야기 기록 보기'), h('p', { class: 'cast-wiki' }, wk.text)) : '');
+      }) : [h('p', { class: 'hint' }, qq ? '찾는 인물이 없어요.' : '아직 적힌 인물이 없어요. 두 번 주고받을 때마다 나온 인물의 근황이 여기에 적혀요.')]));
+    };
+    sheet('👥 인물 근황',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${names.length}명 · 최근에 나온 순서예요. 오래 안 나온 인물은 마지막 근황이 그대로 남아요.`),
+      names.length > 6 ? h('input', { style: { width: '100%', marginBottom: '8px' }, placeholder: '인물·장소 찾기', oninput: (e) => { q = e.target.value; paint(); } }) : '',
+      list);
+    paint();
+  };
+  const CUES = [
+    ['🌦 날씨·시간', ['비가 쏟아지기 시작한다', '짙은 안개가 낀다', '갑자기 정전이 된다', '시간이 흘러 밤이 된다', '다음 날 아침으로 넘어간다', '며칠이 지난다']],
+    ['⚡ 사건', ['가까운 곳에서 큰 폭발음이 들린다', '긴급 속보가 뜬다', '예상하지 못한 인물이 나타난다', '누군가에게 급한 연락이 온다', '상황이 갑자기 나빠진다', '숨겨져 있던 단서가 드러난다', '잠시 평온한 시간이 찾아온다']],
+  ];
+  const WHO_CUES = ['쓰러진다', '크게 다친다', '갑자기 나타난다', '자취를 감춘다', '무언가를 숨기고 있다', '중요한 결심을 한다', '숨은 힘이 깨어난다'];
+  const josa = (w) => { const c = String(w || '').trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 ? ((c - 0xac00) % 28 ? '이' : '가') : '이(가)'; };
+  const cueSheet = () => {
+    if (busyNow) return toast('답을 쓰는 중이에요. 끝나면 던져 주세요');
+    const st = state.settings; st.playCues ||= [];
+    let c = () => {};
+    const fire = (t) => { t = String(t || '').trim(); if (!t) return; c(); run('🎬 ' + t); };
+    const people = [...new Set([...Object.keys(p.mem.cast || {}), ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => l.name)])].filter(Boolean).slice(0, 60);
+    const whoSel = h('select', {}, people.map((n) => h('option', { value: n }, n)));
+    const custom = h('textarea', { rows: 2, placeholder: '예: 강 건너에서 두 번째 균열이 열린다' });
+    const keep = h('input', { type: 'checkbox' });
+    const mine = h('div', { class: 'cue-chips' });
+    const paintMine = () => mine.replaceChildren(...st.playCues.map((t, i) => h('span', { class: 'cue-mine' }, h('button', { class: 'cue', onclick: () => fire(t) }, t), h('button', { class: 'cue-x', title: '내 카드에서 빼기', onclick: () => { st.playCues.splice(i, 1); saveSettings(); paintMine(); } }, '✕'))));
+    paintMine();
+    c = sheet('🎬 작가 개입',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '누르면 그 일이 지금 장면에서 바로 일어나요. 내 말이나 행동이 아니라, 작가로서 세계에 던지는 사건이에요. 마음에 안 들면 그 메시지의 ⋯ 에서 지우면 기억도 되돌아가요.'),
+      ...CUES.map(([t, list]) => h('div', { class: 'cue-sec' }, h('h3', {}, t), h('div', { class: 'cue-chips' }, list.map((x) => h('button', { class: 'cue', onclick: () => fire(x) }, x))))),
+      people.length ? h('div', { class: 'cue-sec' }, h('h3', {}, '👤 인물에게'), h('div', { class: 'row', style: { gap: '6px', marginBottom: '6px' } }, whoSel),
+        h('div', { class: 'cue-chips' }, WHO_CUES.map((x) => h('button', { class: 'cue', onclick: () => fire(`${whoSel.value}${josa(whoSel.value)} ${x}`) }, x)))) : '',
+      st.playCues.length ? h('div', { class: 'cue-sec' }, h('h3', {}, '⭐ 내 카드'), mine) : '',
+      h('div', { class: 'cue-sec' }, h('h3', {}, '✏️ 직접 쓰기'), custom,
+        h('div', { class: 'row', style: { marginTop: '6px', gap: '8px', alignItems: 'center' } }, h('label', { class: 'grow', style: { fontSize: '13px' } }, keep, ' 내 카드로 저장'),
+          h('button', { class: 'btn primary', onclick: () => { const t = custom.value.trim(); if (!t) return toast('무슨 일이 일어나는지 적어 주세요'); if (keep.checked && !st.playCues.includes(t)) { st.playCues.unshift(t); st.playCues = st.playCues.slice(0, 20); saveSettings(); } fire(t); } }, '🎬 던지기'))));
+  };
+  const bookSheet = () => {
+    const pics = h('input', { type: 'checkbox', checked: true }); const mineToo = h('input', { type: 'checkbox', checked: true }); const buzzToo = h('input', { type: 'checkbox', checked: true });
+    const nPics = (p.illust || []).filter((x) => x.state === 'done').length;
+    const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' } }, '📕 책 만들기');
+    const c = sheet('📕 이야기 책으로 내보내기',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '지금까지의 이야기를 파일 하나(웹 페이지)로 묶어요. 어느 기기에서든 눌러서 열면 책처럼 읽을 수 있고, 인쇄나 PDF 저장도 돼요.'),
+      h('label', { class: 'chk' }, pics, ` 삽화 넣기 (${nPics}장)`), h('label', { class: 'chk' }, mineToo, ' 내가 쓴 말·작가 개입도 넣기'), h('label', { class: 'chk' }, buzzToo, ' 세상 반응(뉴스·게시판) 카드도 넣기'), go);
+    go.onclick = async () => {
+      go.disabled = true;
+      try { const blob = await bookBuild({ pics: pics.checked, mine: mineToo.checked, buzz: buzzToo.checked }, (t) => { go.textContent = t; }); download(blob, safeName(p.title || b.name) + ' - 책.html'); c(); toast('📕 책 파일을 내려받았어요'); }
+      catch (e) { toast('책을 못 만들었어요: ' + (e.message || e), 7000); go.disabled = false; go.textContent = '📕 책 만들기'; }
+    };
+  };
+  const bookBuild = async (o, say) => {
+    const msgs = E.messages(); const st = styleOf(b);
+    const esc = (t) => String(t || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const small = async (blob) => { // 책 파일이 너무 커지지 않게 그림을 줄여 넣어요
+      const bm = await createImageBitmap(blob); const k = Math.min(1, 1000 / bm.width);
+      const cv = h('canvas', { width: Math.round(bm.width * k), height: Math.round(bm.height * k) }); cv.getContext('2d').drawImage(bm, 0, 0, cv.width, cv.height);
+      return cv.toDataURL('image/jpeg', 0.84);
+    };
+    // 대화 번호 → 그때의 날짜 (기록할 때 적어 둔 시점)
+    const dayAt = []; { const ea = p.mem.eventAt || [], ew = p.mem.eventWhen || []; ea.forEach((at, i) => { if (ew[i]) dayAt.push([at, dayOf(ew[i])]); }); }
+    const out = []; let day = '', nPic = 0;
+    const first = greeting() ? -1 : 0;
+    for (let idx = first; idx < msgs.length; idx++) {
+      if ((idx - first) % 20 === 0) { say(`묶는 중… ${idx - first}/${msgs.length - first}`); await new Promise((r) => setTimeout(r)); }
+      const role = idx < 0 ? 'char' : msgs[idx].role;
+      const cue = role === 'user' && /^\s*🎬/.test(String(msgs[idx].data || ''));
+      if (role === 'user' && !o.mine) continue;
+      const d = (dayAt.filter(([at]) => at <= Math.max(0, idx)).slice(-1)[0] || [])[1] || '';
+      if (d && d !== day) { day = d; out.push(`<h2 class="day">${esc(d)}</h2>`); }
+      const body = h('div', { class: 'body chattext' });
+      body.innerHTML = await E.render(idx).catch(() => '');
+      body.querySelectorAll('script, button, style').forEach((e) => e.remove());
+      if (!o.buzz) { const wrap = buzzWrapOf(body); if (wrap) wrap.remove(); }
+      else body.querySelectorAll('[data-gb] span').forEach((e) => { if (/전문 보기|게시글 보기/.test(e.textContent) && !e.children.length) e.remove(); });
+      if (o.pics) {
+        const done = [];
+        for (const x of (p.illust || []).filter((y) => y.at === idx && y.state === 'done')) {
+          const blob = await db.getKv(illKey(x)); if (!blob) continue;
+          try { done.push({ x, el: h('img', { class: 'ill', src: await small(blob), alt: x.caption || '삽화' }) }); nPic++; } catch {}
+        }
+        placeIll(body, done);
+      }
+      if (!body.textContent.trim() && !body.querySelector('img')) continue;
+      out.push(`<section class="m ${role === 'user' ? (cue ? 'u cue' : 'u') : 'c'}">${role === 'user' && !cue ? `<div class="who">${esc(user)}</div>` : ''}${body.outerHTML}</section>`);
+    }
+    const bg = await E.background().catch(() => '');
+    const css = `html{background:#16161d}body{margin:0 auto;max-width:760px;padding:28px 18px 80px;background:#16161d;color:#e8e8f0;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.9;font-size:17px;overflow-wrap:anywhere}
+header{text-align:center;padding:12vh 0 10vh;border-bottom:1px solid #34343f;margin-bottom:36px}header h1{font-size:30px;margin:0 0 10px}header p{color:#a9a3c9;margin:4px 0;font-size:14px}
+h2.day{margin:44px 0 18px;font-size:15px;letter-spacing:.14em;color:#a9a3c9;text-align:center}h2.day:before,h2.day:after{content:" ── "}
+.m{margin:0 0 22px}.body p{margin:0 0 .9em}.who{font-size:12.5px;font-weight:700;color:#a9a3c9;margin-bottom:2px}
+.u .body{border-left:3px solid #6c5ce7;padding:2px 0 2px 14px;color:#cfcbe6}.u.cue .body{border:0;padding:0;text-align:center;font-style:italic;color:#a9a3c9}
+img{max-width:100%}img.ill{display:block;width:100%;height:auto;border-radius:12px;margin:10px 0 20px}mark{background:none;color:#ffd866}
+footer{margin-top:60px;text-align:center;color:#6f6c86;font-size:12.5px}
+@media print{html,body{background:#fff;color:#111}.u .body{color:#333}header p,h2.day,.who{color:#555}section{break-inside:avoid-page}}`;
+    const date = new Date().toLocaleDateString('ko-KR');
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.title || b.name)}</title><style>${css}${st.on ? colorCss(st) : ''}</style></head><body>${bg ? `<div>${bg}</div>` : ''}
+<header><h1>${esc(p.title || b.name)}</h1><p>${esc(b.name || '')}</p><p>${esc(date)} · 대화 ${msgs.length}개${nPic ? ` · 삽화 ${nPic}장` : ''}${p.mem.when ? ` · ${esc(p.mem.when)}까지` : ''}</p></header>
+${out.join('\n')}
+<footer>공방 봇 만들기 ▶ 플레이에서 내보낸 이야기</footer></body></html>`;
+    return new Blob([html], { type: 'text/html' });
+  };
   const moreSheet = () => {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
+      h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
+      h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
+      h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
       h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트'))));
