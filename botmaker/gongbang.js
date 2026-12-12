@@ -69,7 +69,8 @@ export async function supportsReference(s) {
   }
   return refSupport.get(key);
 }
-export async function startJob(s, { character, look, outfit, scenes, meta, seed, reference }) {
+// style: 이 봇의 그림체 이름(없으면 공방에 저장된 기본 그림체)
+export async function startJob(s, { character, look, outfit, scenes, meta, seed, reference, style }) {
   const ref = await refPayload(reference);
   const o = (look.outfits || []).find((x) => x.name === outfit) || { name: outfit || 'default', tags: '' };
   const fixed = Number.isInteger(seed) && seed >= 0 ? seed : null;
@@ -82,6 +83,7 @@ export async function startJob(s, { character, look, outfit, scenes, meta, seed,
       outfits: [{ name: o.name || 'default', tags: o.tags || '' }],
       scenes: scenes.map((sc) => ({ name: sc.name, prompt: sc.prompt, size: 'portrait', seed: fixed ?? newSeed() })),
       ...(ref ? { reference: ref } : {}),
+      ...(style ? { options: { style_preset: style } } : {}),
       meta: { from: 'botmaker', ...(meta || {}) },
     }),
   });

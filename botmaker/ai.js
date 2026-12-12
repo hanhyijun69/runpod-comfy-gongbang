@@ -570,9 +570,10 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - "perm": 다시 돌아오지 않는 몸의 변화만. 잘린 팔·다리, 의수·기계 팔·기계 눈, 흉터, 실명·안대, 각성으로 바뀐 눈·머리색, 문신·각인, 나이 듦, 영구 변신. 예전 기록의 perm은 이야기에서 분명히 되돌려졌을 때(재생·치료 등)만 빼고, 아니면 반드시 그대로 이어 적어.
 - "form": 지금 변신·각성 상태일 때만(풀리면 빈 문자열).
 - "outfit": 지금 입고 있는 옷·장비·무기. 갈아입으면 통째로 바꿔.
+- "outfitName": 지금 옷차림에 붙이는 짧은 한국어 이름(예: "평소", "검은 정장", "교복", "잠옷", "겨울 외출복", "작전복"). 그 인물의 "옷장"에 같은 옷차림이 이미 있으면 그 이름을 그대로 쓰고(그러면 저장된 태그를 다시 써서 그림이 같아져), 처음 보는 옷차림이면 새 이름을 지어. 피·찢김 같은 일시 상태는 이름에 넣지 마.
 - "temp": 곧 사라질 상태. 피범벅, 흙투성이, 젖음, 붕대, 찢어진 옷, 땀, 멍. 씻거나 치료받거나 시간이 지나면 빈 문자열로.
 - 각 칸은 {"ko":"한국어 한 줄","tags":"영어 Danbooru 태그, 쉼표로"}. tags 예: "missing left arm, mechanical right arm, prosthetic arm", "scar across face, eyepatch", "cybernetic eye, glowing left eye", "blood on face, blood on clothes, torn clothes", "black combat suit, katana".
-JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"temp":{"ko":"","tags":""}}]}`;
+JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
@@ -615,6 +616,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "appearance": 그 인물의 기본 외형 태그에 "지금 모습"을 반영해 고친 최종 외형 태그. 영구 변화(perm)·변신(form)과 부딪히는 기본 태그는 빼거나 바꿔(예: 왼팔을 잃었으면 missing left arm 을 넣고, 눈이 기계가 됐으면 눈 색 태그를 고쳐). 얼굴·머리처럼 안 바뀐 것은 기본 태그 그대로 둬.
 - 기계 팔·의수·기계 눈 같은 몸의 변화는 한 단어로 끝내지 말고 구체적으로 써: 어느 쪽인지(mechanical left arm), 한쪽만이면 single mechanical arm, 그리고 재질·디테일 태그 3~5개(prosthetic arm, cyborg, exposed metal joints, steel plating, hydraulic pistons, glowing lines 등 이야기 묘사에 맞는 것). 반대쪽 팔·눈은 멀쩡하다는 것이 드러나게 써.
 - "outfit": 지금 입은 옷·장비 태그(지금 모습의 outfit이 있으면 그것, 없으면 기본 옷차림) + 일시 상태(temp) 태그.
+- 인물에 "전투·변신 모습"이 적혀 있고 장면에서 그 인물이 싸우거나 변신한 상태면, 평소 옷차림 대신 그 전투·변신 모습 태그를 outfit(몸이 바뀌는 변신이면 appearance에도)에 써. 싸움이 끝난 평소 장면이면 쓰지 마.
 - "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
 - 배경은 꼭 구체적으로: 실내/실외(indoors, outdoors), 장소, 시간(night, dusk 등), 밝기(dark, dim light 등)를 넣고 끝에 detailed background, scenery 를 붙여. 흰 배경·단색 배경으로 두지 마.
 - "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
