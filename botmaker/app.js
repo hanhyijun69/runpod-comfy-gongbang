@@ -2008,6 +2008,8 @@ function memLore(mem, recall = '') {
   }
   return out;
 }
+// 전투·변신 때 모습이 달라지는 인물: 옷차림 이름이 "전투"·"변신"으로 시작하면 그게 전투 모습 태그예요 (봇 쪽 약속)
+const battleOutfits = (lk) => ((lk && lk.outfits) || []).filter((o) => o && /^(전투|변신)/.test(String(o.name || '').trim()) && String(o.tags || '').trim());
 const BUZZ_RE = /<gb-buzz>[\s\S]*?(?:<\/gb-buzz>|$)/g; // 📰 세상 반응 카드는 분위기용이라 기억·삽화에는 안 넣어요
 const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: ${String(m.data || '').replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').trim()}`;
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
@@ -2025,6 +2027,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const prompt = [
     `봇: ${b.name || ''}\n봇 설정 요약: ${clip(b.scenario || b.description, 600)}`,
     cast.length && `봇 로어북에 이미 있는 인물: ${cast.join(', ')}`,
+    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && battleOutfits(extOf(l).gongbang_look).length).map((l) => `- ${l.name}: ${battleOutfits(extOf(l).gongbang_look).map((o) => `[${o.name}] ${o.tags}`).join(' / ')}`); return f.length ? `전투·변신 때 모습이 정해진 인물 (그 인물이 전투·변신 중이면 looks의 form에 이 모습을 적고, 끝나면 form을 비워):\n${f.join('\n')}` : ''; })(),
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
@@ -2264,7 +2267,7 @@ async function playScreen(p, fresh) {
       const castText = cast.map((c) => {
         const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
         const st = (p.mem.looks || {})[c.name];
-        return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+        return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
       }).join('\n\n');
       const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}`, { maxTokens: 1500 });
       const who = cast.find((c) => c.name === String(j.who || '').trim());
