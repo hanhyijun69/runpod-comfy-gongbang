@@ -1681,7 +1681,7 @@ const PLAY_TAG = '[기록] ';
 const playsKey = (botId) => 'plays:' + botId;
 const playKey = (id) => 'play:' + id;
 const KIND_LABEL = { person: '👤 인물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
-const newMem = () => ({ now: '', wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, prev: null });
+const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
 async function playSave(p, pulled) {
   if (!pulled) p.updated = Date.now();
@@ -1806,6 +1806,9 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '') {
   return [ev.length && '오래전에 있었던 일:\n' + ev.map((x) => '- ' + x.d.text).join('\n'),
     raw.length && '그때 실제로 오간 말(원문 일부):\n' + raw.sort((a, c) => a.d.at - c.d.at).map((x) => `(#${x.d.at + 1}) ${cut(x.d.text, 700)}`).join('\n\n')].filter(Boolean).join('\n\n');
 }
+// 🧍 인물의 지금 모습: perm(영구 변화) · form(변신) · outfit(지금 옷) · temp(일시 상태). 칸마다 {ko, tags(영어 그림 태그)}
+const LOOK_PARTS = [['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
+const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n');
 // 기억 → 채팅 로어북 항목
 function memLore(mem, recall = '') {
   const out = [];
@@ -1817,6 +1820,13 @@ function memLore(mem, recall = '') {
   const rest = mem.events.slice(mem.chapteredTo);
   if (rest.length) story.push(`■ 최근 일\n${rest.slice(-30).map((e) => '- ' + e).join('\n')}`);
   if (story.length) out.push({ name: '📚 지난 줄거리', always: true, order: 800, content: `[지금까지의 이야기 — 이 흐름과 어긋나지 않게 이어 써]\n${story.join('\n\n')}` });
+  for (const [name, lk] of Object.entries(mem.looks || {})) {
+    const t = lookText(lk);
+    if (!t) continue;
+    const w = mem.wiki.find((x) => x.name === name);
+    const keys = [...new Set([name, ...((w && w.keys) || []), ...(lk.keys || [])].map((k) => String(k || '').trim()).filter(Boolean))];
+    out.push({ name: '🧍 ' + name, key: keys.join(','), order: 320, content: `[${name}의 지금 모습 — 묘사할 때 반드시 지켜]\n${t}` });
+  }
   for (const w of mem.wiki) {
     if (w.policy === 'off' || !w.text.trim()) continue;
     const keys = [...new Set([w.name, ...(w.keys || [])].map((k) => String(k || '').trim()).filter(Boolean))];
@@ -1842,6 +1852,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     cast.length && `봇 로어북에 이미 있는 인물: ${cast.join(', ')}`,
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
+    Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
@@ -1860,6 +1871,24 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const keys = [...new Set([...(cur?.keys || []), ...(Array.isArray(w.keys) ? w.keys : [])].map((k) => String(k).trim()).filter(Boolean))].slice(0, 6);
     if (cur) Object.assign(cur, { text, keys, kind: w.kind || cur.kind, updatedAt: to });
     else mem.wiki.push({ id: crypto.randomUUID(), name, kind: KIND_LABEL[w.kind] ? w.kind : 'other', keys, text, policy: 'auto', updatedAt: to });
+  }
+  mem.looks ||= {};
+  for (const x of Array.isArray(j.looks) ? j.looks : []) {
+    const name = String((x && x.name) || '').trim();
+    if (!name) continue;
+    const cur = mem.looks[name] || (mem.looks[name] = {});
+    if (cur.locked) continue;
+    const part = (v) => ({ ko: String((v && v.ko) || '').trim(), tags: String((v && v.tags) || '').trim() });
+    for (const [k] of LOOK_PARTS) {
+      if (!x[k] || typeof x[k] !== 'object') continue;
+      const nv = part(x[k]);
+      // 영구 변화는 AI가 빠뜨려도 지워지지 않게: 비어 오면 예전 것을 지켜요 (없애려면 📖 기록에서 직접)
+      if (k === 'perm' && !nv.ko && !nv.tags && cur.perm && (cur.perm.ko || cur.perm.tags)) continue;
+      cur[k] = nv;
+    }
+    const w = mem.wiki.find((y) => y.name === name || (y.keys || []).includes(name));
+    cur.keys = [...new Set([...(cur.keys || []), ...((w && w.keys) || []), ...((b.lore.find((l) => l.name === name) || {}).keys || [])])].slice(0, 6);
+    if (!LOOK_PARTS.some(([k]) => cur[k] && (cur[k].ko || cur[k].tags))) delete mem.looks[name];
   }
   mem.eventAt ||= [];
   for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; }
@@ -1890,6 +1919,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
 const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
+img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .illwait{margin-top:8px;padding:10px 12px;border:1px dashed #4a4470;border-radius:12px;color:#a9a3c9;font-size:13px}
 mark{background:none;color:#ffd866} .wait{color:#8d8aa5} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}`;
 // 프롬프트: 가져온 리스 프리셋이 있고 켜 두었으면 그것, 아니면 기본 시뮬 프롬프트(직접 고친 글이 있으면 그것)
 async function applyPlayPrompt(E) {
@@ -1965,7 +1995,7 @@ async function playScreen(p, fresh) {
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
   const status = () => {
     const m = p.mem;
-    info.textContent = [recording ? '📖 기록하는 중…' : '', promptName, `📖 위키 ${m.wiki.length} · 📚 ${m.arcs.length ? m.arcs.length + '부 ' : ''}${m.chapters.length}장 · 사건 ${m.events.length}`,
+    info.textContent = [recording ? '📖 기록하는 중…' : '', drawing ? '🎨 삽화 그리는 중…' : '', promptName, `📖 위키 ${m.wiki.length} · 📚 ${m.arcs.length ? m.arcs.length + '부 ' : ''}${m.chapters.length}장 · 사건 ${m.events.length}`,
       p.opts.record ? '' : '(자동 기록 꺼짐)'].filter(Boolean).join(' · ');
   };
   const draw = async (pending) => {
@@ -1983,7 +2013,14 @@ async function playScreen(p, fresh) {
         const gi = (p.snap.fmIndex ?? -1) + 1;
         who.append(h('button', { class: 'gsw', onclick: go(-1) }, '‹'), ` ${greets.slice(0, gi + 1).filter(Boolean).length}/${greets.filter(Boolean).length} `, h('button', { class: 'gsw', onclick: go(1) }, '›'));
       }
-      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') }, who, body);
+      const pics = (p.illust || []).filter((x) => x.at === idx);
+      const picEls = [];
+      for (const x of pics) {
+        const url = await illustUrl(x);
+        picEls.push(url ? h('img', { class: 'ill', src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) })
+          : h('div', { class: 'illwait' }, x.state === 'error' ? `🎨 못 그렸어요: ${x.error || ''}` : `🎨 그리는 중… ${x.caption || ''}`));
+      }
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') }, who, body, picEls);
     };
     const start = Math.max(0, msgs.length - shown);
     if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
@@ -2012,6 +2049,101 @@ async function playScreen(p, fresh) {
     });
     return recQ;
   };
+  // ---------- 🎨 장면 삽화 (런팟 공방) ----------
+  p.illust ||= [];
+  const imgUrls = new Map();
+  const illKey = (x) => 'playimg:' + x.id;
+  const illustUrl = async (x) => {
+    if (x.state !== 'done') return '';
+    if (imgUrls.has(x.id)) return imgUrls.get(x.id);
+    let blob = await db.getKv(illKey(x));
+    if (!blob && cloud.configured(state.settings)) {
+      // 다른 기기에서 그린 삽화는 처음 볼 때 받아요
+      try { blob = await cloud.playBlobGet(state.settings, p.id, 'ill:' + x.id); if (blob) await db.setKv(illKey(x), blob); } catch {}
+    }
+    if (!blob) return '';
+    const u = URL.createObjectURL(blob);
+    imgUrls.set(x.id, u);
+    return u;
+  };
+  const castForIllust = (text) => {
+    const low = text.toLowerCase();
+    const all = [{ name: b.name || '주인공', keys: [], t: null }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => ({ name: l.name, keys: l.keys || [], t: l }))];
+    const hit = all.filter((c) => [c.name, ...c.keys].some((k) => k && low.includes(String(k).toLowerCase())));
+    return (hit.length ? hit : all).slice(0, 8);
+  };
+  let drawing = 0;
+  const illustrate = async (idx, quiet) => {
+    if (!state.settings.podUrl) { if (!quiet) toast('삽화는 런팟 공방이 켜져 있어야 해요. 홈 ⚙ 설정에서 공방 주소를 넣어 주세요', 7000); return; }
+    const msgs = E.messages();
+    if (idx == null) idx = msgs.length - 1;
+    const scene = idx < 0 ? String(greeting() || '') : String((msgs[idx] || {}).data || '');
+    if (!scene.trim()) return;
+    const x = { id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '' };
+    p.illust.push(x); drawing++;
+    await draw(); status();
+    try {
+      const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((m) => clip(msgText(m, b, user), 500)).join('\n');
+      const plainScene = scene.replace(/<[^>]+>/g, ' ');
+      const cast = castForIllust(plainScene + '\n' + before);
+      const castText = cast.map((c) => {
+        const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
+        const st = (p.mem.looks || {})[c.name];
+        return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+      }).join('\n\n');
+      const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}`, { maxTokens: 1500 });
+      const who = cast.find((c) => c.name === String(j.who || '').trim());
+      const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
+      x.who = who ? who.name : ''; x.caption = String(j.caption || '').trim();
+      x.tags = { appearance: String(j.appearance || lk.appearance || ''), outfit: String(j.outfit || ''), scene: String(j.scene || '') };
+      await draw();
+      // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
+      let reference = null;
+      try {
+        const refImg = who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null;
+        if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
+          const small = await ib.shrinkImage(refImg.blob, 1024);
+          const u8 = new Uint8Array(await small.arrayBuffer());
+          reference = { b64: b64u8(u8), ext: /jpe?g/.test(small.type) ? 'jpg' : /webp/.test(small.type) ? 'webp' : 'png' };
+          x.ref = true;
+        }
+      } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
+      const r = await gb.startScene(state.settings, { reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const jid = r.id || (r.job && r.job.id);
+      if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
+      const character = who ? who.name : '장면';
+      for (let n = 0; ; n++) {
+        if (n > 150) throw new Error('너무 오래 걸려서 멈췄어요');
+        await new Promise((res) => setTimeout(res, 4000));
+        if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; break; }
+        const st = await gb.jobStatus(state.settings, jid);
+        const it = (st.items || [])[0];
+        if (it && it.state === 'done') {
+          const blob = await gb.fetchImage(state.settings, st.character || character, it);
+          await db.setKv(illKey(x), blob);
+          x.state = 'done';
+          if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + x.id, blob).catch((e) => cloudMark('bad', e.message));
+          break;
+        }
+        if ((it && it.state === 'error') || ['error', 'cancelled'].includes(st.state)) throw new Error((it && it.error) || '공방에서 그리지 못했어요');
+      }
+    } catch (e) {
+      x.state = 'error'; x.error = e.stopped ? '멈췄어요' : (e.message || String(e));
+      if (!quiet) toast('🎨 ' + x.error, 7000);
+    }
+    drawing--;
+    if (host.isConnected) { await playSave(p); await draw(); status(); }
+  };
+  const illustSheet = async (x) => {
+    const url = await illustUrl(x);
+    const c = sheet('🎨 삽화', h('img', { src: url, style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '0 auto' } }),
+      x.caption && h('p', { class: 'hint' }, x.caption),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '8px' } },
+        h('button', { class: 'btn small', onclick: async () => { const blob = await db.getKv(illKey(x)); if (blob) download(blob, safeName(`${p.title}_${x.who || '장면'}_${x.at + 1}`) + '.png'); } }, '💾 저장'),
+        h('button', { class: 'btn small ai', onclick: () => { c(); illustrate(x.at); } }, '↻ 이 장면 다시 그리기'),
+        h('button', { class: 'btn small danger', onclick: async () => { if (!confirm('이 삽화를 지울까요?')) return; p.illust = p.illust.filter((y) => y !== x); await db.setKv(illKey(x), null); await playSave(p); c(); draw(); } }, '지우기')),
+      x.tags && h('details', { class: 'diff' }, h('summary', {}, '그림 태그 보기'), h('pre', {}, `외형: ${x.tags.appearance}\n옷·상태: ${x.tags.outfit}\n장면: ${x.tags.scene}`)));
+  };
   const model = async (risuMsgs) => {
     const { system, turns } = risuToTurns(risuMsgs);
     return (await ai.chat(state.settings, system, turns, { maxTokens: 3000 })).trim() || '(빈 답)';
@@ -2033,6 +2165,8 @@ async function playScreen(p, fresh) {
     await persist();
     busyNow = false; send.disabled = false;
     await draw(); status();
+    const mm = E.messages();
+    if (p.opts.illust === 'auto' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
   };
   send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
@@ -2044,6 +2178,7 @@ async function playScreen(p, fresh) {
     if (m[m.length - 1].role === 'char') E.popLast();
     if (E.messages().length && E.messages()[E.messages().length - 1].role === 'user') E.popLast();
     const n = E.messages().length;
+    p.illust = (p.illust || []).filter((y) => y.at < n);
     if (p.mem.recordedTo > n) {
       if (p.mem.prev && p.mem.prev.recordedTo <= n) p.mem = { ...p.mem.prev, prev: null };
       else toast('지운 대화가 이미 기록돼 있었어요. 📖 기록에서 고쳐 주세요', 6000);
@@ -2074,6 +2209,9 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
+      h('h3', {}, '🎨 삽화'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust === 'auto', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
+      h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
       h('h3', {}, '🎨 글자 색'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: st.on, onchange: async (e) => { b.playStyle = { ...st, on: e.target.checked }; touch(); await saveNow(); await draw(); c(); optSheet(); } }), ' 대사·묘사 색 입히기 (봇 파일에도 들어가서 포켓리스에서도 똑같이 보여요)'),
       st.on && h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap' } }, [['dialog', '대사 "…"'], ['narr', '묘사'], ['thought', "속생각 '…'"]].map(([k, t]) =>
@@ -2108,9 +2246,10 @@ async function playScreen(p, fresh) {
     host, info,
     h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
-      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시'),
+      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.illust = (p.illust || []).filter((y) => y.at < m.length - 1); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 지우기'),
       h('div', { class: 'grow' }),
+      h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
       h('button', { class: 'btn small ai', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 기록'),
       h('button', { class: 'btn small', onclick: exportSheet }, '📲 포켓리스'),
       h('button', { class: 'btn small', onclick: optSheet }, '⚙')));
@@ -2140,6 +2279,7 @@ async function playScreen(p, fresh) {
 // 📖 기록 보기·고치기
 function memSheet(p, ctx) {
   const m = p.mem;
+  m.looks ||= {};
   const body = h('div', {});
   const save = async () => { ctx.applyMem(); await ctx.persist(); ctx.status(); };
   const area = (val, rows, on) => h('textarea', { rows, value: val, style: { width: '100%' }, onchange: async (e) => { on(e.target.value); await save(); } });
@@ -2156,6 +2296,15 @@ function memSheet(p, ctx) {
           h('button', { class: 'btn small', onclick: async () => { w.locked = !w.locked; await save(); draw(); } }, w.locked ? '🔓 풀기' : '🔒 잠그기'),
           h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${w.name}" 문서를 지울까요?`)) return; m.wiki.splice(m.wiki.indexOf(w), 1); await save(); draw(); } }, '지우기')),
         area(w.text, 6, (v) => { w.text = v; }))) : h('p', { class: 'hint' }, '아직 없어요. 이야기를 진행하면 생겨요.'),
+      h('h3', {}, `🧍 인물의 지금 모습 (${Object.keys(m.looks || {}).length})`), h('p', { class: 'hint' }, '이야기에서 바뀐 겉모습이에요. 글에도, 삽화에도 반영돼요. 몸의 변화(잘린 팔·기계 눈·흉터 등)는 계속 남고, 옷과 일시 상태(피·흙)는 이야기가 바뀌면 바뀌어요.'),
+      Object.keys(m.looks || {}).length ? Object.entries(m.looks).map(([name, lk]) => h('details', { class: 'diff' },
+        h('summary', {}, h('b', {}, '🧍 ' + name), ' ', h('span', { class: 'hint' }, clip(LOOK_PARTS.map(([k]) => (lk[k] && lk[k].ko) || '').filter(Boolean).join(' · '), 60) + (lk.locked ? ' 🔒' : ''))),
+        LOOK_PARTS.map(([k, t]) => h('div', { style: { margin: '6px 0' } }, h('div', { class: 'hint', style: { margin: '0 0 2px' } }, t),
+          h('input', { value: (lk[k] && lk[k].ko) || '', placeholder: '한국어로 (예: 왼팔을 잃고 기계 팔을 달았다)', style: { width: '100%' }, onchange: async (e) => { lk[k] = { ...(lk[k] || { tags: '' }), ko: e.target.value.trim() }; await save(); } }),
+          h('input', { value: (lk[k] && lk[k].tags) || '', placeholder: '그림 태그 (영어, 비워 두면 다음 기록 때 채워요)', style: { width: '100%', marginTop: '2px', fontSize: '12px' }, onchange: async (e) => { lk[k] = { ...(lk[k] || { ko: '' }), tags: e.target.value.trim() }; await save(); } }))),
+        h('div', { class: 'row', style: { gap: '6px' } },
+          h('button', { class: 'btn small', onclick: async () => { lk.locked = !lk.locked; await save(); draw(); } }, lk.locked ? '🔓 풀기' : '🔒 잠그기'),
+          h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${name}"의 지금 모습 기록을 지울까요?`)) return; delete m.looks[name]; await save(); draw(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 없어요. 이야기에서 누군가의 겉모습이 바뀌면 생겨요.'),
       h('h3', {}, '📚 지난 줄거리'), h('p', { class: 'hint' }, '사건 20줄마다 한 장으로, 장이 많이 쌓이면 오래된 장들을 한 부로 묶어요. 매 답마다 항상 들어가요. 아주 오래된 일은 이름이 다시 나오면 📜 옛 기억에서 원문을 찾아 넣어요.'),
       [...m.arcs, ...m.chapters].map((c) => h('details', { class: 'diff' }, h('summary', {}, h('b', {}, c.title)), area(c.text, 6, (v) => { c.text = v; }))),
       m.events.length > m.chapteredTo ? h('details', { class: 'diff', open: true }, h('summary', {}, h('b', {}, `최근 일 (${m.events.length - m.chapteredTo}줄, 아직 장으로 안 묶임)`)),
@@ -2171,7 +2320,7 @@ function memSheet(p, ctx) {
           if (!confirm(`기록을 비우고 대화 ${n}개를 처음부터 다시 읽어 기록을 만들까요?\n12개씩 나눠 읽어서 AI를 약 ${Math.ceil(n / 12)}번 이상 불러요(Max 사용량이 들어요). 중간에 ⏹ 멈추기로 멈추고 나중에 "지금 기록하기"로 이어 할 수 있어요.`)) return;
           await ctx.wait();
           const keepLocks = m.wiki.filter((w) => w.locked);
-          Object.assign(m, newMem(), { wiki: keepLocks });
+          Object.assign(m, newMem(), { wiki: keepLocks, looks: Object.fromEntries(Object.entries(m.looks || {}).filter(([, lk]) => lk.locked)) });
           const btn = e.currentTarget; busy(btn, true);
           try { await ctx.recordUpTo(n, true); } catch (er) { toast(er.message, 6000); }
           busy(btn, false, '🔁 처음부터 기록 만들기'); draw();

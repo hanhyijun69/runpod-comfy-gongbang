@@ -57,6 +57,23 @@ export async function startJob(s, { character, look, outfit, scenes, meta, seed 
   });
 }
 
+// ▶ 플레이 삽화 한 장: 외형·옷·장면 태그를 그대로 보내요 (size: portrait|landscape|square)
+// reference: {b64, ext} — 대표 그림 참조(브리지가 지원할 때만 쓰이고, 옛 브리지는 그냥 무시해요)
+export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference }) {
+  return json(s, '/api/dusk/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(reference && reference.b64 ? { reference } : {}),
+      character,
+      appearance: appearance || '',
+      outfits: [{ name: '플레이', tags: outfitTags || '' }],
+      scenes: [{ name: '플레이 장면', prompt: prompt || '', size: size || 'portrait', seed: Number.isInteger(seed) && seed >= 0 ? seed : newSeed() }],
+      meta: { from: 'botmaker-play', ...(meta || {}) },
+    }),
+  });
+}
+
 export async function jobStatus(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id)); }
 export async function cancelJob(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); }
 
