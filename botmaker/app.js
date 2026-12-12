@@ -281,6 +281,7 @@ async function home() {
   $app.replaceChildren(
     h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
     h('main', { class: 'home' },
+      h('button', { class: 'btn primary', style: { width: '100%', padding: '14px', fontSize: '17px', margin: '0 0 12px' }, onclick: () => chatStartSheet(bots) }, '▶ 채팅 시작'),
       h('section', { class: 'hero' },
         h('div', { class: 'hero-t' }, '봇 만들기'),
         genreRow,
@@ -1779,16 +1780,18 @@ function embedExtras(b) {
 }
 // 📰 세상 반응: 답 끝에 그 시점의 게시판·뉴스 반응을 짧게 붙여요. 규칙(로어)과 카드 모양(정규식)이 봇 파일에 들어가 포켓리스에서도 똑같아요.
 const BUZZ_RULE = `[세상 반응 카드]
-매 답변의 맨 끝에, 방금 장면을 세상이 어떻게 받아들이는지 보여 주는 짧은 카드를 <gb-buzz> 와 </gb-buzz> 사이에 붙여.
-- 2~4줄, 한 줄에 하나, 전부 합쳐 200자 안팎. 줄 형식은 장면에 맞는 것만 골라:
-  📰 매체 이름 · 기사 제목
-  💬 게시판 이름 · 글 제목 (댓글 수)
-  　└ 댓글 한 줄
-  📢 기관 이름 · 발표 한 줄
-  📱 SNS · 짧은 글
-- 그 시기·장소·기술 수준에 맞는 매체와 말투로 써. 사건 초기에는 혼란·헛소문·부정·음모론·늑장 발표가 섞이고, 시간이 흐르면 그 시대에 자리 잡은 말로 바뀌어. 이야기 속에 아직 없는 용어는 쓰지 마.
+매 답변의 맨 끝에, 방금 장면을 그 시점의 세상이 어떻게 받아들이는지 보여 주는 짧은 카드를 <gb-buzz> 와 </gb-buzz> 사이에 붙여. 실제 뉴스 사이트·커뮤니티 게시판·SNS 화면처럼 보이게, 아래 줄 형식을 글자 그대로 지켜(대괄호 머리말과 | 구분).
+[뉴스] 매체 이름 | 시각 | 기사 제목 | 기사 첫 문장(리드) 한 줄
+[속보] 기관·매체 이름 | 발표·속보 한 줄
+[게시판] 게시판 이름 | 글 제목 | 조회 3,412 | 41 | 120
+[댓글] 닉네임 | 댓글 내용 | 12
+[SNS] @아이디 | 짧은 글 | 1.2천
+- [게시판]의 뒤 세 칸은 조회수, 댓글 수, 추천 수. [댓글]의 마지막 칸은 추천 수이고 바로 위 [게시판] 글에 달린 댓글이야. [SNS]의 마지막 칸은 좋아요 수.
+- 한 번에 3~6줄(예: 뉴스 1 + 게시판 1 + 댓글 2 + SNS 1). 매번 구성을 바꿔. 전부 합쳐 300자 안팎.
+- 진짜처럼: 기사 제목은 언론사 말투(따옴표 인용, "…경찰 조사 중"), 게시판 제목은 그 커뮤니티 말투(줄임말, ㅋㅋ, "실시간", "(사진)"), 닉네임은 그럴듯한 한국 인터넷 닉네임, 시각은 이야기 속 시각에 맞춰(예: 04:52, 3분 전). 숫자는 사건 크기에 맞게.
+- 그 시기·장소·기술 수준에 맞는 매체와 말투로 써(현대가 아니면 방, 벽보, 소문, 전보, 길드 게시판 등으로 바꿔서 같은 형식에 담아). 사건 초기에는 혼란·헛소문·부정·음모론·늑장 발표가 섞이고, 시간이 흐르면 그 시대에 자리 잡은 말로 바뀌어. 이야기 속에 아직 없는 용어는 쓰지 마.
 - 세상은 본문의 비밀·속마음·목격자 없는 일을 몰라. 그런 장면이면 빗나간 추측, 단편적인 목격담, 또는 사건과 무관해 보이는 일상 글로 채워. 본문에 없는 새 사실을 확정해서 흘리지 마.
-- 매번 다른 매체·다른 시각으로. 웃긴 글, 화난 글, 무관심한 글이 섞이면 더 진짜 같아.
+- 웃긴 글, 화난 글, 무관심한 글, 서로 싸우는 댓글이 섞이면 더 진짜 같아.
 - 이 카드는 독자만 보는 것이고 등장인물은 볼 수 없어. 본문은 카드와 상관없이 평소대로 써.`;
 const buzzOn = (b) => b.buzz === true;
 const charxOut = (b) => exportCharx(b, { embed: embedExtras(b) });
@@ -2173,6 +2176,32 @@ async function applyPlayPrompt(E) {
   E.setMainPrompt(s.playPrompt || ai.PLAY_SIM_PROMPT);
   return s.playPrompt ? '📜 내 프롬프트' : '📜 기본 시뮬 프롬프트';
 }
+// 새 이야기를 바로 시작해요 (지금 열린 봇으로)
+async function playNew(count) {
+  const b = state.bot;
+  try { await risuEngine(); } catch { toast('플레이는 리스 엔진이 필요해요. 사이트에서 열어 주세요', 6000); return; }
+  if (count == null) count = (await playList(b.id)).length;
+  if (!b.playStyle) { b.playStyle = { ...PLAY_STYLE_DEFAULT }; touch(); await saveNow(); }
+  const greets = [b.first_mes, ...b.alternate_greetings];
+  const gi = Math.max(0, greets.findIndex(Boolean));
+  const p = { id: crypto.randomUUID(), botId: b.id, title: `이야기 ${count + 1}`, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
+  await playSave(p); playScreen(p, true);
+}
+// 첫 화면 ▶ 채팅 시작: 봇을 고르면 바로 새 이야기, 하던 이야기가 있으면 이어 하기
+async function chatStartSheet(bots) {
+  if (!bots.length) return toast('먼저 봇을 만들거나 파일을 가져와 주세요');
+  const counts = await Promise.all(bots.map((b) => db.getKv('plays:' + b.id).then((l) => (Array.isArray(l) ? l.filter((x) => !x.deleted).length : 0)).catch(() => 0)));
+  const close = sheet('▶ 채팅 시작', h('p', { class: 'hint' }, '어느 봇으로 이야기할까요?'),
+    h('div', { class: 'list' }, bots.map((b, i) => {
+      const icon = b.images.find((x) => x.kind === 'icon');
+      return h('div', { class: 'botcard', style: { cursor: 'default', flexWrap: 'wrap' } },
+        icon ? h('img', { src: blobUrl(icon), alt: '' }) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, b.name || '(이름 없음)'), h('div', { class: 's' }, counts[i] ? `하던 이야기 ${counts[i]}개` : '아직 이야기 없음')),
+        h('div', { class: 'row', style: { gap: '6px', width: '100%', marginTop: '6px' } },
+          h('button', { class: 'btn primary small grow', onclick: async () => { close(); await openBot(b.id); await playNew(); } }, '▶ 이 봇으로 시작하기'),
+          counts[i] ? h('button', { class: 'btn small', onclick: async () => { close(); await openBot(b.id); await playHome(); } }, '이어 하기') : null));
+    })));
+}
 async function playHome() {
   const b = state.bot;
   let E;
@@ -2190,10 +2219,7 @@ async function playHome() {
     h('p', { class: 'hint' }, '이야기를 길게 즐기는 곳이에요. 진행되는 동안 Claude가 바뀐 내용(인물 상태·관계·사건)을 알아서 기록하고, 다음 답에 반영해요. 플러그인·모듈 설치는 필요 없어요.'),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
-        if (!b.playStyle) { b.playStyle = { ...PLAY_STYLE_DEFAULT }; touch(); await saveNow(); }
-        const gi = Math.max(0, greets.findIndex(Boolean));
-        const p = { id: crypto.randomUUID(), botId: b.id, title: `이야기 ${list.length + 1}`, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
-        await playSave(p); close(); playScreen(p, true);
+        close(); await playNew(list.length);
       } }, '+ 새 이야기'),
       h('button', { class: 'btn', onclick: async () => {
         const [f] = await pickFile('.json,application/json');
@@ -2237,7 +2263,7 @@ async function playScreen(p, fresh) {
   const status = () => {
     const m = p.mem;
     info.textContent = [recording ? '📖 기록하는 중…' : '', drawing ? '🎨 삽화 그리는 중…' : '',
-      p.opts.record ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · ');
+      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · ');
   };
   const draw = async (pending) => {
     const msgs = E.messages();
@@ -2497,7 +2523,8 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
-      h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')));
+      h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
+    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   const closeMe = () => { const bgEl = host.closest('.sheet-bg'); if (bgEl) bgEl.remove(); };
   // 다른 기기에서 이 이야기를 더 진행했으면, 이 화면으로 돌아왔을 때 알려 줘요
@@ -2506,7 +2533,7 @@ async function playScreen(p, fresh) {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
-      h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 이 이야기를 봇에 합치기'), h('small', {}, '새 인물·관계·장비를 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
+      h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
       h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트'))));
   };
@@ -2593,7 +2620,7 @@ function memSheet(p, ctx) {
   sheet('📖 이야기 기록', h('p', { class: 'hint' }, 'Claude가 이야기를 보며 적어 둔 기억이에요. 틀린 게 있으면 바로 고치세요. 고친 내용은 다음 답부터 반영돼요.'), body);
 }
 // 🧩 이야기 → 봇에 합치기: 새 인물·장소·설정·관계·장비를 봇에 넣어요. 미리 보고 고르고, 겹치는 건 기존 항목을 고쳐 써요.
-async function mergeToBot(p, btn) {
+async function mergeToBot(p, btn, label = '🧩 이 이야기를 봇에 합치기') {
   const b = state.bot;
   const m = p.mem;
   if (!m.wiki.length && !Object.keys(m.looks || {}).length && !m.events.length) return toast('아직 합칠 기록이 없어요. 이야기를 좀 더 진행해 주세요');
@@ -2614,8 +2641,8 @@ async function mergeToBot(p, btn) {
       `인물의 지금 모습:\n${Object.entries(m.looks || {}).map(([n, lk]) => `## ${n}\n${lookText(lk)}`).join('\n') || '(없음)'}`,
       `줄거리:\n${cut(story, 12000) || '(없음)'}`,
     ].join('\n\n'), { maxTokens: 16000 });
-  } catch (e) { busy(btn, false, '🧩 이 이야기를 봇에 합치기'); return toast(e.message || String(e), 7000); }
-  busy(btn, false, '🧩 이 이야기를 봇에 합치기');
+  } catch (e) { busy(btn, false, label); return toast(e.message || String(e), 7000); }
+  busy(btn, false, label);
   const norm = (x) => String(x || '').replace(/\s/g, '').toLowerCase();
   const findLore = (name) => b.lore.find((l) => !groupIdOf(l) && l.name && norm(l.name) === norm(name));
   // 겹침 정리: AI가 "새 항목"이라 해도 같은 이름이 봇에 있으면 고쳐 쓰기로, 이미 있는 관계·도감은 빼요
