@@ -54,11 +54,36 @@ function vertexBase(sa, region) {
 }
 
 // system: 문자열, user: 문자열 또는 [{role:'user'|'assistant', text}] → 답 문자열
+// ---------- 진행 상황 (화면의 "AI 작업 중" 창·작업 기록에 보여요) ----------
+export const activity = { log: [], running: 0, task: '', listeners: new Set() };
+export function note(text, kind = 'info') {
+  activity.log.push({ t: Date.now(), text, kind, task: activity.task });
+  if (activity.log.length > 200) activity.log.splice(0, activity.log.length - 200);
+  for (const f of activity.listeners) { try { f(); } catch {} }
+}
+export function setTask(name) { activity.task = name || ''; }
+const providerName = (settings) => (settings.provider === 'sub'
+  ? `내 구독 ${settings.subEngine === 'codex' ? 'Codex' : 'Claude'}`
+  : `버텍스 ${(settings.model || '').trim()}`);
+const kchars = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + '천' : String(n)) + '자';
+
 export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
   const p = settings.provider || 'vertex';
-  if (p === 'vertex') return vertexChat(settings, system, user, maxTokens);
-  if (p === 'sub') return subChat(settings, system, user);
-  throw new Error('AI 연결을 먼저 설정해 주세요');
+  const size = String(system || '').length + (Array.isArray(user) ? user.reduce((a, t) => a + String(t.text || '').length, 0) : String(user || '').length);
+  const t0 = Date.now();
+  activity.running++;
+  note(`📤 ${providerName(settings)}에 보냄 (${kchars(size)})`);
+  try {
+    let out;
+    if (p === 'vertex') out = await vertexChat(settings, system, user, maxTokens);
+    else if (p === 'sub') out = await subChat(settings, system, user);
+    else throw new Error('AI 연결을 먼저 설정해 주세요');
+    note(`📩 답 받음 ${kchars(out.length)} · ${Math.round((Date.now() - t0) / 1000)}초`);
+    return out;
+  } catch (e) {
+    note('⚠️ ' + (e.message || e), 'error');
+    throw e;
+  } finally { activity.running--; for (const f of activity.listeners) { try { f(); } catch {} } }
 }
 
 // ---------- 내 구독 (내 PC의 연결 프로그램이 공식 Claude Code·Codex를 실행) ----------
@@ -104,6 +129,7 @@ async function vertexChat(settings, system, user, _maxTokens) {
     const { text, cut } = await vertexOnce(settings, system, i ? [...turns, { role: 'assistant', text: out }, { role: 'user', text: CONTINUE_ASK }] : turns);
     out += text;
     if (!cut) return out;
+    if (i < MAX_CONTINUE) note(`✂️ 길이 제한에 걸려서 이어 받는 중 (${i + 1}/${MAX_CONTINUE})`);
   }
   return out;
 }
@@ -225,12 +251,14 @@ export async function chatJson(settings, system, user, opts = {}) {
   // 끝이 잘렸으면(괄호가 덜 닫힘) 이어서 받아 붙여요 (구독 Claude·Codex도 똑같이)
   const turns = Array.isArray(user) ? user : [{ role: 'user', text: user }];
   for (let i = 0; i < MAX_CONTINUE && looksCut(text); i++) {
+    note(`✂️ 답이 중간에 끊겨서 이어 받는 중 (${i + 1}/${MAX_CONTINUE})`);
     const more = await chat(settings, system, [...turns, { role: 'assistant', text }, { role: 'user', text: CONTINUE_ASK }], opts);
     if (!more.trim()) break;
     text += joinCut(text, more);
   }
   let err;
-  try { return extractJson(text); } catch (e) { err = e; }
+  try { const r = extractJson(text); note('🧩 답 읽기 완료'); return r; } catch (e) { err = e; }
+  note('🔧 답(JSON)이 깨져서 AI에게 고쳐 달라는 중');
   const fixed = await chat(settings, '너는 JSON 고치는 도구야. 받은 글을 문법이 맞는 JSON 하나로만 고쳐서 답해. 내용은 바꾸지 말고, 끝이 잘렸으면 자연스럽게 닫아. 설명·마크다운 금지.', text, opts);
   try { return extractJson(fixed); } catch { throw new Error('AI 답(JSON)이 깨져서 못 읽었어요. 한 번 더 눌러 주세요. (' + err.message + ')'); }
 }
