@@ -2251,6 +2251,7 @@ img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8
 mark{background:none;color:#ffd866} .wait{color:#a9a3c9;display:flex;align-items:center;gap:8px;flex-wrap:wrap} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}
 @media (min-width:900px){.body{font-size:17px;line-height:1.9;padding:14px 20px} .who{font-size:13px} .m{margin-bottom:18px}}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid #8f7bff;border-right-color:transparent;border-radius:50%;animation:gbs .8s linear infinite;flex:none} @keyframes gbs{to{transform:rotate(360deg)}}
+button.gsw.more{margin-left:auto;padding:0 9px;font-size:15px;line-height:20px;opacity:.75} .alts{font-weight:400;color:#c9c4e6} .alts button.gsw{padding:0 8px}
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
@@ -2452,6 +2453,11 @@ async function playScreen(p, fresh) {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
+      if (idx >= 0 && !pending) {
+        const al = p.alts;
+        if (al && al.at === idx && idx === msgs.length - 1 && al.list.length > 1) who.append(h('span', { class: 'alts' }, h('button', { class: 'gsw', title: '앞의 답', onclick: () => pickAlt(al.cur - 1) }, '‹'), ` ${al.cur + 1}/${al.list.length} `, h('button', { class: 'gsw', title: '다음 답', onclick: () => pickAlt(al.cur + 1) }, '›')));
+        who.append(h('button', { class: 'gsw more', title: '지우기·고치기·다시 쓰기', onclick: () => msgMenu(idx) }, '⋯'));
+      }
       if (idx < 0 && !msgs.length && greets.filter(Boolean).length > 1) {
         const go = (d) => async () => { let gi = (p.snap.fmIndex ?? -1) + 1; do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); p.snap.fmIndex = gi - 1; draw(); };
         const gi = (p.snap.fmIndex ?? -1) + 1;
@@ -2494,6 +2500,7 @@ async function playScreen(p, fresh) {
       const rt0 = Date.now();
       try {
         for (let a = p.mem.recordedTo; a < to; a = p.mem.recordedTo) {
+          await pushSnap(); // 기록 전 기억을 남겨 둬요 (나중에 그 대화를 지우거나 다시 쓰면 여기로 되돌려요)
           await playRecordRange(p, b, user, msgs, a, Math.min(to, a + 12), greeting());
           applyMem(); await playSave(p); status();
         }
@@ -2656,6 +2663,7 @@ async function playScreen(p, fresh) {
     ai.setTask('▶ 플레이 답 쓰는 중');
     const t0 = Date.now();
     pendInfo = { t0, stage: '옛 기억에서 관련된 일을 찾는 중' };
+    if (text) p.alts = null;
     plog(text ? '✍️ 보냄. 답 쓰기 시작' : '✍️ 답 다시 쓰기 시작'); status();
     // 지금까지 대화는 확정 → 뒤에서 기록 시작 (이번 답은 앞 기록을 쓰고, 방금 대화는 원문으로 들어가요)
     // 사용량을 아끼려고 확정된 대화가 4개(두 번 주고받음) 쌓일 때마다 한 번에 기록해요
@@ -2672,6 +2680,9 @@ async function playScreen(p, fresh) {
       if (failed) plog('⚠️ 답을 못 받았어요: ' + failed, 'error');
       else plog(`✅ 답 받음 · ${Math.round((Date.now() - t0) / 1000)}초${lastM && lastM.role === 'char' ? ` · ${String(lastM.data || '').length}자` : ''}`); }
     pendInfo = null;
+    { const mm1 = E.messages(); const li = mm1.length - 1; // 다시 쓴 답은 앞의 답들과 함께 두고 ‹ › 로 고를 수 있어요
+      if (p.alts && p.alts.at === li && mm1[li] && mm1[li].role === 'char' && !failed) { p.alts.list.push(String(mm1[li].data || '')); if (p.alts.list.length > 8) p.alts.list.shift(); p.alts.cur = p.alts.list.length - 1; }
+      else if (p.alts && (p.alts.at !== li || !mm1[li] || mm1[li].role !== 'char')) { if (p.alts.at === li + 1 && p.alts.list.length && failed) { const s0 = E.snapshot(); s0.message.push(p.alts.keep); E.restore(s0); p.alts.cur = p.alts.list.length - 1; } else p.alts = null; } }
     applyMem(); // 이번 턴에만 넣은 옛 기억은 빼고 저장
     await persist();
     busyNow = false; send.disabled = false;
@@ -2681,22 +2692,106 @@ async function playScreen(p, fresh) {
   };
   send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
+  // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
+  const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
+  const pushSnap = async () => {
+    const l = ((await db.getKv(snapKey)) || []).filter((x) => x.to < p.mem.recordedTo);
+    l.push({ to: p.mem.recordedTo, mem: JSON.parse(JSON.stringify({ ...p.mem, prev: null })) });
+    while (l.length > 12) l.shift();
+    await db.setKv(snapKey, l);
+  };
+  // 대화 n번째 이후가 바뀌었을 때: 그 뒤 내용으로 적은 기억을 버리고, n번째 이전까지만 알던 기억으로 되돌려요.
+  // 되돌린 뒤 아직 안 적힌 대화는 다음 기록 때 다시 적혀요.
+  const rewindMem = async (n) => {
+    if (p.mem.recordedTo <= n) return true;
+    const l = (await db.getKv(snapKey)) || [];
+    const cand = l.filter((x) => x.to <= n);
+    if (p.mem.prev && p.mem.prev.recordedTo <= n) cand.push({ to: p.mem.prev.recordedTo, mem: p.mem.prev });
+    cand.sort((x, y) => x.to - y.to);
+    const best = cand[cand.length - 1];
+    await db.setKv(snapKey, l.filter((x) => x.to <= n && x !== best));
+    if (best) {
+      const keep = p.mem; // 손으로 잠근 문서·모습은 지키고 나머지만 되돌려요
+      p.mem = JSON.parse(JSON.stringify({ ...best.mem, prev: null }));
+      for (const w of keep.wiki.filter((x) => x.locked || x.pinned)) { const i = p.mem.wiki.findIndex((x) => x.id === w.id || x.name === w.name); if (i >= 0) p.mem.wiki[i] = w; else p.mem.wiki.push(w); }
+      for (const [k, v] of Object.entries(keep.looks || {})) if (v && v.locked) (p.mem.looks ||= {})[k] = v;
+      plog(`📖 기억을 ${best.to}번째 말 전으로 되돌렸어요 (바뀐 대화는 다시 기록해요)`);
+      return true;
+    }
+    // 너무 오래전이라 사본이 없을 때: 그 뒤에 생긴 사건 줄만 빼고 알려요
+    const ea = p.mem.eventAt || [];
+    if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); }
+    p.mem.recordedTo = n; p.mem.chapteredTo = Math.min(p.mem.chapteredTo || 0, p.mem.events.length);
+    plog('📖 오래전 대화라 기억을 완전히 되돌리지 못했어요', 'error');
+    toast('아주 오래전 대화를 바꿔서 기억을 다 되돌리지는 못했어요. ☰ 더보기 → 📖 이야기 기록에서 확인해 주세요', 9000);
+    return false;
+  };
+  // 대화를 n개만 남기고 뒤를 지워요
+  const cutTo = async (n) => {
+    if (recording) { info.replaceChildren(h('span', { class: 'spin' }), ' 기록이 끝나길 기다리는 중…'); }
+    await recQ;
+    const s0 = E.snapshot();
+    if (n >= s0.message.length) return;
+    for (const x of p.illust.filter((y) => y.at >= n && y.state === 'wait')) { x.cancel = true; if (x.jid) gb.cancelJob(state.settings, x.jid).catch(() => {}); }
+    for (const x of p.illust.filter((y) => y.at >= n && y.state === 'done')) db.setKv(illKey(x), null);
+    p.illust = p.illust.filter((y) => y.at < n);
+    for (const k of Object.keys(p.buzzViews || {})) if (Number(k.split(':')[0]) >= n) delete p.buzzViews[k];
+    if (p.alts && p.alts.at >= n) p.alts = null;
+    s0.message = s0.message.slice(0, n); E.restore(s0);
+    await rewindMem(n);
+    applyMem();
+  };
+  const after = async () => { await persist(); await draw(); status(); };
+  // ↻ 답 다시 쓰기 (맨 끝 답): 앞의 답은 남겨 두고 ‹ › 로 고를 수 있어요
+  const reroll = async () => {
+    const m = E.messages(); const li = m.length - 1;
+    if (busyNow || li < 0) return;
+    if (m[li].role !== 'char') return run(''); // 답이 없는 상태면 그냥 답을 받아요
+    const full = E.snapshot().message[li];
+    if (!p.alts || p.alts.at !== li) p.alts = { at: li, list: [String(m[li].data || '')], cur: 0 };
+    const al = p.alts; al.keep = full;
+    await cutTo(li); p.alts = al;
+    await run('');
+  };
+  const pickAlt = async (k) => {
+    const al = p.alts; const m = E.messages();
+    if (busyNow || !al || al.at !== m.length - 1) return;
+    k = (k + al.list.length) % al.list.length;
+    if (k === al.cur) return;
+    await recQ;
+    const s0 = E.snapshot(); s0.message[al.at].data = al.list[k]; E.restore(s0);
+    for (const x of p.illust.filter((y) => y.at === al.at)) { x.cancel = true; if (x.jid) gb.cancelJob(state.settings, x.jid).catch(() => {}); if (x.state === 'done') db.setKv(illKey(x), null); }
+    p.illust = p.illust.filter((y) => y.at !== al.at);
+    al.cur = k;
+    await rewindMem(al.at); applyMem();
+    await after();
+  };
   const undoLast = async () => {
     const m = E.messages();
     if (!m.length || busyNow) return;
     if (!confirm('마지막 주고받은 말을 지울까요?')) return;
-    await recQ;
-    if (m[m.length - 1].role === 'char') E.popLast();
-    if (E.messages().length && E.messages()[E.messages().length - 1].role === 'user') E.popLast();
-    const n = E.messages().length;
-    p.illust = (p.illust || []).filter((y) => y.at < n);
-    if (p.mem.recordedTo > n) {
-      if (p.mem.prev && p.mem.prev.recordedTo <= n) p.mem = { ...p.mem.prev, prev: null };
-      else toast('지운 대화가 이미 기록돼 있었어요. 📖 기록에서 고쳐 주세요', 6000);
-      p.mem.recordedTo = Math.min(p.mem.recordedTo, n);
-      applyMem();
-    }
-    await persist(); await draw(); status();
+    let n = m.length;
+    if (m[n - 1].role === 'char') n--;
+    if (n > 0 && m[n - 1].role === 'user') n--;
+    await cutTo(n); await after();
+  };
+  // 메시지마다 ⋯ : 지우기 · 고쳐서 다시 보내기 · 다시 쓰기 · 글만 고치기
+  const msgMenu = (idx) => {
+    const m = E.messages(); const me = m[idx];
+    if (!me) return;
+    if (busyNow) return toast('답을 쓰는 중이에요. 끝난 뒤에 해 주세요');
+    const isUser = me.role === 'user'; const last = idx === m.length - 1; const tail = m.length - idx;
+    const editBox = (title, hint, okLabel, done) => {
+      const ta = h('textarea', { rows: 8, style: { width: '100%' } }); ta.value = String(me.data || '');
+      const cc = sheet(title, h('p', { class: 'hint' }, hint), ta,
+        h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn primary', onclick: async () => { const t = ta.value.trim(); if (!t) return; cc(); await done(t); } }, okLabel), h('button', { class: 'btn', onclick: () => cc() }, '취소')));
+    };
+    const c = sheet(isUser ? '내가 보낸 말' : `${b.name || '봇'}의 답`, h('p', { class: 'hint' }, clip(msgText(me, b, user).replace(/^[^:]*:\s*/, ''), 90)), h('div', { class: 'menu' },
+      isUser && h('button', { onclick: () => { c(); editBox('✏️ 고쳐서 다시 보내기', tail > 1 ? `이 말을 고쳐서 다시 보내요. 이 뒤의 대화 ${tail - 1}개는 지워지고 새 답을 받아요.` : '이 말을 고쳐서 다시 보내요.', '다시 보내기', async (t) => { await cutTo(idx); await run(t); }); } }, h('b', {}, '✏️ 고쳐서 다시 보내기'), h('small', {}, '잘못 보낸 말을 고치고 새 답을 받아요')),
+      !isUser && last && h('button', { onclick: () => { c(); reroll(); } }, h('b', {}, '↻ 답 다시 쓰기'), h('small', {}, '새 답을 받아요. 앞의 답은 남아서 ‹ › 로 고를 수 있어요')),
+      !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
+      !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
+      h('button', { onclick: async () => { if (!confirm(tail > 1 ? `이 말과 그 뒤의 대화까지 ${tail}개를 지울까요?` : '이 말을 지울까요?')) return; c(); await cutTo(idx); await after(); } }, h('b', {}, tail > 1 ? '🗑 여기부터 지우기' : '🗑 지우기'), h('small', {}, tail > 1 ? `이 말과 그 뒤 ${tail - 1}개가 지워져요. 기억도 그 전으로 돌아가요` : '기억에 적힌 내용도 같이 되돌려요'))));
   };
   const exportSheet = () => sheet('📲 포켓리스로 가져가기',
     h('p', { class: 'hint' }, '두 파일을 포켓리스에 넣으면 여기서 하던 이야기를 그대로 이어서 할 수 있어요. 기억(위키·줄거리)은 대화 파일의 "채팅 로어북"에 들어 있어요. 포켓리스에서는 기록이 자동으로 늘지는 않아요.'),
@@ -2771,7 +2866,7 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
-      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.illust = (p.illust || []).filter((y) => y.at < m.length - 1); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시 쓰기'),
+      h('button', { class: 'btn small', onclick: () => reroll() }, '↻ 다시 쓰기'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
