@@ -3190,39 +3190,63 @@ function relationSheet() {
   const b = state.bot;
   const box = h('div', {});
   const list = h('div', {});
+  let sel = null, showGraph = false;
+  const loreOf = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n);
+  const face = (n, cls) => { const l = loreOf(n); const pic = n === (b.name || '주인공') ? picsOf(b, null)[0] : l && picsOf(b, l)[0]; return pic ? h('img', { class: cls, src: blobUrl(pic), alt: '' }) : h('span', { class: cls + ' noimg' }, (n || '?').slice(0, 1)); };
   const draw = () => {
-    const cast = castOf(b);
+    const main = b.name || '주인공';
     const rels = relsOf(b);
-    const W = 360, H = 360, R = 140, cx = W / 2, cy = H / 2;
-    const pos = new Map(cast.map((n, i) => [n, [cx + R * Math.cos((2 * Math.PI * i) / cast.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / cast.length - Math.PI / 2)]]));
-    const NS = 'http://www.w3.org/2000/svg';
-    const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:420px;display:block;margin:0 auto' });
-    rels.forEach((r, i) => {
-      const p = pos.get(r.a), q = pos.get(r.b);
-      if (!p || !q) return;
-      const g = el('g', { style: 'cursor:pointer' });
-      g.append(el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: '#b9b2d6', 'stroke-width': 2 }));
-      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-      g.append(el('rect', { x: mx - 34, y: my - 9, width: 68, height: 18, rx: 9, fill: '#fff', stroke: '#d9d4ee' }));
-      g.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 10, fill: '#5b5675' }, clip(r.label, 9)));
-      g.addEventListener('click', () => editRel(i));
-      svg.append(g);
-    });
-    cast.forEach((n, i) => {
-      const [x, y] = pos.get(n);
-      svg.append(el('circle', { cx: x, cy: y, r: 24, fill: i === 0 ? '#8e7dff' : '#efeafd', stroke: '#8e7dff' }));
-      svg.append(el('text', { x, y: y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: i === 0 ? '#fff' : '#3a3550' }, clip(n, 5)));
-    });
-    box.replaceChildren(cast.length < 2 ? h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있어야 관계를 그릴 수 있어요.') : svg);
-    const missing = cast.length * (cast.length - 1) / 2 - rels.filter((r) => pos.has(r.a) && pos.has(r.b)).length;
-    list.replaceChildren(
-      h('p', { class: 'hint' }, `인물 ${cast.length}명 · 관계 ${rels.length}개${missing > 0 ? ` · 아직 비어 있는 짝 ${missing}개` : ''}. 선이나 아래 줄을 누르면 고쳐요.`),
-      h('div', { class: 'menu' }, rels.map((r, i) => h('button', { onclick: () => editRel(i) }, h('b', {}, `${r.a} — ${r.b}`), h('small', {}, r.label)))));
+    const linked = (n) => rels.filter((r) => r.a === n || r.b === n);
+    // 봇 이름(주인공)은 관계가 있을 때만 보여요
+    const cast = castOf(b).filter((n) => n !== main || linked(n).length);
+    if (sel && !cast.includes(sel)) sel = null;
+    const tree = groupTree(b);
+    const pathOf = new Map(tree.map((t) => [t.g.id, t.path]));
+    const groups = new Map();
+    for (const n of cast) { const l = loreOf(n); const k = n === main ? '주인공' : (l && pathOf.get(parentOf(l))) || '묶음 없음'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+    const chip = (n) => h('button', { class: 'rel-chip' + (n === sel ? ' on' : ''), onclick: () => { sel = n === sel ? null : n; draw(); } }, face(n, 'rel-face'), h('b', {}, n), h('small', {}, linked(n).length ? `관계 ${linked(n).length}` : '없음'));
+    const picker = h('div', { class: 'rel-pick' }, [...groups.entries()].map(([k, ns]) => [groups.size > 1 && h('div', { class: 'rel-gh' }, k), h('div', { class: 'rel-chips' }, ns.map(chip))]));
+    let detail = null;
+    if (sel) {
+      const mine = rels.map((r, i) => ({ r, i })).filter(({ r }) => r.a === sel || r.b === sel);
+      detail = h('div', { class: 'rel-detail' },
+        h('div', { class: 'rel-me' }, face(sel, 'rel-face big'), h('div', {}, h('b', {}, sel), h('small', {}, `관계 ${mine.length}개`)), h('div', { class: 'grow' }), h('button', { class: 'btn small', onclick: () => editRel(null, sel) }, '+ 관계')),
+        mine.length ? mine.map(({ r, i }) => { const o = r.a === sel ? r.b : r.a; return h('div', { class: 'rel-card' },
+          h('button', { class: 'rel-who', title: `${o}의 관계 보기`, onclick: () => { sel = o; draw(); } }, face(o, 'rel-face'), h('b', {}, o)),
+          h('button', { class: 'rel-text', title: '고치기', onclick: () => editRel(i) }, r.label, h('span', { class: 'rel-edit' }, '✎'))); })
+          : h('p', { class: 'hint' }, '아직 관계가 없어요. "+ 관계"로 넣어 보세요.'));
+    }
+    // 전체 그림: 이름표 없이 선만. 고른 인물의 선만 진하게
+    let graph = null;
+    if (showGraph && cast.length > 1) {
+      const W = 360, H = 360, R = 150, cx = W / 2, cy = H / 2;
+      const pos = new Map(cast.map((n, i) => [n, [cx + R * Math.cos((2 * Math.PI * i) / cast.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / cast.length - Math.PI / 2)]]));
+      const NS = 'http://www.w3.org/2000/svg';
+      const el = (t, a, txt) => { const x = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) x.setAttribute(k, v); if (txt != null) x.textContent = txt; return x; };
+      const svg = el('svg', { viewBox: `-30 -20 ${W + 60} ${H + 40}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto' });
+      for (const r of rels) { const p1 = pos.get(r.a), q = pos.get(r.b); if (!p1 || !q) continue; const hot = sel && (r.a === sel || r.b === sel); svg.append(el('line', { x1: p1[0], y1: p1[1], x2: q[0], y2: q[1], stroke: hot ? '#7a67f0' : '#cfc9e6', 'stroke-width': hot ? 2.5 : 1, opacity: sel && !hot ? 0.35 : 1 })); }
+      cast.forEach((n) => {
+        const [x, y] = pos.get(n); const on = n === sel; const near = sel && linked(sel).some((r) => r.a === n || r.b === n);
+        const g = el('g', { style: 'cursor:pointer', opacity: sel && !on && !near ? 0.4 : 1 });
+        g.append(el('circle', { cx: x, cy: y, r: 9, fill: on ? '#7a67f0' : '#efeafd', stroke: '#8e7dff' }));
+        g.append(el('text', { x: x + (x < cx - 5 ? -13 : x > cx + 5 ? 13 : 0), y: y + (Math.abs(x - cx) <= 5 ? (y < cy ? -14 : 20) : 4), 'text-anchor': x < cx - 5 ? 'end' : x > cx + 5 ? 'start' : 'middle', 'font-size': 10, 'font-weight': on ? 800 : 500, fill: '#3a3550' }, clip(n, 6)));
+        g.addEventListener('click', () => { sel = on ? null : n; draw(); });
+        svg.append(g);
+      });
+      graph = svg;
+    }
+    const missing = cast.length * (cast.length - 1) / 2 - rels.filter((r) => cast.includes(r.a) && cast.includes(r.b)).length;
+    box.replaceChildren(...[cast.length < 2 ? h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있어야 관계를 그릴 수 있어요.') : picker,
+      !sel && cast.length > 1 && h('p', { class: 'hint', style: { textAlign: 'center' } }, '👆 인물을 누르면 그 사람의 관계만 보여요'), detail].filter(Boolean));
+    list.replaceChildren(...[
+      cast.length > 1 && h('button', { class: 'btn small', style: { margin: '10px 0 4px' }, onclick: () => { showGraph = !showGraph; draw(); } }, showGraph ? '🕸 전체 그림 접기' : '🕸 전체 그림 보기'),
+      graph,
+      h('p', { class: 'hint' }, `인물 ${cast.length}명 · 관계 ${rels.length}개${missing > 0 ? ` · 아직 비어 있는 짝 ${missing}개` : ''}`),
+      !sel && h('details', { class: 'rel-all' }, h('summary', {}, `전체 관계 목록 (${rels.length})`), h('div', { class: 'menu' }, rels.map((r, i) => h('button', { onclick: () => editRel(i) }, h('b', {}, `${r.a} — ${r.b}`), h('small', {}, r.label)))))].filter(Boolean));
   };
-  const editRel = (i) => {
+  const editRel = (i, from) => {
     const cast = castOf(b);
-    const r = i == null ? { a: cast[0], b: cast[1] || cast[0], label: '' } : relsOf(b)[i];
+    const r = i == null ? { a: from || cast[1] || cast[0], b: cast.find((n) => n !== (from || cast[1] || cast[0]) && n !== cast[0]) || cast[0], label: '' } : relsOf(b)[i];
     const sa = h('select', {}, cast.map((n) => h('option', { value: n, selected: n === r.a }, n)));
     const sb = h('select', {}, cast.map((n) => h('option', { value: n, selected: n === r.b }, n)));
     const lab = h('input', { type: 'text', value: r.label, placeholder: '예) 소꿉친구, 짝사랑(→), 라이벌' });
