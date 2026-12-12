@@ -616,6 +616,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 기계 팔·의수·기계 눈 같은 몸의 변화는 한 단어로 끝내지 말고 구체적으로 써: 어느 쪽인지(mechanical left arm), 한쪽만이면 single mechanical arm, 그리고 재질·디테일 태그 3~5개(prosthetic arm, cyborg, exposed metal joints, steel plating, hydraulic pistons, glowing lines 등 이야기 묘사에 맞는 것). 반대쪽 팔·눈은 멀쩡하다는 것이 드러나게 써.
 - "outfit": 지금 입은 옷·장비 태그(지금 모습의 outfit이 있으면 그것, 없으면 기본 옷차림) + 일시 상태(temp) 태그.
 - "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
+- 배경은 꼭 구체적으로: 실내/실외(indoors, outdoors), 장소, 시간(night, dusk 등), 밝기(dark, dim light 등)를 넣고 끝에 detailed background, scenery 를 붙여. 흰 배경·단색 배경으로 두지 마.
 - "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
 - "caption": 그림 설명 한국어 한 줄.
 - 영어 Danbooru 태그만 쓰고 문장은 쓰지 마. 장면에 없는 것은 지어내지 마. 선정적인 태그는 넣지 마.
