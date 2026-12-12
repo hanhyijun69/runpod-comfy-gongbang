@@ -56,8 +56,12 @@ function download(blob, name) {
 const safeName = (s) => (s || '봇').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
 const urls = new Map();
 function blobUrl(img) {
-  if (!urls.has(img.id)) urls.set(img.id, URL.createObjectURL(img.blob));
-  return urls.get(img.id);
+  const c = urls.get(img.id);
+  if (c && c.blob === img.blob) return c.url;
+  if (c) URL.revokeObjectURL(c.url); // 같은 id 의 그림이 바뀌었으면(다시 받음·교체) 새로 만들어요
+  const url = URL.createObjectURL(img.blob);
+  urls.set(img.id, { blob: img.blob, url });
+  return url;
 }
 function pickFile(accept, multiple = false) {
   return new Promise((resolve) => {
@@ -93,6 +97,34 @@ function groupsOf(bot) {
   }
   return gs;
 }
+// 묶음을 나무 순서로: [{g, depth, path}] (부모가 없거나 서로 물린 묶음은 맨 위로 꺼내요)
+function groupTree(bot) {
+  const gs = groupsOf(bot);
+  const ids = new Set(gs.map((g) => g.id));
+  const out = [], seen = new Set();
+  const walk = (g, depth, path) => {
+    if (seen.has(g.id)) return;
+    seen.add(g.id);
+    const p = path ? `${path} › ${g.name}` : g.name;
+    out.push({ g, depth, path: p });
+    for (const c of gs) if (c.parent === g.id) walk(c, depth + 1, p);
+  };
+  for (const g of gs) if (!g.parent || !ids.has(g.parent)) walk(g, 0, '');
+  for (const g of gs) if (!seen.has(g.id)) walk(g, 0, '');
+  return out;
+}
+function groupDescendants(bot, gid) {
+  const gs = groupsOf(bot), out = new Set([gid]);
+  for (let grew = true; grew;) { grew = false; for (const g of gs) if (g.parent && out.has(g.parent) && !out.has(g.id)) { out.add(g.id); grew = true; } }
+  return out;
+}
+const foldKey = (b) => 'gbFold:' + b.id;
+function foldSet(b) { try { return new Set(JSON.parse(localStorage.getItem(foldKey(b)) || '[]')); } catch { return new Set(); } }
+function toggleFold(b, gid) {
+  const f = foldSet(b);
+  if (f.has(gid)) f.delete(gid); else f.add(gid);
+  try { localStorage.setItem(foldKey(b), JSON.stringify([...f])); } catch { /* 저장 못 해도 화면은 그대로 */ }
+}
 function setParent(l, gid) {
   const e = extOf(l);
   if (l.risu && l.risu.folder) l.risu = { ...l.risu, folder: '' };
@@ -113,7 +145,7 @@ function findGroupByName(bot, name) {
 const stripCbs = (s) => String(s || '').replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
 // 미리보기용: 장식 줄·CBS 태그를 걷어낸 글
 function plain(s) {
-  let t = stripCbs(s).replace(/^@@.*$/gm, '');
+  let t = stripCbs(s).replace(/^@@.*$/gm, '').replace(/\{\{user\}\}/gi, '유저').replace(/\{\{char\}\}/gi, '봇');
   for (let i = 0; i < 4; i++) t = t.replace(/\{\{[^{}]*\}\}/g, '');
   return t.replace(/<[^>]+>/g, ' ');
 }
@@ -191,7 +223,7 @@ async function cloudSync(quiet = true) {
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
-    if (r.pulled.length) toast(`☁️ ${r.pulled.map((x) => `"${x.name || '봇'}"`).join(', ')} ${r.pulled.some((x) => x.by === 'claude') ? 'Claude가 고친 내용을' : '새 내용을'} 받았어요`, 5000);
+    if (r.pulled.length) toast(`☁️ ${r.pulled.map((x) => `"${x.name || '봇'}"`).join(', ')} ${r.pulled.every((x) => x.heal) ? '빠진 그림을 다시' : r.pulled.some((x) => x.by === 'claude') ? 'Claude가 고친 내용을' : '새 내용을'} 받았어요`, 5000);
     else if (!quiet) toast(`☁️ 맞췄어요${r.pushed ? ` (올린 봇 ${r.pushed}개)` : ''}`);
   } catch (e) { cloudMark('bad', e.message); if (!quiet) toast(e.message, 6000); }
   cloudBusy = false;
@@ -340,10 +372,25 @@ function cardView() {
   const nodes = b.lore.filter((l) => !groupIdOf(l));
   const byGroup = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
   for (const l of nodes) { const p = parentOf(l); (byGroup.has(p) ? byGroup.get(p) : byGroup.get(null)).push(l); }
-  const loreBox = (title, color, arr, g) => h('div', { class: 'gbox', style: { borderColor: color } },
-    h('div', { class: 'gbox-h row', onclick: g ? () => groupSheet(g) : null }, h('span', { class: 'gdot', style: { background: color } }), h('b', { class: 'grow' }, title), g && h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹'), h('span', { class: 'cnt' }, arr.length)),
-    arr.length ? arr.map((l) => nodeCard(l)) : h('div', { class: 'hint' }, '비어 있어요'),
-  );
+  const tree = groupTree(b);
+  const subOf = (gid) => tree.filter((t) => t.g.parent === gid && t.depth > 0).map((t) => t.g);
+  const total = (g) => (byGroup.get(g.id) || []).length + subOf(g.id).reduce((n, c) => n + total(c), 0);
+  const folded = foldSet(b);
+  const loreBox = (title, color, arr, g) => {
+    const subs = g ? subOf(g.id) : [];
+    const shut = !!g && folded.has(g.id);
+    return h('div', { class: 'gbox', style: { borderColor: color } },
+      h('div', { class: 'gbox-h row' },
+        g && h('button', { class: 'fold', title: shut ? '펼치기' : '접기', onclick: (e) => { e.stopPropagation(); toggleFold(b, g.id); redraw(); } }, shut ? '▸' : '▾'),
+        h('span', { class: 'gdot', style: { background: color } }),
+        h('b', { class: 'grow', onclick: g ? () => { toggleFold(b, g.id); redraw(); } : null }, title),
+        g && h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹'), h('span', { class: 'cnt' }, g ? total(g) : arr.length),
+        g && h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); groupSheet(g); } }, '✎')),
+      !shut && arr.map((l) => nodeCard(l)),
+      !shut && subs.map((c) => loreBox(c.name, c.color, byGroup.get(c.id), c)),
+      !shut && !arr.length && !subs.length && h('div', { class: 'hint' }, '비어 있어요'),
+    );
+  };
   return h('div', { class: 'cards' },
     sec('봇 정보', null,
       h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '12px' } },
@@ -357,7 +404,7 @@ function cardView() {
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
     sec(`로어북 ${nodes.length}`, () => loreSheet(null),
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검'), (() => { const r = tokenReport(b); const t = r.baseTok + r.alwaysTok; return h('button', { class: 'btn small' + (t > TOK.always ? ' warnb' : ''), onclick: tokenSheet }, `🧮 ${t > TOK.always ? '⚠️ ' : ''}약 ${t.toLocaleString()}토큰`); })()),
-      groups.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
+      tree.filter((t) => t.depth === 0).map(({ g }) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
       (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
     sec(`그림 ${b.images.length}`, () => addImages(),
       h('div', { class: 'thumbs', onclick: () => imagesSheet() }, b.images.length ? b.images.slice(0, 8).map((im) => h('img', { src: blobUrl(im), alt: im.name })) : h('div', { class: 'hint' }, '대표 그림·감정 그림을 넣어요'))),
@@ -394,7 +441,9 @@ function mapView() {
     h('div', { class: 'mbox-h row', onclick: g.l ? (e) => { e.stopPropagation(); groupSheet(g); } : null }, h('span', { class: 'gdot', style: { background: g.color } }), h('b', { class: 'grow' }, g.name), h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹')),
     h('div', { class: 'mgrid' }, (kids.get(g.id) || []).map((l) => nodeCard(l)), (subs.get(g.id) || []).map(box)),
   );
-  const roots = groups.filter((g) => !g.parent || !subs.has(g.parent));
+  const rootIds = new Set(groupTree(b).filter((t) => t.depth === 0).map((t) => t.g.id));
+  for (const g of groups) if (rootIds.has(g.id) && g.parent && subs.has(g.parent)) subs.set(g.parent, subs.get(g.parent).filter((x) => x.id !== g.id)); // 서로 물린 묶음은 맨 위로
+  const roots = groups.filter((g) => rootIds.has(g.id));
   const plane = h('div', { class: 'plane' },
     roots.map(box),
     kids.get(null).length && box({ id: null, name: '묶음 없음', color: '#b9b5c8', kind: 'group' }),
@@ -449,9 +498,16 @@ function boardItems(b) {
     && (boardState.all || ['person', 'place'].includes(kindOf(l))));
   const people = peopleFor(b);
   const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
-  let auto = 0;
-  const place = (id, kind) => {
-    if (!bd.pos[id]) { const n = auto++; bd.pos[id] = { x: 20 + (n % 4) * 190, y: (kind === 'place' ? 300 : 20) + Math.floor(n / 4) * 150 }; }
+  // 자리가 없는 카드는 다른 카드·메모와 겹치지 않는 첫 빈칸에 놓아요
+  const taken = [...Object.values(bd.pos), ...bd.notes];
+  const place = (id) => {
+    if (!bd.pos[id]) {
+      for (let n = 0; ; n++) {
+        const at = { x: 20 + (n % 4) * 190, y: 20 + Math.floor(n / 4) * 210 };
+        if (taken.some((q) => Math.abs((q.x || 0) - at.x) < 170 && Math.abs((q.y || 0) - at.y) < 190)) continue;
+        bd.pos[id] = at; taken.push(at); break;
+      }
+    }
     return bd.pos[id];
   };
   const main = people[0];
@@ -568,6 +624,7 @@ function boardView() {
     h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+')),
     h('div', { class: 'fab-row' },
       h('button', { class: 'btn small', onclick: () => { boardState.all = !boardState.all; redraw(); } }, boardState.all ? '인물·장소만' : '설정도 보기'),
+      h('button', { class: 'btn small', title: '카드를 겹치지 않게 다시 줄 세워요 (메모는 그대로)', onclick: () => { if (!confirm('카드를 가지런히 다시 놓을까요? 지금 배치는 사라져요(메모는 그대로).')) return; bd.pos = {}; touch(); redraw(); } }, '▦ 정렬'),
       linkBtn,
       h('button', { class: 'btn small primary', onclick: addNote }, '+ 아이디어')),
     !bd.notes.length && !bd.links.length && h('div', { class: 'bhelp' }, '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
@@ -709,8 +766,8 @@ function greetingSheet(i) {
 }
 
 function groupOptions(cur) {
-  const gs = groupsOf(state.bot);
-  return [h('option', { value: '', selected: !cur }, '묶음 없음'), ...gs.map((g) => h('option', { value: g.id, selected: cur === g.id }, g.name)), h('option', { value: '__new' }, '+ 새 묶음…')];
+  const gs = groupTree(state.bot);
+  return [h('option', { value: '', selected: !cur }, '묶음 없음'), ...gs.map(({ g, path }) => h('option', { value: g.id, selected: cur === g.id }, path)), h('option', { value: '__new' }, '+ 새 묶음…')];
 }
 
 function loreSheet(l) {
@@ -802,7 +859,7 @@ function groupSheet(g) {
     h('label', { class: 'f' }, '색'),
     h('div', { class: 'row' }, COLORS.map((c) => h('button', { class: 'swatch' + (f.color === c ? ' on' : ''), style: { background: c }, onclick: (ev) => { f.color = c; touch(); ev.currentTarget.parentNode.querySelectorAll('.swatch').forEach((x) => x.classList.remove('on')); ev.currentTarget.classList.add('on'); } }))),
     h('label', { class: 'f' }, '어디 안에 둘까요'),
-    h('select', { onchange: (ev) => { setParent(l, ev.target.value || null); touch(); } }, [h('option', { value: '' }, '맨 위'), ...groupsOf(b).filter((x) => x.id !== g.id).map((x) => h('option', { value: x.id, selected: parentOf(l) === x.id }, x.name))]),
+    h('select', { onchange: (ev) => { setParent(l, ev.target.value || null); touch(); } }, [h('option', { value: '' }, '맨 위'), ...(() => { const mine = groupDescendants(b, g.id); return groupTree(b).filter((t) => !mine.has(t.g.id)).map((t) => h('option', { value: t.g.id, selected: parentOf(l) === t.g.id }, t.path)); })()]),
     h('div', { class: 'row', style: { marginTop: '14px' } }, h('div', { class: 'grow' }),
       h('button', { class: 'btn small danger', onclick: () => {
         if (!confirm('묶음만 지우고 안의 항목은 한 칸 바깥으로 옮길까요?')) return;
@@ -851,7 +908,7 @@ function imagesSheet() {
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
       h('button', { class: 'btn', onclick: () => pickPersonSheet() }, '🎨 공방에서 그리기')),
-    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 대표 그림이 되고, 다음 그림부터 같은 시드로 그려요. 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
+    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 다음 그림부터 그 그림을 보고 같은 얼굴로 그려요(한 번 더 누르면 풀려요). 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
     grid);
   onClose(redraw);
 }
@@ -1002,7 +1059,17 @@ function lookSheet(target) {
 // ⭐ 얼굴 기준: 공방에서 그린 그림 하나를 그 인물(시기)의 대표 그림으로 삼고 시드를 기억해요
 function personByName(b, who, main) {
   if (main) return null;
-  return b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && (l.name || '') === who) || undefined;
+  const named = b.lore.filter((l) => !groupIdOf(l) && (l.name || '') === who);
+  return named.find((l) => kindOf(l) === 'person') || named[0] || undefined; // 몬스터처럼 인물이 아닌 항목의 그림도 돼요
+}
+// 같은 얼굴로 그릴 때 공방에 같이 보낼 참조 그림: ⭐ 얼굴 기준 → 대표 그림 순. 없으면 null
+function faceRef(b, who, { main = false, era = '' } = {}) {
+  const ok = (x) => x.blob && x.blob.size > 0 && (x.era || '') === (era || '');
+  const mine = (b.images || []).filter((x) => ok(x) && (main ? !!x.main || !x.who : x.who === who && !x.main));
+  const rep = era ? `${who}_${era}_대표` : `${who}_대표`;
+  return mine.find((x) => x.face)
+    || (main && !era ? mine.find((x) => x.kind === 'icon') : null)
+    || mine.find((x) => x.name === rep) || null;
 }
 function setFace(im) {
   const b = state.bot;
@@ -1024,13 +1091,9 @@ function setFace(im) {
   if (im.main && !era) {
     for (const x of b.images) if (x.kind === 'icon' && x !== im) x.kind = 'other';
     im.kind = 'icon';
-  } else {
-    const repName = era ? `${im.who}_${era.name}_대표` : `${im.who}_대표`;
-    for (const x of b.images) if (x !== im && x.name === repName) x.name = `${repName} (이전)`;
-    im.name = repName;
   }
   touch();
-  toast(`${im.who}${era ? ` · ${era.name}` : ''} 얼굴 기준으로 정했어요${Number.isInteger(im.seed) ? ' (다음 그림부터 같은 시드)' : ''}`, 5000);
+  toast(`${im.who}${era ? ` · ${era.name}` : ''} 얼굴 기준으로 정했어요. 다음 그림부터 이 그림을 보고 같은 얼굴로 그려요`, 5000);
 }
 function drawSheet(target, era = null) {
   const base = lookOf(target);
@@ -1041,6 +1104,8 @@ function drawSheet(target, era = null) {
   const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '그리기 시작');
   const hasSeed = Number.isInteger(look.seed);
   const useSeed = h('input', { type: 'checkbox', checked: hasSeed });
+  const ref = faceRef(state.bot, charName(target), { main: !target, era: era ? era.name : '' });
+  const useRef = h('input', { type: 'checkbox', checked: !!ref });
   const close = sheet(`공방에서 그리기 · ${who}`,
     h('p', { class: 'hint' }, era
       ? `"${era.name}" 시기 모습으로 그려요. 다 그려지면 "${charName(target)}_${era.name}_장면" 이름으로 봇 그림에 들어가고, 📤 공방으로 보낼 때 이 시기 대표 그림으로 쓰여요.`
@@ -1048,9 +1113,11 @@ function drawSheet(target, era = null) {
     h('label', { class: 'f' }, '옷차림'), osel,
     h('label', { class: 'f' }, '그릴 장면'),
     h('div', { class: 'row' }, gb.SCENES.map((sc) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: picks.has(sc.name), onchange: (e) => { if (e.target.checked) picks.add(sc.name); else picks.delete(sc.name); } }), ' ' + sc.name))),
-    hasSeed
-      ? h('label', { class: 'row', style: { marginTop: '10px' } }, useSeed, h('span', { class: 'grow' }, ' ⭐ 얼굴 고정 (고른 그림과 같은 시드)'))
-      : h('p', { class: 'hint' }, '마음에 드는 그림이 나오면 그림 목록에서 ☆ 얼굴 기준을 눌러 주세요. 그다음부터 그 얼굴에 맞춰 그려요.'),
+    ref && h('label', { class: 'row', style: { marginTop: '10px' } }, useRef,
+      h('img', { src: blobUrl(ref), style: { width: '36px', height: '36px', objectFit: 'cover', borderRadius: '8px' } }),
+      h('span', { class: 'grow' }, ` 이 그림과 같은 얼굴로 그리기 (${ref.face ? '⭐ 얼굴 기준' : '대표 그림'} 참조)`)),
+    hasSeed && h('label', { class: 'row', style: { marginTop: '10px' } }, useSeed, h('span', { class: 'grow' }, ' 시드도 같게 (구도까지 비슷해져요)')),
+    !ref && h('p', { class: 'hint' }, '마음에 드는 그림이 나오면 그림 목록에서 ☆ 얼굴 기준을 눌러 주세요. 그다음부터 그 그림을 보고 같은 얼굴로 그려요.'),
     go);
   go.onclick = async () => {
     if (!picks.size) return toast('장면을 하나 이상 골라 주세요');
@@ -1059,7 +1126,8 @@ function drawSheet(target, era = null) {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
       const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
-      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      if (ref && useRef.checked && !(await gb.supportsReference(state.settings))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
@@ -1087,6 +1155,7 @@ async function pollJobs() {
         let st;
         try { st = await gb.jobStatus(state.settings, job.id); }
         catch (e) { if (/없는 작업/.test(e.message)) { job.gone = true; continue; } jobPill('🎨 공방 연결 대기…'); left++; continue; }
+        let retry = false;
         for (const it of st.items || []) {
           if (it.state !== 'done' || job.got.includes(it.key)) continue;
           try {
@@ -1094,9 +1163,16 @@ async function pollJobs() {
             await addDrawn(job, it, blob);
             job.got.push(it.key);
             toast(`🎨 ${job.character} · ${it.scene} 그림이 들어왔어요`);
-          } catch (e) { console.warn(e); }
+          } catch (e) {
+            console.warn(e);
+            job.miss = job.miss || {};
+            job.miss[it.key] = (job.miss[it.key] || 0) + 1;
+            if (job.miss[it.key] >= 3) { job.got.push(it.key); toast(`${job.character} · ${it.scene} 그림을 받지 못했어요: ${e.message}`, 7000); }
+            else retry = true;
+          }
         }
         const fails = (st.items || []).filter((i) => i.state === 'error').length;
+        if (retry) { left++; continue; } // 그림 받기가 한 번 실패해도 작업을 버리지 않고 다시 받아 봐요
         if (['finished', 'cancelled', 'error'].includes(st.state)) { job.gone = true; if (fails) toast(`${job.character}: ${fails}장은 실패했어요`, 5000); }
         else left += (st.total || 0) - (st.done || 0);
       }
@@ -1154,10 +1230,11 @@ function peopleFor(b) {
   const findImg = (name, main) => {
     const skip = eraPrefix(name);
     return (main && (b.images.find((im) => im.kind === 'icon') || by('기본') || by('대표')))
+      || b.images.find((im) => im.face && !im.main && !im.era && im.who === name)
       || by(`${name}_대표`) || by(`${name}_기본`)
       || b.images.find((im) => im.kind !== 'emotion' && im.name.startsWith(`${name}_`) && !skip.some((x) => im.name.startsWith(x))) || null;
   };
-  const findEraImg = (name, era) => by(`${name}_${era.name}_대표`) || by(`${name}_${era.name}_기본`)
+  const findEraImg = (name, era) => b.images.find((im) => im.face && !im.main && im.who === name && im.era === era.name) || by(`${name}_${era.name}_대표`) || by(`${name}_${era.name}_기본`)
     || b.images.find((im) => im.name.startsWith(`${name}_${era.name}_`)) || null;
   const withEras = (p) => {
     if (eras.length < 2) return p;
@@ -2492,7 +2569,7 @@ async function drawPeople(b, list, picksMain, picksNpc, autoTags, progress = () 
       progress(`${p.name} 맡기는 중…`);
       await saveNow();
       const outfit = (look.outfits[0] || { name: '평소' }).name;
-      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, meta: { bot: b.name } });
+      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, meta: { bot: b.name } });
       jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       sent++; total += r.total || scenes.length;

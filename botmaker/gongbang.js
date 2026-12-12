@@ -41,7 +41,36 @@ export async function health(s) { return json(s, '/api/dusk/health'); }
 // look: {appearance: "태그, 태그", outfits: [{name, tags}]}
 // seed: 얼굴 고정 시드(⭐ 고른 그림의 시드). 없으면 장면마다 새 시드를 정해서 보내고, 결과에 그 시드가 남아요.
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
-export async function startJob(s, { character, look, outfit, scenes, meta, seed }) {
+// reference: 같은 얼굴로 그릴 때 참조할 그림(Blob). 공방이 이 그림을 보고 얼굴·머리·옷을 맞춰 그려요(시드보다 훨씬 잘 맞아요).
+async function refPayload(blob) {
+  if (!blob || !blob.size) return null;
+  let src = blob;
+  if (blob.size > 900 * 1024) { // 너무 크면 줄여서 보내요
+    try {
+      const bmp = await createImageBitmap(blob);
+      const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      src = await new Promise((r) => c.toBlob((x) => r(x || blob), 'image/jpeg', 0.92));
+    } catch { src = blob; }
+  }
+  const bytes = new Uint8Array(await src.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), ext: (src.type.split('/')[1] || 'png').replace('jpeg', 'jpg') };
+}
+// 공방 통로가 참조 그림을 받을 수 있는지 (런팟을 껐다 켜야 새 통로가 켜져요). 주소마다 한 번만 물어봐요.
+const refSupport = new Map();
+export async function supportsReference(s) {
+  const key = String(s.podUrl || '');
+  if (!refSupport.has(key)) {
+    try { refSupport.set(key, !!(await health(s)).reference); } catch { return false; }
+  }
+  return refSupport.get(key);
+}
+export async function startJob(s, { character, look, outfit, scenes, meta, seed, reference }) {
+  const ref = await refPayload(reference);
   const o = (look.outfits || []).find((x) => x.name === outfit) || { name: outfit || 'default', tags: '' };
   const fixed = Number.isInteger(seed) && seed >= 0 ? seed : null;
   return json(s, '/api/dusk/batch', {
@@ -52,6 +81,7 @@ export async function startJob(s, { character, look, outfit, scenes, meta, seed 
       appearance: look.appearance || '',
       outfits: [{ name: o.name || 'default', tags: o.tags || '' }],
       scenes: scenes.map((sc) => ({ name: sc.name, prompt: sc.prompt, size: 'portrait', seed: fixed ?? newSeed() })),
+      ...(ref ? { reference: ref } : {}),
       meta: { from: 'botmaker', ...(meta || {}) },
     }),
   });
