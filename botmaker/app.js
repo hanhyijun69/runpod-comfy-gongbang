@@ -2197,7 +2197,8 @@ async function playScreen(p, fresh) {
         if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.arrayBuffer());
-          reference = { b64: b64u8(u8), ext: /jpe?g/.test(small.type) ? 'jpg' : /webp/.test(small.type) ? 'webp' : 'png' };
+          // 장면 삽화는 참조를 조금 약하게(0.5): 얼굴·그림체는 대표 그림을 따르되, 대표 그림의 흰 배경·옷이 장면을 덮지 않게 (실제 팟 시험)
+          reference = { b64: b64u8(u8), ext: /jpe?g/.test(small.type) ? 'jpg' : /webp/.test(small.type) ? 'webp' : 'png', strength: 0.5 };
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
