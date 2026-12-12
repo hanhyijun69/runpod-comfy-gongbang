@@ -570,9 +570,10 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - "perm": 다시 돌아오지 않는 몸의 변화만. 잘린 팔·다리, 의수·기계 팔·기계 눈, 흉터, 실명·안대, 각성으로 바뀐 눈·머리색, 문신·각인, 나이 듦, 영구 변신. 예전 기록의 perm은 이야기에서 분명히 되돌려졌을 때(재생·치료 등)만 빼고, 아니면 반드시 그대로 이어 적어.
 - "form": 지금 변신·각성 상태일 때만(풀리면 빈 문자열).
 - "outfit": 지금 입고 있는 옷·장비·무기. 갈아입으면 통째로 바꿔.
+- "outfitName": 지금 옷차림에 붙이는 짧은 한국어 이름(예: "평소", "검은 정장", "교복", "잠옷", "겨울 외출복", "작전복"). 그 인물의 "옷장"에 같은 옷차림이 이미 있으면 그 이름을 그대로 쓰고(그러면 저장된 태그를 다시 써서 그림이 같아져), 처음 보는 옷차림이면 새 이름을 지어. 피·찢김 같은 일시 상태는 이름에 넣지 마.
 - "temp": 곧 사라질 상태. 피범벅, 흙투성이, 젖음, 붕대, 찢어진 옷, 땀, 멍. 씻거나 치료받거나 시간이 지나면 빈 문자열로.
 - 각 칸은 {"ko":"한국어 한 줄","tags":"영어 Danbooru 태그, 쉼표로"}. tags 예: "missing left arm, mechanical right arm, prosthetic arm", "scar across face, eyepatch", "cybernetic eye, glowing left eye", "blood on face, blood on clothes, torn clothes", "black combat suit, katana".
-JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"temp":{"ko":"","tags":""}}]}`;
+JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
