@@ -368,14 +368,14 @@ function renderBot() {
   const body = h('div', { class: 'board' });
   const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : state.view === 'world' ? worldView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '카드'], ['map', '지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
       h('button', { class: 'btn ghost', onclick: () => home(), 'aria-label': '홈' }, '‹ 홈'),
       h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
-      h('button', { class: 'btn ghost save', onclick: saveOut }, '💾 저장'),
-      h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
+      h('button', { class: 'btn ghost save', onclick: saveOut, 'aria-label': '저장' }, '💾', h('span', { class: 'lbl' }, ' 저장')),
+      h('button', { class: 'btn ghost', onclick: () => testChat(), 'aria-label': '시험 대화' }, '💬', h('span', { class: 'lbl' }, ' 시험')),
       h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
@@ -785,7 +785,7 @@ function boardView() {
       h('button', { class: 'btn small', title: '카드를 겹치지 않게 다시 줄 세워요 (메모는 그대로)', onclick: () => { if (!confirm('카드를 가지런히 다시 놓을까요? 지금 배치는 사라져요(메모는 그대로).')) return; bd.pos = {}; touch(); redraw(); } }, '▦ 정렬'),
       linkBtn,
       h('button', { class: 'btn small primary', onclick: addNote }, '+ 아이디어')),
-    !bd.notes.length && !bd.links.length && h('div', { class: 'bhelp' }, '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
+    !bd.notes.length && !bd.links.length && localStorage.getItem('gbBoardHelp') !== 'off' && h('div', { class: 'bhelp', title: '눌러서 닫기', onclick: (e) => { localStorage.setItem('gbBoardHelp', 'off'); e.currentTarget.remove(); } }, h('span', { class: 'bhelp-x' }, '✕'), '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
   setStatus();
   requestAnimationFrame(drawLinks);
   return wrap;
@@ -840,6 +840,35 @@ function syncLinksRule(b) {
 }
 
 // ---------- 시트 ----------
+// 폰의 뒤로 가기·PC의 Esc 로 맨 위 창부터 닫아요 (창이 열려 있으면 방문 기록을 한 칸 쌓아 둬서 봇 화면을 떠나지 않게)
+// ▶ 플레이 화면 안의 창은 플레이 화면이 따로 챙겨요.
+const sheetBack = (() => {
+  let pushed = false, stale = false, at = '';
+  const open = () => document.querySelectorAll('.sheet-bg');
+  const inPlay = () => document.body.classList.contains('inplay');
+  new MutationObserver(() => {
+    const n = open().length;
+    if (n && !pushed && !inPlay()) { history.pushState({ gbSheet: 1 }, '', location.href); pushed = true; stale = false; at = location.href; }
+    else if (!n && pushed) { pushed = false; stale = true; } // 버튼으로 닫으면 쌓아 둔 한 칸이 남아요 → 다음 뒤로 가기 때 건너뛰어요
+  }).observe(document.body, { childList: true });
+  window.addEventListener('popstate', () => {
+    if (inPlay()) return;
+    if (pushed) {
+      pushed = false;
+      const all = open();
+      if (all.length) all[all.length - 1].remove();
+      if (open().length) { history.pushState({ gbSheet: 1 }, '', location.href); pushed = true; at = location.href; }
+      else stale = false;
+      return;
+    }
+    if (stale) { stale = false; if (location.href === at) history.back(); } // 아무 일도 안 일어나는 뒤로 가기를 한 번 더 눌러 줘요
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || inPlay()) return;
+    const all = open();
+    if (all.length) { e.preventDefault(); all[all.length - 1].remove(); }
+  });
+})();
 function sheet(title, ...body) {
   const bg = h('div', { class: 'sheet-bg', onclick: (e) => { if (e.target === bg) close(); } });
   const close = () => { bg.remove(); };
@@ -1527,7 +1556,7 @@ function botContext(b) {
 }
 
 function aiBar() {
-  const inp = h('textarea', { rows: 1, placeholder: 'AI에게 말로 시키기 — "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
+  const inp = h('textarea', { rows: 1, placeholder: innerWidth < 600 ? 'AI에게 시키기 (예: 학교 설정 넣어 줘)' : 'AI에게 말로 시키기 — "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
   const send = h('button', { class: 'send', 'aria-label': '보내기' }, '↑');
   send.onclick = () => aiEdit(inp.value, send, inp);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
@@ -1789,10 +1818,10 @@ function risuToTurns(msgs) {
   if (turns[turns.length - 1].role !== 'user') turns.push({ role: 'user', text: '(이어서)' });
   return { system: sys.join('\n\n'), turns };
 }
-const RISU_BASE_CSS = `:host{display:block} .m{margin-bottom:12px} .who{font-size:12px;font-weight:700;color:#7b7593;margin-bottom:3px;display:flex;gap:6px;align-items:center}
-.body{background:#fff;border:1px solid #e7e3f1;border-radius:12px;padding:8px 12px;line-height:1.65;overflow-wrap:anywhere;color:#2b2838}
-.u .body{background:#f1edff;border-color:#ddd4ff} .body p{margin:0 0 .6em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
-mark{background:none;color:#5b46d6} mark[risu-mark=quote1]{color:#8a6d1f} .wait{color:#9a94b5} button.gsw{border:1px solid #ddd;background:#fff;border-radius:6px;padding:0 6px;cursor:pointer}`;
+const RISU_BASE_CSS = `:host{display:block} .m{margin-bottom:12px} .who{font-size:12px;font-weight:700;color:var(--dim,#7b7593);margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.body{background:var(--paper,#fff);border:1px solid var(--line,#e7e3f1);border-radius:12px;padding:8px 12px;line-height:1.65;overflow-wrap:anywhere;color:var(--text,#2b2838)}
+.u .body{background:var(--accent-weak,#f1edff);border-color:var(--line2,#ddd4ff)} .body p{margin:0 0 .6em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
+mark{background:none;color:var(--accent,#5b46d6)} mark[risu-mark=quote1]{color:var(--quote,#8a6d1f)} .wait{color:var(--faint,#9a94b5)} button.gsw{border:1px solid var(--line2,#ddd);background:var(--paper,#fff);color:inherit;border-radius:6px;padding:0 6px;cursor:pointer}`;
 function availableModules(b) {
   const out = [];
   const tryK = (kind, label) => { try { const m = moduleFor(b, kind, true); m.id = (b.moduleIds && b.moduleIds[kind]) || 'gb-' + kind; out.push({ kind, label, mod: m }); } catch {} };
@@ -3910,6 +3939,8 @@ function relationSheet() {
   const box = h('div', {});
   const list = h('div', {});
   let sel = null, showGraph = false;
+  // 폰에선 인물 목록이 길어서, 고르면 그 사람 관계가 있는 곳으로 내려가요
+  const showDetail = () => requestAnimationFrame(() => { const d = document.querySelector('.sheet-bg:last-of-type .rel-detail'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   const loreOf = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n);
   const face = (n, cls) => { const l = loreOf(n); const pic = n === (b.name || '주인공') ? picsOf(b, null)[0] : l && picsOf(b, l)[0]; return pic ? h('img', { class: cls, src: blobUrl(pic), alt: '' }) : h('span', { class: cls + ' noimg' }, (n || '?').slice(0, 1)); };
   const draw = () => {
@@ -3923,7 +3954,7 @@ function relationSheet() {
     const pathOf = new Map(tree.map((t) => [t.g.id, t.path]));
     const groups = new Map();
     for (const n of cast) { const l = loreOf(n); const k = n === main ? '주인공' : (l && pathOf.get(parentOf(l))) || '묶음 없음'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
-    const chip = (n) => h('button', { class: 'rel-chip' + (n === sel ? ' on' : ''), onclick: () => { sel = n === sel ? null : n; draw(); } }, face(n, 'rel-face'), h('b', {}, n), h('small', {}, linked(n).length ? `관계 ${linked(n).length}` : '없음'));
+    const chip = (n) => h('button', { class: 'rel-chip' + (n === sel ? ' on' : ''), onclick: () => { sel = n === sel ? null : n; draw(); showDetail(); } }, face(n, 'rel-face'), h('b', {}, n), h('small', {}, linked(n).length ? `관계 ${linked(n).length}` : '없음'));
     const picker = h('div', { class: 'rel-pick' }, [...groups.entries()].map(([k, ns]) => [groups.size > 1 && h('div', { class: 'rel-gh' }, k), h('div', { class: 'rel-chips' }, ns.map(chip))]));
     let detail = null;
     if (sel) {
@@ -3931,7 +3962,7 @@ function relationSheet() {
       detail = h('div', { class: 'rel-detail' },
         h('div', { class: 'rel-me' }, face(sel, 'rel-face big'), h('div', {}, h('b', {}, sel), h('small', {}, `관계 ${mine.length}개`)), h('div', { class: 'grow' }), h('button', { class: 'btn small', onclick: () => editRel(null, sel) }, '+ 관계')),
         mine.length ? mine.map(({ r, i }) => { const o = r.a === sel ? r.b : r.a; return h('div', { class: 'rel-card' },
-          h('button', { class: 'rel-who', title: `${o}의 관계 보기`, onclick: () => { sel = o; draw(); } }, face(o, 'rel-face'), h('b', {}, o)),
+          h('button', { class: 'rel-who', title: `${o}의 관계 보기`, onclick: () => { sel = o; draw(); showDetail(); } }, face(o, 'rel-face'), h('b', {}, o)),
           h('button', { class: 'rel-text', title: '고치기', onclick: () => editRel(i) }, r.label, h('span', { class: 'rel-edit' }, '✎'))); })
           : h('p', { class: 'hint' }, '아직 관계가 없어요. "+ 관계"로 넣어 보세요.'));
     }
@@ -3942,12 +3973,12 @@ function relationSheet() {
       const pos = new Map(cast.map((n, i) => [n, [cx + R * Math.cos((2 * Math.PI * i) / cast.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / cast.length - Math.PI / 2)]]));
       const NS = 'http://www.w3.org/2000/svg';
       const el = (t, a, txt) => { const x = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) x.setAttribute(k, v); if (txt != null) x.textContent = txt; return x; };
-      const svg = el('svg', { viewBox: `-30 -20 ${W + 60} ${H + 40}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto' });
+      const svg = el('svg', { class: 'relg', viewBox: `-30 -20 ${W + 60} ${H + 40}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto' });
       for (const r of rels) { const p1 = pos.get(r.a), q = pos.get(r.b); if (!p1 || !q) continue; const hot = sel && (r.a === sel || r.b === sel); svg.append(el('line', { x1: p1[0], y1: p1[1], x2: q[0], y2: q[1], stroke: hot ? '#7a67f0' : '#cfc9e6', 'stroke-width': hot ? 2.5 : 1, opacity: sel && !hot ? 0.35 : 1 })); }
       cast.forEach((n) => {
         const [x, y] = pos.get(n); const on = n === sel; const near = sel && linked(sel).some((r) => r.a === n || r.b === n);
         const g = el('g', { style: 'cursor:pointer', opacity: sel && !on && !near ? 0.4 : 1 });
-        g.append(el('circle', { cx: x, cy: y, r: 9, fill: on ? '#7a67f0' : '#efeafd', stroke: '#8e7dff' }));
+        g.append(el('circle', { class: 'rdot' + (on ? ' on' : ''), cx: x, cy: y, r: 9, fill: on ? '#7a67f0' : '#efeafd', stroke: '#8e7dff' }));
         g.append(el('text', { x: x + (x < cx - 5 ? -13 : x > cx + 5 ? 13 : 0), y: y + (Math.abs(x - cx) <= 5 ? (y < cy ? -14 : 20) : 4), 'text-anchor': x < cx - 5 ? 'end' : x > cx + 5 ? 'start' : 'middle', 'font-size': 10, 'font-weight': on ? 800 : 500, fill: '#3a3550' }, clip(n, 6)));
         g.addEventListener('click', () => { sel = on ? null : n; draw(); });
         svg.append(g);
@@ -4149,7 +4180,7 @@ function tierView() {
     h('div', { class: 'tside' }, h('span', {}, `↑ ${t.title} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
       t.rows.map((r) => h('div', { class: 'trow' },
-        h('div', { class: 'tlabel', style: { background: r.color } }, r.name),
+        h('div', { class: 'tlabel', style: { background: r.color, fontSize: [...r.name].length <= 2 ? '22px' : [...r.name].length <= 3 ? '17px' : '14px' } }, r.name),
         zone(r.name, cast.filter((n) => t.items[n] && t.items[n].tier === r.name).map(chip))))),
     h('div', { class: 'tside' }, h('span', {}, `↓ ${t.title} 낮음`)),
     h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
@@ -4586,19 +4617,19 @@ function factionMap(w) {
   const pos = new Map(fs.map((f, i) => [f.name, fs.length === 2 ? [cx + (i ? R : -R) * 0.9, cy] : [cx + R * 1.2 * Math.cos((2 * Math.PI * i) / fs.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / fs.length - Math.PI / 2)]]));
   const NS = 'http://www.w3.org/2000/svg';
   const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto 6px' });
+  const svg = el('svg', { class: 'fmap', viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto 6px' });
   for (const r of w.frels) {
     const p = pos.get(r.a), q = pos.get(r.b);
     if (!p || !q) continue;
     svg.append(el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: FREL[r.kind] || '#bbb', 'stroke-width': 3, ...(r.kind === '긴장' ? { 'stroke-dasharray': '6 5' } : {}) }));
     const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-    svg.append(el('rect', { x: mx - 18, y: my - 9, width: 36, height: 18, rx: 9, fill: '#fff', stroke: FREL[r.kind] || '#bbb' }));
+    svg.append(el('rect', { class: 'flab', x: mx - 18, y: my - 9, width: 36, height: 18, rx: 9, fill: '#fff', stroke: FREL[r.kind] || '#bbb' }));
     svg.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 10, fill: FREL[r.kind] || '#666', 'font-weight': 700 }, r.kind));
   }
   for (const f of fs) {
     const [x, y] = pos.get(f.name);
     svg.append(el('rect', { x: x - 46, y: y - 16, width: 92, height: 32, rx: 16, fill: f.color + '33', stroke: f.color, 'stroke-width': 2 }));
-    svg.append(el('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2e2a40' }, clip(f.name, 7)));
+    svg.append(el('text', { class: 'fname', x, y: y + 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2e2a40' }, clip(f.name, 7)));
   }
   return svg;
 }
@@ -4938,6 +4969,22 @@ async function autoDrawPeople(b, people) {
 const itemPic = (b, it) => b.images.find((im) => im.who === it.name);
 
 // ---------- 설정 ----------
+// 🌙 화면 밝기: 자동(기기 설정 따라) · 밝게 · 어둡게. 기기마다 따로 기억해요 (index.html 이 열자마자 적용)
+function themeCard() {
+  let cur = 'auto';
+  try { cur = localStorage.getItem('gbTheme') || 'auto'; } catch {}
+  const seg = h('div', { class: 'seg', style: { width: 'fit-content' } });
+  const draw = () => seg.replaceChildren(...[['auto', '📱 자동'], ['light', '☀️ 밝게'], ['dark', '🌙 어둡게']].map(([k, t]) => h('button', { class: cur === k ? 'on' : '', onclick: () => {
+    cur = k;
+    try { localStorage.setItem('gbTheme', k); } catch {}
+    if (window.gbApplyTheme) window.gbApplyTheme();
+    draw();
+  } }, t)));
+  draw();
+  return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '🌙 화면 밝기'), seg,
+    h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '자동은 폰·PC의 다크 모드 설정을 따라가요. ▶ 플레이 화면은 늘 어두워요.'));
+}
+
 function settingsSheet() {
   const s = state.settings;
   if (s.provider !== 'sub') s.provider = 'vertex';
@@ -5006,6 +5053,7 @@ function settingsSheet() {
   drawProv();
   sheet('설정',
     h('p', { class: 'hint', style: { textAlign: 'right', margin: '0 0 6px' } }, '앱 버전 ' + APP_VERSION),
+    themeCard(),
     h('div', { class: 'card' },
       h('b', {}, 'AI 연결 · 선택'),
       h('p', { class: 'hint' }, 'AI 초안·다듬기·시험 대화를 쓸 때만 필요해요. 안 넣어도 직접 만들고 저장하는 건 다 돼요.'),

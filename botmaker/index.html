@@ -6,6 +6,21 @@
 <meta name="theme-color" content="#f6f5fa">
 <title>공방 봇 만들기</title>
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// 🌙 화면 밝기: 저장한 선택(gbTheme: auto·light·dark)대로, 자동이면 기기 설정을 따라요. 그림이 깜빡이지 않게 맨 먼저 적용해요.
+(function () {
+  var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  function apply() {
+    var t = 'auto'; try { t = localStorage.getItem('gbTheme') || 'auto'; } catch (e) {}
+    var dark = t === 'dark' || (t === 'auto' && mq && mq.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#121118' : '#f6f5fa';
+  }
+  window.gbApplyTheme = apply;
+  apply();
+  if (mq) { if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply); }
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
