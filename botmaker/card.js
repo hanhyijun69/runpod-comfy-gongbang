@@ -72,9 +72,9 @@ const bzLine = (tag, n, need) => `[\\r\\n]*[ \\t]*\\[${tag}\\][ \\t]*${bzField(n
 function buzzScripts() {
   const s = (name, inRe, out) => ({ comment: SCRIPT_TAG + '세상 반응 · ' + name, in: inRe, out, type: 'editdisplay', ableFlag: false });
   return [
-    s('뉴스', bzLine('뉴스', 4, 3), `<span style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#ff6b61">$1</b> · $2</span><span style="${BZ.title}">$3</span><span style="${BZ.lead}">$4</span></span>`),
-    s('속보', bzLine('속보', 2, 2), `<span style="${BZ.card};background:#3a1518;border-color:#7a2a2f"><span style="${BZ.meta};color:#ff9a92"><b style="color:#fff;background:#e5352b;border-radius:4px;padding:0 5px;margin-right:5px">속보</b>$1</span><span style="${BZ.title}">$2</span></span>`),
-    s('게시판', bzLine('게시판', 5, 2), `<span style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#7fb4ff">$1</b></span><span style="${BZ.title}">$2</span><span style="${BZ.meta}">$3 &nbsp; 💬 $4 &nbsp; 👍 $5</span></span>`),
+    s('뉴스', bzLine('뉴스', 4, 3), `<span data-gb="뉴스" style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#ff6b61">$1</b> · $2</span><span data-gbt="1" style="${BZ.title}">$3</span><span style="${BZ.lead}">$4</span></span>`),
+    s('속보', bzLine('속보', 2, 2), `<span data-gb="속보" style="${BZ.card};background:#3a1518;border-color:#7a2a2f"><span style="${BZ.meta};color:#ff9a92"><b style="color:#fff;background:#e5352b;border-radius:4px;padding:0 5px;margin-right:5px">속보</b>$1</span><span data-gbt="1" style="${BZ.title}">$2</span></span>`),
+    s('게시판', bzLine('게시판', 5, 2), `<span data-gb="게시판" style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#7fb4ff">$1</b></span><span data-gbt="1" style="${BZ.title}">$2</span><span style="${BZ.meta}">$3 &nbsp; 💬 $4 &nbsp; 👍 $5</span></span>`),
     s('댓글', bzLine('댓글', 3, 2), `<span style="${BZ.card};margin:-3px 0 6px 14px;padding:5px 9px;background:#191c27;border-left:2px solid #4a5270"><span style="${BZ.meta}">ㄴ <b style="color:#c9cfdc">$1</b> &nbsp; 👍 $3</span><span style="${BZ.text}">$2</span></span>`),
     s('SNS', bzLine('SNS', 3, 2), `<span style="${BZ.card};border-radius:14px"><span style="${BZ.meta}"><b style="color:#e4e7ee">$1</b></span><span style="${BZ.text}">$2</span><span style="${BZ.meta}">♡ $3</span></span>`),
     // 예전 형식(📰 매체 · 제목)이나 형식이 어긋난 줄도 깨지지 않게 줄바꿈은 살려요
