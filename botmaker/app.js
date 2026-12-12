@@ -145,7 +145,7 @@ function findGroupByName(bot, name) {
 const stripCbs = (s) => String(s || '').replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
 // 미리보기용: 장식 줄·CBS 태그를 걷어낸 글
 function plain(s) {
-  let t = stripCbs(s).replace(/^@@.*$/gm, '');
+  let t = stripCbs(s).replace(/^@@.*$/gm, '').replace(/\{\{user\}\}/gi, '유저').replace(/\{\{char\}\}/gi, '봇');
   for (let i = 0; i < 4; i++) t = t.replace(/\{\{[^{}]*\}\}/g, '');
   return t.replace(/<[^>]+>/g, ' ');
 }
@@ -498,9 +498,16 @@ function boardItems(b) {
     && (boardState.all || ['person', 'place'].includes(kindOf(l))));
   const people = peopleFor(b);
   const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
-  let auto = 0;
-  const place = (id, kind) => {
-    if (!bd.pos[id]) { const n = auto++; bd.pos[id] = { x: 20 + (n % 4) * 190, y: (kind === 'place' ? 300 : 20) + Math.floor(n / 4) * 150 }; }
+  // 자리가 없는 카드는 다른 카드·메모와 겹치지 않는 첫 빈칸에 놓아요
+  const taken = [...Object.values(bd.pos), ...bd.notes];
+  const place = (id) => {
+    if (!bd.pos[id]) {
+      for (let n = 0; ; n++) {
+        const at = { x: 20 + (n % 4) * 190, y: 20 + Math.floor(n / 4) * 210 };
+        if (taken.some((q) => Math.abs((q.x || 0) - at.x) < 170 && Math.abs((q.y || 0) - at.y) < 190)) continue;
+        bd.pos[id] = at; taken.push(at); break;
+      }
+    }
     return bd.pos[id];
   };
   const main = people[0];
@@ -617,6 +624,7 @@ function boardView() {
     h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+')),
     h('div', { class: 'fab-row' },
       h('button', { class: 'btn small', onclick: () => { boardState.all = !boardState.all; redraw(); } }, boardState.all ? '인물·장소만' : '설정도 보기'),
+      h('button', { class: 'btn small', title: '카드를 겹치지 않게 다시 줄 세워요 (메모는 그대로)', onclick: () => { if (!confirm('카드를 가지런히 다시 놓을까요? 지금 배치는 사라져요(메모는 그대로).')) return; bd.pos = {}; touch(); redraw(); } }, '▦ 정렬'),
       linkBtn,
       h('button', { class: 'btn small primary', onclick: addNote }, '+ 아이디어')),
     !bd.notes.length && !bd.links.length && h('div', { class: 'bhelp' }, '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
@@ -900,7 +908,7 @@ function imagesSheet() {
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: async () => { await addImages(); draw(); } }, '+ 그림 넣기'),
       h('button', { class: 'btn', onclick: () => pickPersonSheet() }, '🎨 공방에서 그리기')),
-    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 대표 그림이 되고, 다음 그림부터 같은 시드로 그려요. 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
+    h('p', { class: 'hint' }, '대표는 봇 프로필, 감정 그림은 이름(웃음·화남…)으로 리스 감정 표시에 쓰여요. 공방에서 그린 그림은 ☆를 누르면 그 인물(시기)의 얼굴 기준이 돼요: 다음 그림부터 그 그림을 보고 같은 얼굴로 그려요(한 번 더 누르면 풀려요). 📤 공방에 보내면 리스 삽화도 이 그림을 기준으로 얼굴을 맞춰요.'),
     grid);
   onClose(redraw);
 }
