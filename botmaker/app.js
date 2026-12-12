@@ -403,7 +403,7 @@ function cardView() {
       fcard('first_mes', '첫 메시지'),
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
     sec(`로어북 ${nodes.length}`, () => loreSheet(null),
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검'), (() => { const r = tokenReport(b); const t = r.baseTok + r.alwaysTok; return h('button', { class: 'btn small' + (t > TOK.always ? ' warnb' : ''), onclick: tokenSheet }, `🧮 ${t > TOK.always ? '⚠️ ' : ''}약 ${t.toLocaleString()}토큰`); })()),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small primary', onclick: profilesSheet }, '👥 프로필'), h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검'), (() => { const r = tokenReport(b); const t = r.baseTok + r.alwaysTok; return h('button', { class: 'btn small' + (t > TOK.always ? ' warnb' : ''), onclick: tokenSheet }, `🧮 ${t > TOK.always ? '⚠️ ' : ''}약 ${t.toLocaleString()}토큰`); })()),
       tree.filter((t) => t.depth === 0).map(({ g }) => loreBox(g.name, g.color, byGroup.get(g.id), g)),
       (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)),
     sec(`그림 ${b.images.length}`, () => addImages(),
@@ -416,14 +416,93 @@ function cardView() {
   );
 }
 
+// ----- 👤 프로필: 그림을 크게, 정보를 읽기 좋게 -----
+// 그 항목(인물·몬스터 등)의 그림: ⭐ 얼굴 기준 → 대표 → 나머지 순 ("(이전…)" 그림은 맨 뒤)
+function picsOf(b, l) {
+  const name = l ? l.name || '' : '';
+  const mine = (b.images || []).filter((im) => im.blob && im.blob.size && (l ? im.who === name && !im.main : im.main || !im.who));
+  const rank = (im) => (/\(이전/.test(im.name) ? 9 : im.face ? 0 : im.kind === 'icon' || /_대표$/.test(im.name) ? 1 : /_기본$/.test(im.name) ? 2 : im.kind === 'emotion' ? 4 : 3);
+  return mine.map((im, i) => [rank(im), i, im]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+}
+const hasProfile = (b, l) => kindOf(l) === 'person' || picsOf(b, l).length > 0;
+function zoomImage(pics, at) {
+  let i = at;
+  const img = h('img', { alt: '' });
+  const cap = h('div', { class: 'zoom-cap' });
+  const show = () => { img.src = blobUrl(pics[i]); cap.textContent = `${pics[i].name}  ·  ${i + 1} / ${pics.length}`; };
+  const move = (d) => { i = (i + d + pics.length) % pics.length; show(); };
+  const bg = h('div', { class: 'zoom-bg', onclick: () => bg.remove() }, img, cap,
+    pics.length > 1 && h('button', { class: 'zoom-nav l', 'aria-label': '이전 그림', onclick: (e) => { e.stopPropagation(); move(-1); } }, '‹'),
+    pics.length > 1 && h('button', { class: 'zoom-nav r', 'aria-label': '다음 그림', onclick: (e) => { e.stopPropagation(); move(1); } }, '›'),
+    h('button', { class: 'zoom-x', 'aria-label': '닫기' }, '✕'));
+  let x0 = null;
+  bg.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  bg.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50 && pics.length > 1) { e.preventDefault(); move(dx < 0 ? 1 : -1); } });
+  show();
+  document.body.append(bg);
+}
+// 로어북 글을 "이름: 값" 줄은 표처럼, [머리말]은 소제목으로 보여 줘요
+function profileBody(text) {
+  const out = [];
+  for (const raw of plain(text).split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const head = line.match(/^\[([^\]]{1,30})\]\s*(.*)$/);
+    const kv = line.match(/^([가-힣A-Za-z·\s]{1,10})\s*[:：]\s*(.+)$/);
+    if (head) { out.push(h('div', { class: 'pf-h' }, head[1])); if (head[2]) out.push(h('p', { class: 'pf-p' }, head[2])); }
+    else if (kv) out.push(h('div', { class: 'pf-row' }, h('b', {}, kv[1].trim()), h('span', {}, kv[2])));
+    else out.push(h('p', { class: 'pf-p' }, line));
+  }
+  return out;
+}
+function profileSheet(l) {
+  const b = state.bot;
+  const pics = picsOf(b, l);
+  const name = l ? l.name || '(이름 없음)' : b.name || '주인공';
+  const tier = l && b.tiers && b.tiers.items && b.tiers.items[l.name];
+  const strip = h('div', { class: 'pf-strip' }, pics.map((im, i) => h('figure', { onclick: () => zoomImage(pics, i) }, h('img', { src: blobUrl(im), alt: im.name }), h('figcaption', {}, im.name.replace(name + '_', '')))));
+  const close = sheet(`👤 ${name}`,
+    pics.length ? strip : h('div', { class: 'pf-none' }, '아직 그림이 없어요'),
+    pics.length > 1 && h('p', { class: 'hint', style: { textAlign: 'center' } }, '옆으로 밀면 다른 그림 · 누르면 크게 보여요'),
+    h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '6px 0' } },
+      l && h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
+      tier && tier.tier && h('span', { class: 'tag' }, '🏆 ' + tier.tier),
+      l && l.keys.length ? h('span', { class: 'hint' }, '키: ' + l.keys.join(', ')) : null),
+    h('div', { class: 'pf-body' }, profileBody(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'))),
+    h('div', { class: 'row', style: { gap: '8px', marginTop: '14px' } },
+      h('button', { class: 'btn grow', onclick: () => { close(); if (l) loreSheet(l); else fieldSheet('description'); } }, '✎ 글 고치기'),
+      h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기')),
+  );
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall');
+}
+// 👥 프로필 모아 보기: 그림이 있거나 인물인 항목을 큰 카드로
+function profilesSheet() {
+  const b = state.bot;
+  const list = b.lore.filter((l) => !groupIdOf(l) && hasProfile(b, l));
+  const tree = groupTree(b);
+  const pathOf = new Map(tree.map((t) => [t.g.id, t.path]));
+  const groups = new Map();
+  for (const l of list) { const k = pathOf.get(parentOf(l)) || '묶음 없음'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+  const order = [...tree.map((t) => t.path), '묶음 없음'].filter((k) => groups.has(k));
+  const card = (l) => { const pic = picsOf(b, l)[0]; return h('button', { class: 'pf-card', onclick: () => profileSheet(l) }, pic ? h('img', { src: blobUrl(pic), alt: '' }) : h('div', { class: 'pf-noimg' }, '🎨'), h('b', {}, l.name || '(이름 없음)'), h('small', {}, clip(plain(l.content).replace(/^이름:.*$/m, ''), 34))); };
+  sheet(`👥 프로필 ${list.length}`,
+    list.length ? order.map((k) => h('div', {}, h('div', { class: 'pf-h' }, k), h('div', { class: 'pf-grid' }, groups.get(k).map(card)))) : h('p', { class: 'hint' }, '인물이나 그림이 있는 항목이 아직 없어요.'));
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall');
+}
 function nodeCard(l) {
   const lit = litBy(l, state.probe);
   const off = l.enabled === false;
   const cls = 'node' + (lit ? ' lit' : '') + (off ? ' off' : '') + (isAlways(l) && !off ? ' always' : '');
-  return h('div', { class: cls, onclick: (e) => { e.stopPropagation(); loreSheet(l); } },
-    h('div', { class: 'row' }, h('span', { class: 'nn grow' }, l.name || '(이름 없음)'), h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정')),
-    h('div', { class: 'nk' }, isAlways(l) ? '언제나 활성화' : l.keys.length ? l.keys.join(', ') : '키 없음'),
-    h('div', { class: 'nc' }, clip(plain(l.content), 70)),
+  const pic = picsOf(state.bot, l)[0];
+  const prof = pic || kindOf(l) === 'person';
+  // 인물·그림 있는 항목은 누르면 프로필(크게 보기), 나머지는 바로 고치기
+  return h('div', { class: cls + (pic ? ' haspic' : ''), onclick: (e) => { e.stopPropagation(); if (prof) profileSheet(l); else loreSheet(l); } },
+    pic && h('img', { class: 'npic', src: blobUrl(pic), alt: '' }),
+    h('div', { class: 'nbody' },
+      h('div', { class: 'row' }, h('span', { class: 'nn grow' }, l.name || '(이름 없음)'), h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
+        prof && h('button', { class: 'btn small nedit', title: '고치기', onclick: (e) => { e.stopPropagation(); loreSheet(l); } }, '✎')),
+      h('div', { class: 'nk' }, isAlways(l) ? '언제나 활성화' : l.keys.length ? l.keys.join(', ') : '키 없음'),
+      h('div', { class: 'nc' }, clip(plain(l.content), 70))),
   );
 }
 
@@ -561,7 +640,8 @@ function boardView() {
       return;
     }
     if (it.kind === 'note') noteSheet(it.n);
-    else if (it.kind === 'main') lookSheet(null);
+    else if (it.kind === 'main') profileSheet(null);
+    else if (hasProfile(b, it.l)) profileSheet(it.l);
     else loreSheet(it.l);
   };
   for (const it of items) {
