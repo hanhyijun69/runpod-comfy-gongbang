@@ -333,6 +333,25 @@ header.top .btn.play { color: #5b46d6; font-weight: 700; }
 .pf-cell.wide { grid-column: 1 / -1; }
 .pf-cell.wide img { aspect-ratio: auto; height: auto; }
 
+/* 🕸 관계도: 인물을 고르면 그 사람 관계만 */
+.rel-gh { font-size: 12px; font-weight: 800; color: var(--dim); margin: 10px 2px 4px; }
+.rel-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.rel-chip { border: 1px solid var(--line); background: var(--paper); border-radius: 12px; padding: 6px 2px; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.rel-chip.on { border-color: var(--accent); background: #efeafd; box-shadow: 0 0 0 2px #cfc6ff inset; }
+.rel-chip b { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.rel-chip small { font-size: 10px; color: var(--dim); }
+.rel-face { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: top; background: #f3f1f9; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--accent); }
+.rel-face.big { width: 60px; height: 60px; }
+.rel-detail { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; padding: 10px; background: #faf9ff; }
+.rel-me { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.rel-me b { display: block; font-size: 16px; }
+.rel-me small { color: var(--dim); }
+.rel-card { display: flex; gap: 8px; align-items: stretch; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-top: 6px; }
+.rel-who { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 68px; flex: none; padding: 0; }
+.rel-who b { font-size: 12px; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
+.rel-text { flex: 1; min-width: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; font-size: 14px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; padding: 0 22px 0 0; position: relative; }
+.rel-edit { position: absolute; right: 0; top: 0; color: var(--dim); font-size: 12px; }
+.rel-all summary { cursor: pointer; padding: 8px 2px; font-weight: 700; font-size: 14px; }
 /* ▶ 플레이: 따로 된 전체 화면 (채팅 앱처럼) */
 .playpage { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: #17171d; color: #e8e8f0; }
 .playpage > * { width: 100%; max-width: 820px; margin-left: auto; margin-right: auto; }
