@@ -2,7 +2,7 @@
 :root {
   --bg: #f6f5fa; --paper: #ffffff; --line: #e4e1ee; --line2: #d4d0e2; --text: #24212e; --dim: #7c7790; --faint: #a7a2b8;
   --accent: #7b61ff; --accent-weak: #eeeaff; --dusk1: #ffb38a; --dusk2: #c58cff; --danger: #e5484d;
-  --lit: #2fbf71; --always: #4f7bff;
+  --lit: #2fbf71; --always: #4f7bff; --quote: #8a6d1f;
   color-scheme: light;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -447,3 +447,117 @@ body.inplay .aipanel { display: none; }
 .plane.tidy .mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plane.tidy .mgrid > .node { width: auto; min-width: 0; }
 .plane.tidy .mgrid > .mbox { width: auto; }
+
+/* ===== 다듬기 (전체 점검) ===== */
+/* 아래 AI 입력줄의 "전체" 표시가 보드 색 동그라미(.chip)와 이름이 겹쳐 세로로 깨지던 것 */
+.aibar .chip { width: auto; height: auto; border: 0; border-radius: 9px; white-space: nowrap; cursor: default; }
+.aibar textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 💡 보드 안내문: 누르면 닫혀요 */
+.bhelp { cursor: pointer; padding-right: 30px; }
+.bhelp-x { position: absolute; right: 10px; top: 8px; color: var(--faint); }
+/* 🏆 티어 줄 이름이 길어도 칸 안에 */
+.tlabel { padding: 4px; text-align: center; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.15; }
+/* 폰: 머리줄 버튼은 그림만 (봇 이름이 보이게), 탭 6개는 한 줄에 다 */
+@media (max-width: 520px) {
+  header.top .lbl { display: none; }
+  header.top .btn.ghost { padding: 6px 7px; }
+  .bname { font-size: 15px; }
+  .subbar .seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+  .subbar .seg button { padding: 5px 0; font-size: 12.5px; letter-spacing: -0.03em; }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ===================== 🌙 어두운 화면 =====================
+   html[data-theme=dark] 일 때만. ⚙︎ 설정의 "화면 밝기"에서 자동(기기 따라)·밝게·어둡게를 골라요. */
+html[data-theme=dark] {
+  --bg: #121118; --paper: #1d1c25; --line: #2c2a37; --line2: #3b3848; --text: #ecebf3; --dim: #aaa5bf; --faint: #7d7893;
+  --accent: #9a86ff; --accent-weak: #2a2547; --danger: #ff6b70; --lit: #3fd487; --always: #6f95ff;
+  --soft: #24222e; --soft2: #2a2836; --ink: #2b2838; --quote: #f0c95c;
+  color-scheme: dark;
+}
+html[data-theme=dark] header.top { background: rgba(23,22,30,.92); }
+html[data-theme=dark] .seg { background: #24222e; }
+html[data-theme=dark] .seg button.on { background: #3a3550; color: #fff; box-shadow: none; }
+html[data-theme=dark] .btn.ai, html[data-theme=dark] .aibar .chip { color: #c9bdff; border-color: #463d78; }
+html[data-theme=dark] .btn.primary { color: #fff; background: #7b61ff; border-color: #7b61ff; }
+html[data-theme=dark] .hero { background: linear-gradient(135deg, #2a1f22, #221d36); }
+html[data-theme=dark] .hero-t { background: linear-gradient(90deg, #ff9f7a, #b493ff); -webkit-background-clip: text; background-clip: text; }
+html[data-theme=dark] .botcard .ph { background: linear-gradient(135deg, #4a3428, #382a5c); color: #d9ccff; }
+html[data-theme=dark] .fcard, html[data-theme=dark] .menu button, html[data-theme=dark] .card { background: var(--soft); }
+html[data-theme=dark] .gbox { background: #18171f; }
+html[data-theme=dark] .gbox .gbox { background: var(--paper); }
+html[data-theme=dark] .gbox-h .fold { color: var(--dim); }
+html[data-theme=dark] .tag { background: #2c2a38; }
+html[data-theme=dark] .tag.k-person { background: #2e2753; color: #b8a9ff; }
+html[data-theme=dark] .tag.k-place { background: #3d2820; color: #ffab85; }
+html[data-theme=dark] .tag.k-setting { background: #1f2c45; color: #8fb3ff; }
+html[data-theme=dark] .tag.k-system { background: #1c3328; color: #74d9a1; }
+html[data-theme=dark] .tag.formtag { background: #43232a; color: #ff9b9b; }
+html[data-theme=dark] .node { border-left-color: #4a4660; }
+html[data-theme=dark] .node.lit { background: #173226; }
+html[data-theme=dark] .node.off { border-left-color: #3a3a44; }
+html[data-theme=dark] .mapwrap { background-image: radial-gradient(#2e2c3b 1px, transparent 1px); }
+html[data-theme=dark] .mgrid > .mbox { background: #1d1c25a0 !important; }
+html[data-theme=dark] .legend { background: #1d1c25e6; }
+html[data-theme=dark] .lg.off::before { background: #444; }
+html[data-theme=dark] .aibar { box-shadow: 0 6px 24px #0008; }
+html[data-theme=dark] .sheet-bg { background: #000a; }
+html[data-theme=dark] .swatch { border-color: var(--paper); }
+html[data-theme=dark] .diff pre.del { background: #3a1d22; color: #ffb3b3; }
+html[data-theme=dark] .diff pre.add { background: #16321f; color: #9fe6b8; }
+html[data-theme=dark] .msg.user .txt { border-color: #463d78; }
+html[data-theme=dark] #toast { background: #3a3650f2; }
+html[data-theme=dark] .gbpill, html[data-theme=dark] .aipanel { background: var(--paper); box-shadow: 0 6px 22px #0009; }
+html[data-theme=dark] .aipanel.bad, html[data-theme=dark] .aip-stop { background: #3a1d22; color: #ffb3ad; border-color: #7a2a2f; }
+html[data-theme=dark] .act.error { background: #3a1d22; }
+/* 💡 보드 */
+html[data-theme=dark] .bitem { box-shadow: 0 2px 8px #0006; }
+html[data-theme=dark] .bitem.b-place .bnoimg { background: #1c3328; }
+html[data-theme=dark] .bitem.b-note { color: var(--ink); }
+html[data-theme=dark] .bitem.b-note .bkind { color: #5f5a75; }
+html[data-theme=dark] .blabel { border-color: #463d78; color: #c9bdff; }
+html[data-theme=dark] .bhelp { background: #1d1c25ee; }
+html[data-theme=dark] .bline { stroke: #8b78f0; }
+/* 🏆 티어 · 📦 도감 · 🌍 세계 (색칸 위 글씨는 늘 진하게) */
+html[data-theme=dark] .trow { border-top-color: var(--line); }
+html[data-theme=dark] .tierwrap > .tzone { border-color: var(--line2); background: var(--soft); }
+html[data-theme=dark] .tchip img, html[data-theme=dark] .tchip .ph { background: #2e2a40; color: #c9bdff; }
+html[data-theme=dark] .tside, html[data-theme=dark] .icard .ilin { color: var(--dim); }
+html[data-theme=dark] .btn.small.on { background: #e9e6f5; color: #1d1c25; }
+html[data-theme=dark] .btn.tierbtn.on { outline-color: #fff; }
+html[data-theme=dark] .chipx { background: #2a2547; }
+html[data-theme=dark] .chipx button { color: var(--dim); }
+html[data-theme=dark] .oname { background: #2a2836; }
+html[data-theme=dark] .tline { border-left-color: #5a4c99; }
+html[data-theme=dark] .tokbig { background: #2a2547; }
+html[data-theme=dark] .tokbig.warn { background: #3a1d22; color: #ffb3ad; }
+html[data-theme=dark] .tokbar { background: #2a2836; }
+html[data-theme=dark] .warnc { color: #ff8a8f; }
+html[data-theme=dark] .btn.warnb { color: #ff8a8f; }
+html[data-theme=dark] .fmap .flab { fill: var(--paper); }
+html[data-theme=dark] .fmap .fname { fill: var(--text); }
+html[data-theme=dark] .relg .rdot { fill: #2e2a40; }
+html[data-theme=dark] .relg .rdot.on { fill: #7a67f0; }
+html[data-theme=dark] .relg text { fill: var(--text); }
+/* 👤 프로필 · 🕸 관계도 */
+html[data-theme=dark] .pf-none, html[data-theme=dark] .pf-noimg, html[data-theme=dark] .pf-cell img, html[data-theme=dark] .pf-cell.empty div, html[data-theme=dark] .rel-face { background: #24222e; }
+html[data-theme=dark] .pf-cell.empty div { background: transparent; }
+html[data-theme=dark] .pf-row.form { background: #35191d; }
+html[data-theme=dark] .pf-row.form b, html[data-theme=dark] .pf-fit.form .pf-fit-h { color: #ff9b9b; }
+html[data-theme=dark] .pf-fit.form { border-color: #6a2b31; background: #26171b; }
+html[data-theme=dark] .rel-chip.on { background: #2a2547; box-shadow: 0 0 0 2px #5a4c99 inset; }
+html[data-theme=dark] .rel-detail { background: #191820; }
+/* 📰 펼쳐 본 기사·게시글도 어둡게 */
+html[data-theme=dark] .buzzview { background: #141419; color: #e6e6ee; }
+html[data-theme=dark] .bv-top, html[data-theme=dark] .bv-cmtitle { border-color: #e6e6ee; }
+html[data-theme=dark] .buzzview.board .bv-top { background: #2b3570; }
+html[data-theme=dark] .bv-crumb, html[data-theme=dark] .bv-li em { color: #ff6b7f; }
+html[data-theme=dark] .buzzview.board .bv-crumb, html[data-theme=dark] .bv-vote .up { color: #9aa8ff; border-color: #6a78d0; }
+html[data-theme=dark] .bv-sub, html[data-theme=dark] .bv-load { color: #b5b5c4; border-color: #44444f; }
+html[data-theme=dark] .bv-meta, html[data-theme=dark] .bv-pic figcaption, html[data-theme=dark] .bv-copy, html[data-theme=dark] .bv-cmtitle small, html[data-theme=dark] .bv-cmf { color: #9a9aac; }
+html[data-theme=dark] .bv-meta b { color: #d6d6e0; }
+html[data-theme=dark] .bv-meta, html[data-theme=dark] .bv-cmtitle, html[data-theme=dark] .bv-cm, html[data-theme=dark] .bv-li { border-bottom-color: #2c2c36; }
+html[data-theme=dark] .bv-cm.re { background: #1c1c24; border-left-color: #44444f; }
+html[data-theme=dark] .bv-react span, html[data-theme=dark] .bv-vote span { border-color: #44444f; }
+html[data-theme=dark] header.top .btn.play { color: #b9abff; }
+html[data-theme=dark] .aibar .send, html[data-theme=dark] .bstatus { background: #7b61ff; }
