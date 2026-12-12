@@ -622,7 +622,8 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
 - "caption": 그림 설명 한국어 한 줄.
 - 영어 Danbooru 태그만 쓰고 문장은 쓰지 마. 장면에 없는 것은 지어내지 마. 선정적인 태그는 넣지 마.
-JSON만 답해: {"who":"","appearance":"","outfit":"","scene":"","size":"portrait","caption":""}`;
+- "form": 전투·변신 모습을 썼으면 그 모습의 이름을 대괄호 안 글자 그대로(예: 전투·변신: 각인 갑옷), 평소 모습이면 빈 문자열. 투구·가면으로 얼굴이 가려지는 모습이면 맨얼굴 태그를 appearance에서 빼고 가려진 모습으로 써.
+JSON만 답해: {"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":""}`;
 
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요
