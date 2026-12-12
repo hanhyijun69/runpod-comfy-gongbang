@@ -1062,7 +1062,7 @@ function personByName(b, who, main) {
   const named = b.lore.filter((l) => !groupIdOf(l) && (l.name || '') === who);
   return named.find((l) => kindOf(l) === 'person') || named[0] || undefined; // 몬스터처럼 인물이 아닌 항목의 그림도 돼요
 }
-// 봇마다 정해 둔 그림체: bot.artStyle = {portrait: '인물 그림(흰 배경)용', scene: '플레이 장면용'}. 없으면 공방 기본값
+// 봇마다 정해 둔 그림체: bot.artStyle = {portrait: '인물 그림(흰 배경)용', scene: '플레이 장면용', monster?: '인물이 아닌 항목(몬스터 등)용'}. 없으면 공방 기본값
 function artStyleOf(b, kind) { const a = (b && b.artStyle) || {}; return typeof a[kind] === 'string' ? a[kind] : ''; }
 // 같은 얼굴로 그릴 때 공방에 같이 보낼 참조 그림: ⭐ 얼굴 기준 → 대표 그림 순. 없으면 null
 function faceRef(b, who, { main = false, era = '' } = {}) {
@@ -1128,7 +1128,7 @@ function drawSheet(target, era = null) {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
       const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
-      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: (target && kindOf(target) !== 'person' && artStyleOf(state.bot, 'monster')) || artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
       if (ref && useRef.checked && !(await gb.supportsReference(state.settings))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
