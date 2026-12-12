@@ -563,8 +563,49 @@ function sheet(title, ...body) {
   return close;
 }
 function busy(btn, on, label) {
+  if (on) ai.setTask(btn.textContent.trim().replace(/\s*…$/, ''));
   btn.disabled = on;
   btn.replaceChildren(...(on ? [h('span', { class: 'spin' }), ' 쓰는 중…'] : [label]));
+}
+
+// ----- AI 작업 중 창: 지금 무엇을 하는지, 몇 초째인지 보여요. 누르면 작업 기록 -----
+const aiPanel = (() => {
+  let el, timer, since = 0, hideT;
+  const draw = () => {
+    const A = ai.activity;
+    const last = A.log[A.log.length - 1];
+    if (!el) { el = h('button', { id: 'aipanel', class: 'aipanel', onclick: () => activitySheet() }); document.body.append(el); }
+    clearTimeout(hideT);
+    if (A.running > 0) {
+      if (!since) since = Date.now();
+      const sec = Math.round((Date.now() - since) / 1000);
+      el.className = 'aipanel';
+      el.replaceChildren(h('span', { class: 'spin' }), h('span', { class: 'aip-t' }, h('b', {}, (A.task || 'AI 작업') + ` · ${sec}초`), h('small', {}, last ? last.text : '준비 중…')));
+      el.hidden = false;
+      if (!timer) timer = setInterval(draw, 1000);
+    } else {
+      clearInterval(timer); timer = null;
+      if (!since) return;
+      const sec = Math.round((Date.now() - since) / 1000);
+      since = 0;
+      const bad = last && last.kind === 'error';
+      el.className = 'aipanel ' + (bad ? 'bad' : 'ok');
+      el.replaceChildren(h('span', {}, bad ? '⚠️' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')));
+      el.hidden = false;
+      hideT = setTimeout(() => { el.hidden = true; }, bad ? 12000 : 4000);
+    }
+  };
+  ai.activity.listeners.add(draw);
+  return { draw };
+})();
+function activitySheet() {
+  const A = ai.activity;
+  const tm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const rows = [...A.log].reverse().slice(0, 120);
+  sheet('🧾 AI 작업 기록',
+    h('p', { class: 'hint' }, A.running ? `지금 ${A.running}개 하는 중이에요. 길게는 1~3분 걸릴 수 있어요.` : '최근 AI 작업이에요(새로고침하면 지워져요).'),
+    rows.length ? h('div', { class: 'actlog' }, rows.map((r) => h('div', { class: 'act ' + r.kind }, h('span', { class: 'when' }, tm(r.t)), h('span', {}, (r.task ? `[${r.task}] ` : '') + r.text))))
+      : h('p', { class: 'hint' }, '아직 기록이 없어요.'));
 }
 const FIELDS = { name: '이름', description: '설명', personality: '성격 요약', scenario: '상황 설정', first_mes: '첫 메시지', mes_example: '대화 예시', system_prompt: '시스템 프롬프트', post_history_instructions: '마지막 지시', creator_notes: '제작자 메모' };
 const HINTS = { description: '외모·성격·말투·배경·관계. {{char}}·{{user}} 쓸 수 있어요', mes_example: '<START>로 나눠요', system_prompt: '비우면 리스 기본값', creator_notes: '봇 소개글' };
@@ -1136,6 +1177,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
       h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
       h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
+      h('button', { onclick: () => { close(); activitySheet(); } }, h('b', {}, '🧾 AI 작업 기록'), h('small', {}, 'AI에게 언제 뭘 보냈고, 답이 왔는지·끊겼는지·실패했는지')),
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
       h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
