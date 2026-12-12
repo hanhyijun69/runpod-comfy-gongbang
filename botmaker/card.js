@@ -54,7 +54,33 @@ function assetUri(img) {
 // 화면 표시(editdisplay)만 바꾸므로 원래 글은 그대로 남아 공방 삽화가 그 표시를 읽어요.
 const BADGE = 'display:inline-block;padding:1px 9px;margin:2px 4px 0 0;border-radius:999px;font-size:0.8em;line-height:1.6;background:rgba(124,92,255,0.14);color:#6b4fe0;border:1px solid rgba(124,92,255,0.35)';
 export const SCRIPT_TAG = '[공방] ';
-const BUZZ_CARD = 'margin:12px 0 2px;padding:8px 11px;border-radius:10px;border:1px solid rgba(140,140,160,0.35);border-left:3px solid #7c5cff;background:rgba(127,127,150,0.12);font-size:0.86em;line-height:1.55;white-space:pre-line';
+// 📰 세상 반응: 답 끝의 <gb-buzz> 안 줄들을 실제 뉴스·게시판·SNS처럼 보이는 카드로 바꿔요 (화면 표시만).
+// 줄 형식: [뉴스] 매체 | 시각 | 제목 | 리드   [게시판] 게시판 | 제목 | 조회 | 댓글 | 추천   [댓글] 닉네임 | 내용 | 추천
+//          [SNS] @아이디 | 내용 | 반응   [속보] 기관 | 내용
+// 색을 전부 직접 적어서 밝은 화면·어두운 화면(포켓리스 테마) 어디서든 같게 보여요.
+const BZ = {
+  wrap: 'margin:14px 0 2px;padding:9px;border-radius:14px;background:#14161f;border:1px solid #2c3040;font-size:0.86em;line-height:1.5;white-space:normal;text-align:left',
+  head: 'font-size:0.74em;color:#8e96aa;margin:0 2px 6px;letter-spacing:0.02em',
+  card: 'display:block;margin:0 0 6px;padding:8px 10px;border-radius:10px;background:#1f2330;border:1px solid #30364a',
+  meta: 'display:block;font-size:0.76em;color:#8e96aa',
+  title: 'display:block;font-weight:700;color:#f2f4f8;margin:1px 0',
+  lead: 'display:block;font-size:0.9em;color:#b8bfcc',
+  text: 'display:block;color:#e4e7ee',
+};
+const bzField = (n, need) => Array.from({ length: n }, (_, i) => (i < need ? (i ? '[ \\t]*\\|[ \\t]*' : '') + '([^|\\n]+?)' : '(?:[ \\t]*\\|[ \\t]*([^|\\n]*?))?')).join('');
+const bzLine = (tag, n, need) => `[\\r\\n]*[ \\t]*\\[${tag}\\][ \\t]*${bzField(n, need)}[ \\t]*(?:[\\r\\n]+|(?=<)|$)`;
+function buzzScripts() {
+  const s = (name, inRe, out) => ({ comment: SCRIPT_TAG + '세상 반응 · ' + name, in: inRe, out, type: 'editdisplay', ableFlag: false });
+  return [
+    s('뉴스', bzLine('뉴스', 4, 3), `<span style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#ff6b61">$1</b> · $2</span><span style="${BZ.title}">$3</span><span style="${BZ.lead}">$4</span></span>`),
+    s('속보', bzLine('속보', 2, 2), `<span style="${BZ.card};background:#3a1518;border-color:#7a2a2f"><span style="${BZ.meta};color:#ff9a92"><b style="color:#fff;background:#e5352b;border-radius:4px;padding:0 5px;margin-right:5px">속보</b>$1</span><span style="${BZ.title}">$2</span></span>`),
+    s('게시판', bzLine('게시판', 5, 2), `<span style="${BZ.card}"><span style="${BZ.meta}"><b style="color:#7fb4ff">$1</b></span><span style="${BZ.title}">$2</span><span style="${BZ.meta}">$3 &nbsp; 💬 $4 &nbsp; 👍 $5</span></span>`),
+    s('댓글', bzLine('댓글', 3, 2), `<span style="${BZ.card};margin:-3px 0 6px 14px;padding:5px 9px;background:#191c27;border-left:2px solid #4a5270"><span style="${BZ.meta}">ㄴ <b style="color:#c9cfdc">$1</b> &nbsp; 👍 $3</span><span style="${BZ.text}">$2</span></span>`),
+    s('SNS', bzLine('SNS', 3, 2), `<span style="${BZ.card};border-radius:14px"><span style="${BZ.meta}"><b style="color:#e4e7ee">$1</b></span><span style="${BZ.text}">$2</span><span style="${BZ.meta}">♡ $3</span></span>`),
+    // 예전 형식(📰 매체 · 제목)이나 형식이 어긋난 줄도 깨지지 않게 줄바꿈은 살려요
+    s('틀', '<gb-buzz>\\s*([\\s\\S]*?)\\s*</gb-buzz>', `<div style="${BZ.wrap}"><div style="${BZ.head}">📡 지금 세상은</div><div style="display:flex;flex-direction:column;white-space:pre-line;color:#e4e7ee">$1</div></div>`),
+  ];
+}
 export function storyScripts(bot) {
   const out = [];
   if ((bot.eras || []).filter((e) => e && e.name).length > 1) {
@@ -64,9 +90,7 @@ export function storyScripts(bot) {
   if (hasPlaces) {
     out.push({ comment: SCRIPT_TAG + '장소 배지', in: '\\[\\s*(?:장소|place)\\s*[:：]\\s*([^\\]\\n]{1,40}?)\\s*\\]', out: `<span style="${BADGE}">📍 $1</span>`, type: 'editdisplay', ableFlag: false });
   }
-  if (bot.buzz === true) {
-    out.push({ comment: SCRIPT_TAG + '세상 반응 카드', in: '<gb-buzz>\\s*([\\s\\S]*?)\\s*</gb-buzz>', out: `<div style="${BUZZ_CARD}"><div style="font-size:0.78em;opacity:0.7;margin-bottom:3px">📡 세상 반응</div>$1</div>`, type: 'editdisplay', ableFlag: false });
-  }
+  if (bot.buzz === true) out.push(...buzzScripts());
   return out;
 }
 // 🎨 대사·묘사 색: 리스는 봇의 배경 HTML(card의 risuai.backgroundHTML)을 채팅 화면에 깔아요 → 포켓리스에서도 같은 색
