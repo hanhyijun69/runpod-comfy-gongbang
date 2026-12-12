@@ -55,7 +55,17 @@ function vertexBase(sa, region) {
 
 // system: 문자열, user: 문자열 또는 [{role:'user'|'assistant', text}] → 답 문자열
 // ---------- 진행 상황 (화면의 "AI 작업 중" 창·작업 기록에 보여요) ----------
-export const activity = { log: [], running: 0, task: '', listeners: new Set() };
+export const activity = { log: [], running: 0, task: '', listeners: new Set(), ctrl: new AbortController() };
+// ⏹ 멈추기: 지금 하는 AI 요청을 모두 끊어요 (이어 받기·고치기도 멈춰요)
+export function stopAll() {
+  if (!activity.running) return;
+  activity.ctrl.abort();
+  note('⏹ 멈췄어요', 'stop');
+}
+const signal = () => activity.ctrl.signal;
+const STOPPED = '멈췄어요';
+const stopped = () => Object.assign(new Error(STOPPED), { stopped: true });
+const checkStop = () => { if (signal().aborted) throw stopped(); };
 export function note(text, kind = 'info') {
   activity.log.push({ t: Date.now(), text, kind, task: activity.task });
   if (activity.log.length > 200) activity.log.splice(0, activity.log.length - 200);
@@ -71,6 +81,8 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
   const p = settings.provider || 'vertex';
   const size = String(system || '').length + (Array.isArray(user) ? user.reduce((a, t) => a + String(t.text || '').length, 0) : String(user || '').length);
   const t0 = Date.now();
+  if (!activity.running && activity.ctrl.signal.aborted) activity.ctrl = new AbortController();
+  checkStop();
   activity.running++;
   note(`📤 ${providerName(settings)}에 보냄 (${kchars(size)})`);
   try {
@@ -81,6 +93,7 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
     note(`📩 답 받음 ${kchars(out.length)} · ${Math.round((Date.now() - t0) / 1000)}초`);
     return out;
   } catch (e) {
+    if (signal().aborted || e.name === 'AbortError') throw stopped();
     note('⚠️ ' + (e.message || e), 'error');
     throw e;
   } finally { activity.running--; for (const f of activity.listeners) { try { f(); } catch {} } }
@@ -107,11 +120,12 @@ async function subChat(settings, system, user) {
   let res;
   try {
     res = await fetch(relayBase(settings) + '/chat', {
+      signal: signal(),
       method: 'POST',
       headers: relayHeaders(settings, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages }),
     });
-  } catch { throw new Error(RELAY_DOWN); }
+  } catch (e) { if (signal().aborted) throw stopped(); throw new Error(RELAY_DOWN); }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error || '구독 연결 오류 ' + res.status);
   return j.text || '';
@@ -126,6 +140,7 @@ async function vertexChat(settings, system, user, _maxTokens) {
   const turns = Array.isArray(user) ? [...user] : [{ role: 'user', text: user }];
   let out = '';
   for (let i = 0; i <= MAX_CONTINUE; i++) {
+    checkStop();
     const { text, cut } = await vertexOnce(settings, system, i ? [...turns, { role: 'assistant', text: out }, { role: 'user', text: CONTINUE_ASK }] : turns);
     out += text;
     if (!cut) return out;
@@ -162,6 +177,7 @@ async function vertexOnce(settings, system, turns) {
     };
   }
   const send = () => fetch(url, {
+    signal: signal(),
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -256,6 +272,7 @@ export async function chatJson(settings, system, user, opts = {}) {
     if (!more.trim()) break;
     text += joinCut(text, more);
   }
+  checkStop();
   let err;
   try { const r = extractJson(text); note('🧩 답 읽기 완료'); return r; } catch (e) { err = e; }
   note('🔧 답(JSON)이 깨져서 AI에게 고쳐 달라는 중');
