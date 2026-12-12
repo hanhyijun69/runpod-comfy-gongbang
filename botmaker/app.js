@@ -1,5 +1,20 @@
 // 공방 봇 만들기 — 더스크 스튜디오처럼: 홈(만들기 입력 + 내 작품) → 작업판(카드 | 지도) + 아래 AI 입력줄 + 시험 대화
 import * as db from './db.js';
+// 사이트에 올릴 때 바뀌어요(옛 파일이 남아 있는지 설정 맨 위에서 확인)
+const APP_VERSION = '__GB_VERSION__';
+// 폰 브라우저가 옛 화면을 들고 있으면 새 버전으로 한 번 다시 열어요
+(async () => {
+  if (APP_VERSION.startsWith('__')) return;
+  try {
+    const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (html.match(/app\.js\?v=([^"']+)/) || [])[1];
+    const key = 'gbReloadedFor';
+    if (v && v !== APP_VERSION && sessionStorage.getItem(key) !== v) {
+      sessionStorage.setItem(key, v);
+      location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash);
+    }
+  } catch {}
+})();
 import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
@@ -3139,6 +3154,7 @@ function settingsSheet() {
   };
   drawProv();
   sheet('설정',
+    h('p', { class: 'hint', style: { textAlign: 'right', margin: '0 0 6px' } }, '앱 버전 ' + APP_VERSION),
     h('div', { class: 'card' },
       h('b', {}, 'AI 연결 · 선택'),
       h('p', { class: 'hint' }, 'AI 초안·다듬기·시험 대화를 쓸 때만 필요해요. 안 넣어도 직접 만들고 저장하는 건 다 돼요.'),
