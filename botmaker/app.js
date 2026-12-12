@@ -557,9 +557,16 @@ function mapView() {
   vp.addEventListener('click', (e) => { if (justMoved) { e.stopPropagation(); e.preventDefault(); } }, true);
   vp.addEventListener('wheel', (e) => { e.preventDefault(); mapState.z = Math.min(2, Math.max(0.25, mapState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
   const zoom = (f) => { mapState.z = Math.min(2, Math.max(0.25, mapState.z * f)); apply(); };
+  // 처음 열 때는 화면 너비에 맞춰 보여 줘요 (폰에서 왼쪽이 잘려 보이지 않게)
+  if (!mapState.fitted) requestAnimationFrame(() => {
+    if (!plane.isConnected || !plane.offsetWidth) return;
+    mapState.fitted = true;
+    Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.45, Math.min(1, (vp.clientWidth - 16) / plane.offsetWidth)) });
+    apply();
+  });
   return h('div', { class: 'mapwrap' }, vp,
     h('div', { class: 'legend' }, h('span', { class: 'lg lit' }, '이번에 활성화'), h('span', { class: 'lg always' }, '언제나'), h('span', { class: 'lg idle' }, '키 대기'), h('span', { class: 'lg off' }, '꺼 둠')),
-    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 12, y: 12, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 24) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '전체')),
+    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 16) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '너비 맞춤')),
     h('div', { class: 'fab-row' }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
   );
 }

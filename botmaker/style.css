@@ -295,3 +295,16 @@ header.top .btn.play { color: #5b46d6; font-weight: 700; }
 .zoom-x, .zoom-nav { position: absolute; border: 0; background: #0008; color: #fff; border-radius: 999px; width: 44px; height: 44px; font-size: 22px; cursor: pointer; }
 .zoom-x { top: calc(10px + env(safe-area-inset-top)); right: 10px; }
 .zoom-nav.l { left: 8px; } .zoom-nav.r { right: 8px; }
+
+/* 지도·보드: 버튼 줄은 캔버스 위에 떠 있지 않고 맨 위 한 줄로 (카드를 가리지 않게) */
+.mapwrap .fab-row { left: 0; right: 0; top: 0; height: 44px; padding: 6px 8px; justify-content: flex-end; background: var(--bg); border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap; z-index: 2; }
+.mapwrap .fab-row .btn { flex: none; }
+.mapwrap .viewport { top: 44px; }
+/* 지도: 묶음 안의 묶음이 바깥 테두리를 넘지 않게, 칸이 안쪽 내용만큼 늘어나요 */
+.plane { width: max-content; max-width: 1500px; }
+.mbox { box-sizing: border-box; }
+.mgrid { grid-template-columns: repeat(2, auto); justify-content: start; }
+.mgrid > .node { width: 230px; box-sizing: border-box; }
+.mgrid > .mbox { min-width: 0; }
+.mgrid .node .nn { white-space: normal; overflow: visible; word-break: keep-all; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .plane { flex-direction: column; flex-wrap: nowrap; } }
