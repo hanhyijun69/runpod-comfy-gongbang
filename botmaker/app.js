@@ -544,7 +544,9 @@ function nodeCard(l) {
 }
 
 // ----- 지도 보기 -----
-const mapState = { x: 12, y: 12, z: innerWidth < 600 ? 0.6 : 0.85 };
+const mapState = { x: 12, y: 12, z: innerWidth < 600 ? 0.6 : 0.85, tidy: localStorage.getItem('gbMapTidy') === '1' };
+const GKIND_ORDER = ['setting', 'region', 'aff', 'group'];
+const NKIND_ORDER = ['person', 'place'];
 function mapView() {
   const b = state.bot;
   const groups = groupsOf(b);
@@ -553,15 +555,19 @@ function mapView() {
   const subs = new Map(groups.map((g) => [g.id, []]));
   for (const g of groups) if (g.parent && subs.has(g.parent)) subs.get(g.parent).push(g);
   for (const l of nodes) { const p = parentOf(l); (kids.has(p) ? kids.get(p) : kids.get(null)).push(l); }
+  // ▦ 정렬: 묶음은 종류별(설정 → 지역 → 세력 → 그룹), 항목은 인물 → 장소 → 나머지 순 · 이름순. 봇 내용은 안 바꾸고 보는 순서만 바꿔요
+  const ord = (list, k) => { const i = list.indexOf(k); return i < 0 ? list.length : i; };
+  const tidyNodes = (ls) => (mapState.tidy ? [...ls].sort((x, y) => ord(NKIND_ORDER, kindOf(x)) - ord(NKIND_ORDER, kindOf(y)) || String(x.name).localeCompare(String(y.name), 'ko')) : ls);
+  const tidyGroups = (gs) => (mapState.tidy ? [...gs].sort((x, y) => ord(GKIND_ORDER, x.kind) - ord(GKIND_ORDER, y.kind)) : gs);
   const box = (g) => h('div', { class: 'mbox', style: { borderColor: g.color, background: g.color + '1f' } },
     h('div', { class: 'mbox-h row', onclick: g.l ? (e) => { e.stopPropagation(); groupSheet(g); } : null }, h('span', { class: 'gdot', style: { background: g.color } }), h('b', { class: 'grow' }, g.name), h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹')),
-    h('div', { class: 'mgrid' }, (kids.get(g.id) || []).map((l) => nodeCard(l)), (subs.get(g.id) || []).map(box)),
+    h('div', { class: 'mgrid' }, tidyNodes(kids.get(g.id) || []).map((l) => nodeCard(l)), tidyGroups(subs.get(g.id) || []).map(box)),
   );
   const rootIds = new Set(groupTree(b).filter((t) => t.depth === 0).map((t) => t.g.id));
   for (const g of groups) if (rootIds.has(g.id) && g.parent && subs.has(g.parent)) subs.set(g.parent, subs.get(g.parent).filter((x) => x.id !== g.id)); // 서로 물린 묶음은 맨 위로
   const roots = groups.filter((g) => rootIds.has(g.id));
-  const plane = h('div', { class: 'plane' },
-    roots.map(box),
+  const plane = h('div', { class: 'plane' + (mapState.tidy ? ' tidy' : '') },
+    tidyGroups(roots).map(box),
     kids.get(null).length && box({ id: null, name: '묶음 없음', color: '#b9b5c8', kind: 'group' }),
   );
   const vp = h('div', { class: 'viewport' }, plane);
@@ -595,16 +601,20 @@ function mapView() {
   vp.addEventListener('wheel', (e) => { e.preventDefault(); mapState.z = Math.min(2, Math.max(0.25, mapState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
   const zoom = (f) => { mapState.z = Math.min(2, Math.max(0.25, mapState.z * f)); apply(); };
   // 처음 열 때는 화면 너비에 맞춰 보여 줘요 (폰에서 왼쪽이 잘려 보이지 않게)
+  // 정렬 상태에서는 화면 너비에 맞는 줄 수로 차곡차곡 쌓아요 (폰 1줄, PC 2~4줄)
+  const cols = () => Math.max(1, Math.min(4, Math.floor((vp.clientWidth || innerWidth) / 380)));
+  if (mapState.tidy) { const n = cols(); plane.style.columnCount = n; plane.style.width = n * 500 + (n - 1) * 18 + 12 + 'px'; }
   if (!mapState.fitted) requestAnimationFrame(() => {
     if (!plane.isConnected || !plane.offsetWidth) return;
     mapState.fitted = true;
+    if (mapState.tidy) { const n = cols(); plane.style.columnCount = n; plane.style.width = n * 500 + (n - 1) * 18 + 12 + 'px'; }
     Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.45, Math.min(1, (vp.clientWidth - 16) / plane.offsetWidth)) });
     apply();
   });
   return h('div', { class: 'mapwrap' }, vp,
     h('div', { class: 'legend' }, h('span', { class: 'lg lit' }, '이번에 활성화'), h('span', { class: 'lg always' }, '언제나'), h('span', { class: 'lg idle' }, '키 대기'), h('span', { class: 'lg off' }, '꺼 둠')),
     h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 16) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '너비 맞춤')),
-    h('div', { class: 'fab-row' }, h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
+    h('div', { class: 'fab-row' }, h('button', { class: 'btn small' + (mapState.tidy ? ' on' : ''), title: '묶음과 항목을 가지런히 놓고 화면 너비에 맞춰요. 다시 누르면 원래대로', onclick: () => { mapState.tidy = !mapState.tidy; mapState.fitted = false; localStorage.setItem('gbMapTidy', mapState.tidy ? '1' : '0'); toast(mapState.tidy ? '가지런히 정렬했어요. 다시 누르면 원래대로 돌아가요' : '원래 배치로 돌아왔어요'); redraw(); } }, mapState.tidy ? '↩ 정렬 풀기' : '▦ 정렬'), h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
   );
 }
 
