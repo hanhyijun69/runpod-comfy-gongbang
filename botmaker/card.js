@@ -65,11 +65,23 @@ export function storyScripts(bot) {
   }
   return out;
 }
+// 🎨 대사·묘사 색: 리스는 봇의 배경 HTML(card의 risuai.backgroundHTML)을 채팅 화면에 깔아요 → 포켓리스에서도 같은 색
+const COLOR_RE = /<!--gongbang-colors-->[\s\S]*?<!--\/gongbang-colors-->\n?/g;
+export const PLAY_STYLE_DEFAULT = { on: true, dialog: '#ffd866', narr: '#9ecbff', thought: '#c9b3ff' };
+export const colorCss = (st) => `p,li{color:${st.narr} !important} mark[risu-mark="quote2"],mark[risu-mark="blockquote2"]{color:${st.dialog} !important;background:none !important} mark[risu-mark="quote1"],mark[risu-mark="blockquote1"]{color:${st.thought} !important;background:none !important}`;
+const safeColor = (c, d) => (/^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? c : d);
+export const styleOf = (bot) => { const s = { ...PLAY_STYLE_DEFAULT, ...(bot.playStyle || {}) }; for (const k of ['dialog', 'narr', 'thought']) s[k] = safeColor(s[k], PLAY_STYLE_DEFAULT[k]); return s; };
+const colorBlock = (bot) => (bot.playStyle && bot.playStyle.on ? `<!--gongbang-colors--><style>${colorCss(styleOf(bot))}</style><!--/gongbang-colors-->` : '');
 function risuExt(extra, bot) {
   const risuai = { ...(((extra.data && extra.data.extensions) || {}).risuai || {}) };
   const scripts = mergeScripts(risuai.customScripts, bot);
-  if (!scripts.length && !risuai.customScripts) return {};
-  return { risuai: { ...risuai, customScripts: scripts } };
+  const hadBg = typeof risuai.backgroundHTML === 'string';
+  const bg = [String(risuai.backgroundHTML || '').replace(COLOR_RE, '').trim(), colorBlock(bot)].filter(Boolean).join('\n');
+  if (!scripts.length && !risuai.customScripts && !bg && !hadBg) return {};
+  const out = { ...risuai };
+  if (scripts.length || risuai.customScripts) out.customScripts = scripts;
+  if (bg || hadBg) out.backgroundHTML = bg;
+  return { risuai: out };
 }
 // 이미 있는 정규식은 두고, 이 도구가 넣은 것([공방] …)만 새로 바꿔요
 const mergeScripts = (list, bot) => [...(Array.isArray(list) ? list : []).filter((x) => !String((x && x.comment) || '').startsWith(SCRIPT_TAG)), ...storyScripts(bot)];
@@ -94,7 +106,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.world ? { world: bot.world } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.playStyle ? { playStyle: bot.playStyle } : {}), ...(bot.world ? { world: bot.world } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -202,6 +214,7 @@ export function fromCardJson(card, files = {}) {
   if (mark && mark.items && typeof mark.items === 'object') bot.items = mark.items;
   if (mark && mark.moduleIds && typeof mark.moduleIds === 'object') bot.moduleIds = mark.moduleIds;
   if (mark && mark.embedMods && typeof mark.embedMods === 'object') bot.embedMods = mark.embedMods;
+  if (mark && mark.playStyle && typeof mark.playStyle === 'object') bot.playStyle = mark.playStyle;
   if (mark && mark.world && typeof mark.world === 'object') bot.world = mark.world;
   if (mark && Array.isArray(mark.relations)) bot.relations = mark.relations.filter((r) => r && r.a && r.b);
   const { character_book, assets, ...rest } = data;
