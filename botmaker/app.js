@@ -1062,6 +1062,8 @@ function personByName(b, who, main) {
   const named = b.lore.filter((l) => !groupIdOf(l) && (l.name || '') === who);
   return named.find((l) => kindOf(l) === 'person') || named[0] || undefined; // 몬스터처럼 인물이 아닌 항목의 그림도 돼요
 }
+// 봇마다 정해 둔 그림체: bot.artStyle = {portrait: '인물 그림(흰 배경)용', scene: '플레이 장면용'}. 없으면 공방 기본값
+function artStyleOf(b, kind) { const a = (b && b.artStyle) || {}; return typeof a[kind] === 'string' ? a[kind] : ''; }
 // 같은 얼굴로 그릴 때 공방에 같이 보낼 참조 그림: ⭐ 얼굴 기준 → 대표 그림 순. 없으면 null
 function faceRef(b, who, { main = false, era = '' } = {}) {
   const ok = (x) => x.blob && x.blob.size > 0 && (x.era || '') === (era || '');
@@ -1126,7 +1128,7 @@ function drawSheet(target, era = null) {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
       const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
-      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
       if (ref && useRef.checked && !(await gb.supportsReference(state.settings))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', got: [], at: Date.now() });
@@ -2202,7 +2204,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || '', reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
       const character = who ? who.name : '장면';
@@ -2298,7 +2300,7 @@ async function playScreen(p, fresh) {
   const optSheet = async () => {
     const st = styleOf(b);
     const presetName = ((await db.getKv('playPreset')) || {}).name || '';
-    const styleSel = h('label', { class: 'chk', style: { margin: '4px 0' } }, '그림체 ', h('select', { onchange: async (e) => { p.opts.illustStyle = e.target.value; await playSave(p); } }, h('option', { value: '' }, '자동 (배경이 나오는 그림체)')));
+    const styleSel = h('label', { class: 'chk', style: { margin: '4px 0' } }, '그림체 ', h('select', { onchange: async (e) => { p.opts.illustStyle = e.target.value; await playSave(p); } }, h('option', { value: '' }, artStyleOf(b, 'scene') ? `봇 기본 (${artStyleOf(b, 'scene')})` : '자동 (배경이 나오는 그림체)')));
     if (state.settings.podUrl) gb.sceneStyles(state.settings).then((list) => { const s = styleSel.querySelector('select'); for (const n of list) s.append(h('option', { value: n, selected: p.opts.illustStyle === n }, n)); }).catch(() => {});
     const c = sheet('⚙ 플레이 설정',
       h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: p.opts.record, onchange: async (e) => { p.opts.record = e.target.checked; await playSave(p); status(); } }), ' 📖 자동 기록 (두 번 주고받을 때마다 Claude가 기록해요. 끄면 사용량은 줄지만 긴 이야기는 앞부분을 잊어요)'),
@@ -2669,7 +2671,7 @@ async function drawPeople(b, list, picksMain, picksNpc, autoTags, progress = () 
       progress(`${p.name} 맡기는 중…`);
       await saveNow();
       const outfit = (look.outfits[0] || { name: '평소' }).name;
-      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, meta: { bot: b.name } });
+      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, style: artStyleOf(b, 'portrait'), meta: { bot: b.name } });
       jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       sent++; total += r.total || scenes.length;
