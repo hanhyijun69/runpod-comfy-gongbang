@@ -19,6 +19,7 @@ import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
 import * as ai from './ai.js';
+import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
 
@@ -140,7 +141,60 @@ function touch() {
 }
 async function saveNow() {
   clearTimeout(saveTimer);
-  if (state.bot) await db.putBot(state.bot);
+  if (state.bot) { await db.putBot(state.bot); cloudPushSoon(state.bot.id); }
+}
+
+// ---------- ☁️ 클라우드 저장: 폰·PC·Claude가 같은 봇을 봐요 ----------
+let cloudTimer, cloudBusy = false;
+const cloudPending = new Set();
+function cloudPushSoon(id) {
+  if (!cloud.configured(state.settings)) return;
+  cloudPending.add(id);
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(cloudFlush, 2500);
+}
+async function cloudFlush() {
+  if (cloudBusy) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 1500); return; }
+  cloudBusy = true;
+  try {
+    for (const id of [...cloudPending]) {
+      cloudPending.delete(id);
+      const b = await db.getBot(id);
+      if (b) await cloud.push(state.settings, db, b);
+    }
+    cloudMark('ok');
+  } catch (e) { cloudMark('bad', e.message); }
+  cloudBusy = false;
+}
+let cloudState = { st: '', msg: '', at: 0 };
+function cloudMark(st, msg = '') { cloudState = { st, msg, at: Date.now() }; }
+async function cloudSync(quiet = true) {
+  if (!cloud.configured(state.settings) || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    await saveNow();
+    const r = await cloud.sync(state.settings, db, { onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) });
+    cloudMark('ok');
+    // Claude가 관계·티어·도감·세력 등을 고쳤으면, 로어북의 [·자동] 칸도 앱이 다시 맞춰요
+    for (const x of r.pulled.filter((y) => y.by === 'claude' && !y.deleted)) {
+      const bb = await db.getBot(x.id);
+      if (!bb) continue;
+      bb.lore.forEach((l) => { l.ext ||= {}; });
+      const before = JSON.stringify(bb.lore);
+      for (const f of [syncStoryRules, syncRelLore, syncTierLore, syncItemLore, syncFactionLore, syncEventLore, syncPlaceLore]) { try { f(bb); } catch (e) { console.warn('auto sync', e); } }
+      if (JSON.stringify(bb.lore) !== before) { bb.updated = Date.now(); await db.putBot(bb); cloudPushSoon(bb.id); }
+    }
+    const mine = state.bot && r.pulled.find((x) => x.id === state.bot.id);
+    if (mine && !mine.deleted) {
+      const fresh = await db.getBot(state.bot.id);
+      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; renderBot(); }
+    }
+    if (mine && mine.deleted) { state.bot = null; home(); }
+    else if (!state.bot && r.pulled.length) home();
+    if (r.pulled.length) toast(`☁️ ${r.pulled.map((x) => `"${x.name || '봇'}"`).join(', ')} ${r.pulled.some((x) => x.by === 'claude') ? 'Claude가 고친 내용을' : '새 내용을'} 받았어요`, 5000);
+    else if (!quiet) toast(`☁️ 맞췄어요${r.pushed ? ` (올린 봇 ${r.pushed}개)` : ''}`);
+  } catch (e) { cloudMark('bad', e.message); if (!quiet) toast(e.message, 6000); }
+  cloudBusy = false;
 }
 async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'vertex', region: 'global', model: '' }; }
 async function saveSettings() { await db.setKv('settings', state.settings); }
@@ -1208,7 +1262,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -3161,6 +3215,14 @@ function settingsSheet() {
       provSeg, vertexBox, subBox,
       test),
     h('div', { class: 'card' },
+      h('b', {}, '☁️ 클라우드 저장'),
+      cloud.configured(s)
+        ? h('p', { class: 'hint' }, `켜져 있어요. 봇이 클라우드에도 저장돼서 다른 기기와 Claude(프로젝트 채팅)가 같은 봇을 봐요. Claude가 고치면 앱을 열거나 돌아올 때 알아서 받아요.${cloudState.st === 'bad' ? ' ⚠️ 마지막 맞추기 실패: ' + cloudState.msg : ''}`)
+        : h('p', { class: 'hint' }, '꺼져 있어요. Claude가 준 ☁️ 연결 링크를 누르면 켜져요.'),
+      cloud.configured(s) && h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn', onclick: () => cloudSync(false) }, '지금 맞추기'),
+        h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
+    h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
       h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.'),
       h('label', { class: 'f' }, '공방 주소'),
@@ -3217,7 +3279,25 @@ window.addEventListener('hashchange', () => {
       setTimeout(() => toast('📱 내 PC의 구독에 연결했어요. 이제 AI를 쓰면 PC의 Claude가 답해요', 6000), 300);
     } else setTimeout(() => toast('링크 주소가 이상해요. PC 창에 나온 링크를 그대로 써 주세요', 6000), 300);
   }
+  // Claude가 준 클라우드 연결 링크: #cloud=<주소>&key=<키>&code=<코드>
+  const cm = location.hash.match(/^#cloud=([^&]+)&key=([^&]+)&code=([A-Za-z0-9]+)$/);
+  if (cm) {
+    const url = decodeURIComponent(cm[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url)) {
+      const conf = { url, key: decodeURIComponent(cm[2]), code: cm[3].toUpperCase() };
+      try {
+        await cloud.check({ cloud: conf });
+        state.settings.cloud = conf; await saveSettings();
+        setTimeout(() => toast('☁️ 클라우드 저장을 켰어요. 이 기기의 봇을 올리고 받아요', 6000), 300);
+      } catch (e) { setTimeout(() => toast(e.message, 7000), 300); }
+    } else setTimeout(() => toast('클라우드 링크 주소가 이상해요. 받은 링크를 그대로 써 주세요', 6000), 300);
+  }
   const m = location.hash.match(/^#bot\/(.+)$/);
   if (m) openBot(m[1]); else home();
   pollJobs();
+  cloudSync();
+  // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudSync(); });
+  setInterval(() => { if (document.visibilityState === 'visible') cloudSync(); }, 60000);
 })();
