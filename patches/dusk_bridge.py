@@ -6,7 +6,8 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
 
   GET  /api/dusk/health
   POST /api/dusk/batch               {character, appearance?, items:[{key, outfit, scene, prompt, outfit_tags?,
-                                      negative?, seed?, w?, h?, ...}], options?, meta?}
+                                      negative?, seed?, w?, h?, ...}], options?, reference?, meta?}
+                                     reference = {b64, ext, strength?} : 이 그림을 보고 같은 얼굴·차림으로 그린다
                                      또는 예전 모양 {character, appearance, outfits:[{name,tags}], scenes:[{name,prompt,size?,seed?}], seed?}
   GET  /api/dusk/batch/{id}          진행 상태(current = 지금 그리는 항목)
   POST /api/dusk/batch/{id}/cancel
@@ -27,6 +28,8 @@ Dusk Studio(Pyser08/Dusk-Studio)는 자기 개조판 공방(Dusk Comfy)에 아�
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import re
@@ -85,6 +88,50 @@ def apply_overrides(positive: str, negative: str, selections: dict | None) -> tu
     if seed is not None and seed >= 0 and "[SEED]" in str(positive):
         positive = re.sub(r"\[SEED\]\n-?\d+", f"[SEED]\n{seed % (2 ** 32)}", positive, count=1)
     return positive, negative
+
+
+def _store_reference(ref: Any) -> dict:
+    """요청에 실려 온 참조 그림을 data/dusk/refs 에 두고, 에셋 생성이 읽는 참조 옵션으로 바꾼다."""
+    if _file is None or not ref:
+        return {}
+    if isinstance(ref, str):
+        ref = {"b64": ref}
+    if not isinstance(ref, dict):
+        return {}
+    raw = str(ref.get("b64") or "")
+    ext = str(ref.get("ext") or "").lower().lstrip(".")
+    m = re.match(r"data:image/([a-z0-9+]+);base64,", raw)
+    if m:
+        ext, raw = ext or m.group(1), raw[m.end():]
+    ext = {"jpeg": "jpg"}.get(ext, ext)
+    if ext not in ("png", "jpg", "webp"):
+        ext = "png"
+    try:
+        data = base64.b64decode(raw, validate=False)
+    except Exception:
+        return {}
+    if not 100 < len(data) <= 8 * 1024 * 1024:
+        return {}
+    folder = _file.parent / "refs"
+    folder.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for old in folder.iterdir():  # 두 주 넘게 안 쓴 참조 그림은 치운다
+        try:
+            if old.is_file() and now - old.stat().st_mtime > 14 * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    path = folder / f"{hashlib.sha1(data).hexdigest()[:20]}.{ext}"
+    if path.exists():
+        os.utime(path, None)
+    else:
+        path.write_bytes(data)
+    try:
+        strength = max(-3.0, min(3.0, float(ref.get("strength") or 0.0)))
+    except (TypeError, ValueError):
+        strength = 0.0
+    return {"snapref_enabled": True, "snapref_images": [{"local_path": str(path)}],
+            "snapref_strength": strength, "snapref_mode": "char"}
 
 
 def _view(job: dict) -> dict:
@@ -340,7 +387,7 @@ def register(server) -> None:
             await enqueue(jid)
 
     async def health(_r):
-        return web.json_response({"ok": True, "version": VERSION})
+        return web.json_response({"ok": True, "version": VERSION, "reference": True})
 
     async def create(r):
         try:
@@ -356,7 +403,7 @@ def register(server) -> None:
             _jobs[jid] = {"id": jid, "character": char, "state": "queued", "done": 0, "total": len(items),
                           "items": items, "created": now, "updated": now, "meta": body.get("meta") or {},
                           "_appearance": _tags(body.get("appearance")) if not body.get("items") else [],
-                          "_options": dict(body.get("options") or {})}
+                          "_options": {**_store_reference(body.get("reference")), **dict(body.get("options") or {})}}
             _save()
             await enqueue(jid)
             return web.json_response({"success": True, "id": jid, "total": len(items)})
