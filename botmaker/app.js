@@ -3,17 +3,41 @@ import * as db from './db.js';
 // 사이트에 올릴 때 바뀌어요(옛 파일이 남아 있는지 설정 맨 위에서 확인)
 const APP_VERSION = '__GB_VERSION__';
 // 폰 브라우저가 옛 화면을 들고 있으면 새 버전으로 한 번 다시 열어요
+const newestVersion = async () => {
+  const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+  return (html.match(/app\.js\?v=([^"']+)/) || [])[1];
+};
+const reloadTo = (v) => location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash);
 (async () => {
   if (APP_VERSION.startsWith('__')) return;
   try {
-    const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
-    const v = (html.match(/app\.js\?v=([^"']+)/) || [])[1];
+    const v = await newestVersion();
     const key = 'gbReloadedFor';
     if (v && v !== APP_VERSION && sessionStorage.getItem(key) !== v) {
       sessionStorage.setItem(key, v);
-      location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash);
+      reloadTo(v);
     }
   } catch {}
+  // 탭을 계속 열어 둔 PC에서도 새 버전이 나오면 알려요 (돌아올 때, 그리고 5분마다)
+  let told = '';
+  const again = async () => {
+    if (document.visibilityState !== 'visible') return;
+    try {
+      const v = await newestVersion();
+      if (!v || v === APP_VERSION || v === told) return;
+      told = v;
+      const bar = document.createElement('div');
+      bar.className = 'newver';
+      const btn = document.createElement('button');
+      btn.textContent = '지금 새로고침';
+      btn.onclick = () => reloadTo(v);
+      bar.append('✨ 새 버전이 나왔어요. 새로고침하면 바뀐 화면이 보여요 ', btn);
+      document.querySelectorAll('.newver').forEach((e) => e.remove());
+      document.body.append(bar);
+    } catch {}
+  };
+  document.addEventListener('visibilitychange', again);
+  setInterval(again, 300000);
 })();
 import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
@@ -2165,6 +2189,7 @@ const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12p
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
 img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .illwait{margin-top:8px;padding:10px 12px;border:1px dashed #4a4470;border-radius:12px;color:#a9a3c9;font-size:13px}
 mark{background:none;color:#ffd866} .wait{color:#a9a3c9;display:flex;align-items:center;gap:8px;flex-wrap:wrap} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}
+@media (min-width:900px){.body{font-size:17px;line-height:1.9;padding:14px 20px} .who{font-size:13px} .m{margin-bottom:18px}}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid #8f7bff;border-right-color:transparent;border-radius:50%;animation:gbs .8s linear infinite;flex:none} @keyframes gbs{to{transform:rotate(360deg)}}
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
@@ -2257,14 +2282,14 @@ async function playHome() {
 const playBack = (() => {
   const stack = []; let skip = 0;
   window.addEventListener('popstate', () => {
-    if (skip > 0) { skip--; if (stack.length) history.pushState({ gbPlay: 1 }, ''); return; } // 닫자마자 새 화면을 연 경우 한 칸을 되살려요
+    if (skip > 0) { skip--; if (stack.length) history.pushState({ gbPlay: 1 }, '', stack[stack.length - 1].url); return; } // 닫자마자 새 화면을 연 경우 한 칸을 되살려요
     const top = stack[stack.length - 1];
     if (!top) return;
-    if (top()) history.pushState({ gbPlay: 1 }, ''); // 안쪽 창만 닫았으면 한 칸 다시 쌓아요
+    if (top.fn()) history.pushState({ gbPlay: 1 }, '', top.url); // 안쪽 창만 닫았으면 한 칸 다시 쌓아요
   });
   return {
-    enter(fn) { stack.push(fn); history.pushState({ gbPlay: 1 }, ''); },
-    leave(fn, fromPop) { const i = stack.indexOf(fn); if (i >= 0) stack.splice(i, 1); if (!fromPop) { skip++; history.back(); } },
+    enter(fn, url) { stack.push({ fn, url }); history.pushState({ gbPlay: 1 }, '', url); },
+    leave(fn, fromPop) { const i = stack.findIndex((x) => x.fn === fn); if (i >= 0) stack.splice(i, 1); if (!fromPop) { skip++; history.back(); } },
   };
 })();
 async function playScreen(p, fresh) {
@@ -2289,6 +2314,36 @@ async function playScreen(p, fresh) {
     const m = p.mem;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
       p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
+    side();
+  };
+  // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
+  const sideEl = h('aside', { class: 'pp-side' });
+  let sideN = 0;
+  const side = async () => {
+    const my = ++sideN;
+    const m = p.mem;
+    const pics = (p.illust || []).filter((x) => x.state === 'done').slice(-9).reverse();
+    const urls = [];
+    for (const x of pics) urls.push([x, await illustUrl(x)]);
+    if (my !== sideN) return;
+    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
+    const good = urls.filter(([, u]) => u);
+    const put = (...kids) => sideEl.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null && k !== false));
+    put(
+      h('h3', {}, '🎨 삽화'),
+      good.length ? h('img', { class: 'ps-big', src: good[0][1], title: good[0][0].caption || '', onclick: () => illustSheet(good[0][0]) }) : h('p', { class: 'ps-dim' }, state.settings.podUrl ? '아직 삽화가 없어요. 아래 🎨 삽화를 누르면 방금 장면을 그려요.' : '삽화는 런팟 공방이 켜져 있을 때 그릴 수 있어요.'),
+      good.length && good[0][0].caption ? h('p', { class: 'ps-cap' }, good[0][0].caption) : '',
+      good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => h('img', { src: u, title: x.caption || '', onclick: () => illustSheet(x) }))) : '',
+      h('h3', {}, '📍 지금 상황'),
+      h('p', { class: m.now ? '' : 'ps-dim' }, m.now || '두 번 주고받으면 여기에 지금 상황이 적혀요.'),
+      looks.length ? h('h3', {}, '🧍 인물 모습') : '',
+      looks.map(([name, v]) => h('div', { class: 'ps-look' }, h('b', {}, name),
+        [v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
+      h('h3', {}, `📖 기억 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}`),
+      h('div', { class: 'ps-btns' },
+        h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
+        h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
+        h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
   };
   const logSheet = () => {
     const tm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -2431,7 +2486,12 @@ async function playScreen(p, fresh) {
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
       try {
-        const refImg = who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null;
+        // 전투·변신 모습으로 그릴 때는 그 모습의 그림(얼굴 우선)을 참조해요. 평소 대표 그림을 쓰면 투구·갑옷이 풀려 버려요 (실제 팟 시험)
+        const formName = normName(String(j.form || '').replace(/^\[|\]$/g, ''));
+        const formImgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+        const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
+        if (formRef) x.form = formRef.outfit;
+        const refImg = formRef || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
         if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.arrayBuffer());
@@ -2599,6 +2659,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-back', title: '나가기', onclick: () => closeMe() }, '‹'),
       h('div', { class: 'pp-title' }, h('b', {}, p.title), h('small', {}, b.name || '봇')),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
+    h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
     info, host,
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
@@ -2608,7 +2669,7 @@ async function playScreen(p, fresh) {
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
-    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)')));
+    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
   document.body.append(page);
   document.body.classList.add('inplay');
   let view = null; // 펼쳐 본 기사·게시글 화면
@@ -2626,7 +2687,7 @@ async function playScreen(p, fresh) {
     if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
     closeMe(true); return false;
   };
-  playBack.enter(onPop);
+  playBack.enter(onPop, `#play/${b.id}/${p.id}`); // 주소가 따로 있어서 새로고침해도 이 이야기로 돌아와요
   for (const x of p.illust) if (x.state === 'wait') { x.state = 'error'; x.error = '그리다가 화면이 닫혔어요'; }
   // ---------- 📰 세상 반응 카드를 누르면: 진짜 기사·게시글처럼 펼쳐 보기 ----------
   root.addEventListener('click', (e) => {
@@ -4507,7 +4568,7 @@ async function downloadRelay() {
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 window.addEventListener('hashchange', () => {
-  const m = location.hash.match(/^#bot\/(.+)$/);
+  const m = location.hash.match(/^#(?:bot|play)\/(.+)$/);
   if (!m && state.bot) home();
 });
 (async () => {
@@ -4545,8 +4606,18 @@ window.addEventListener('hashchange', () => {
       } catch (e) { setTimeout(() => toast(e.message, 7000), 300); }
     } else setTimeout(() => toast('클라우드 링크 주소가 이상해요. 받은 링크를 그대로 써 주세요', 6000), 300);
   }
-  const m = location.hash.match(/^#bot\/(.+)$/);
-  if (m) openBot(m[1]); else home();
+  // #play/<봇>/<이야기>: 플레이 화면 주소. 새로고침하거나 주소로 바로 열어도 그 이야기로 가요
+  const pm = location.hash.match(/^#play\/([^/]+)\/([^/]+)$/);
+  if (pm) {
+    history.replaceState(null, '', location.pathname + location.search + '#bot/' + pm[1]);
+    await openBot(pm[1]);
+    if (state.bot && state.bot.id === pm[1]) {
+      try { const pl = await playLoad({ id: pm[2], updated: 0 }); if (pl) playScreen(pl); else toast('그 이야기를 못 찾았어요'); } catch (e) { toast(e.message || String(e), 6000); }
+    }
+  } else {
+    const m = location.hash.match(/^#bot\/(.+)$/);
+    if (m) openBot(m[1]); else home();
+  }
   pollJobs();
   cloudSync();
   // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
