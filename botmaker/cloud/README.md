@@ -25,3 +25,9 @@ tiers{title, rows[{name,color}], items{인물:{tier,note}}}, items{grades, list[
 5. 지우기는 `deleted = true, updated = 지금` (앱이 받으면 기기에서도 지워요).
 
 무료 프로젝트라 일주일 넘게 안 쓰면 잠들어요 → MCP `restore_project` 로 깨워요.
+
+## 일반 Claude 대화에서 쓰는 전용 연결 (MCP)
+수파베이스 Edge Function `botmaker-mcp` (소스: `cloud/mcp/index.ts`, verify_jwt 끔, 주소의 `?k=<연결 코드>` 로 확인).
+주소: `https://zdsnatztoirwyjqnqyyh.supabase.co/functions/v1/botmaker-mcp?k=<코드>` → Claude 설정 → 커넥터 → 커스텀 커넥터 추가.
+도구: list_bots, get_bot, update_text, set_greetings, upsert_lore, delete_lore, set_part(relations·tiers·items·world·look·eras), create_bot. 고치면 edited_by='claude'.
+고친 뒤 다시 올리기: 같은 이름으로 `deploy_edge_function` (verify_jwt=false).
