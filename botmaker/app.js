@@ -450,7 +450,7 @@ function profileBody(text) {
     const head = line.match(/^\[([^\]]{1,30})\]\s*(.*)$/);
     const kv = line.match(/^([가-힣A-Za-z·\s]{1,10})\s*[:：]\s*(.+)$/);
     if (head) { out.push(h('div', { class: 'pf-h' }, head[1])); if (head[2]) out.push(h('p', { class: 'pf-p' }, head[2])); }
-    else if (kv) out.push(h('div', { class: 'pf-row' }, h('b', {}, kv[1].trim()), h('span', {}, kv[2])));
+    else if (kv) { const k = kv[1].trim(); const form = /^(전투|변신)/.test(k) ? ' form' : /^평소 모습/.test(k) ? ' calm' : ''; out.push(h('div', { class: 'pf-row' + form }, h('b', {}, (form === ' form' ? '⚔ ' : form ? '🧍 ' : '') + k), h('span', {}, kv[2]))); }
     else out.push(h('p', { class: 'pf-p' }, line));
   }
   return out;
@@ -468,6 +468,7 @@ function profileSheet(l) {
       l && h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
       tier && tier.tier && h('span', { class: 'tag' }, '🏆 ' + tier.tier),
       l && l.keys.length ? h('span', { class: 'hint' }, '키: ' + l.keys.join(', ')) : null),
+    (() => { const os = (lookOf(l).outfits || []).filter((o) => o.name); return os.length > 1 && h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '2px 0 8px' } }, h('span', { class: 'hint' }, '모습:'), os.map((o) => h('span', { class: 'tag' + (/전투|변신/.test(o.name) ? ' formtag' : '') }, (/전투|변신/.test(o.name) ? '⚔ ' : '🧍 ') + o.name))); })(),
     h('div', { class: 'pf-body' }, profileBody(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'))),
     h('div', { class: 'row', style: { gap: '8px', marginTop: '14px' } },
       h('button', { class: 'btn grow', onclick: () => { close(); if (l) loreSheet(l); else fieldSheet('description'); } }, '✎ 글 고치기'),

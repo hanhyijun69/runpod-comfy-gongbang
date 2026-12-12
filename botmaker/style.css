@@ -308,3 +308,8 @@ header.top .btn.play { color: #5b46d6; font-weight: 700; }
 .mgrid > .mbox { min-width: 0; }
 .mgrid .node .nn { white-space: normal; overflow: visible; word-break: keep-all; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .plane { flex-direction: column; flex-wrap: nowrap; } }
+
+.pf-row.form { background: #fff1f1; border-radius: 8px; padding: 7px 8px; border-bottom: 0; margin: 4px 0; }
+.pf-row.form b { color: #c0392b; width: 5.6em; }
+.pf-row.calm b { width: 5.6em; }
+.tag.formtag { background: #ffe1e1; color: #b03030; }
