@@ -258,3 +258,6 @@ label.chk { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10
 .act .when { color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
 .aipanel .aip-t { flex: 1; }
 .aip-stop { flex: none; border: 1px solid #f0a0a0; background: #fff6f6; color: #c0392b; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+/* ▶ 플레이: 어두운 화면(노란 대사·파란 묘사가 잘 보이게) */
+.chatlog.play { background: #17171d; }
+header.top .btn.play { color: #5b46d6; font-weight: 700; }

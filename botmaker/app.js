@@ -17,7 +17,7 @@ const APP_VERSION = '__GB_VERSION__';
 })();
 import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
-import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip } from './card.js';
+import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip, PLAY_STYLE_DEFAULT, colorCss, styleOf } from './card.js';
 import * as ai from './ai.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
@@ -319,6 +319,7 @@ function renderBot() {
       h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
       h('button', { class: 'btn ghost save', onclick: saveOut }, '💾 저장'),
       h('button', { class: 'btn ghost', onclick: () => testChat() }, '💬 시험'),
+      h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
     h('div', { class: 'subbar' }, seg, !['tier', 'items', 'world'].includes(state.view) && probe),
@@ -1262,7 +1263,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await db.setKv(playKey(x.id), null); await db.setKv(playsKey(b.id), []); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -1628,7 +1629,7 @@ async function testChat() {
   const start = async () => {
     info.textContent = '리스 엔진에 봇 넣는 중…';
     await saveNow();
-    const bytes = new Uint8Array(await (await charxOut(b)).arrayBuffer());
+    const bytes = new Uint8Array(await (await charxOut({ ...b, playStyle: null })).arrayBuffer()); // 시험 화면은 밝아서 플레이 색은 빼요
     await E.load(bytes, safeName(b.name) + '.charx', user);
     E.setGreeting(gi - 1);
     await draw();
@@ -1663,6 +1664,437 @@ async function testChat() {
       h('button', { class: 'btn small ai', onclick: () => autoTestSheet() }, '🤖 자동 시험')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   try { await start(); } catch (e) { info.textContent = ''; toast('리스 엔진이 봇을 못 열었어요: ' + (e.message || e), 8000); }
+}
+
+// ---------- ▶ 플레이: 긴 이야기 (리스 엔진 + 장기 기억) ----------
+// 리스바드(BardWiki)의 생각을 빌려 새로 만든 것: 최근 대화만 원문으로 보내고, 오래된 일은
+// 📖 이야기 위키(인물·장소·물건·세력 문서, 이름이 나올 때만) · 📌 지금 상황 · 📚 지난 줄거리(장·부 요약)로 넣어요.
+// 기록은 "확정된 답"만 해요: 다음 말을 보낼 때 앞의 답을 기록(다시 생성한 후보는 기록 안 함).
+// 기억은 이 대화의 채팅 로어북(localLore)에 들어가서, 대화 파일로 내보내면 포켓리스에서도 그대로 이어져요.
+const PLAY_TAG = '[기록] ';
+const playsKey = (botId) => 'plays:' + botId;
+const playKey = (id) => 'play:' + id;
+const KIND_LABEL = { person: '👤 인물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
+const newMem = () => ({ now: '', wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, prev: null });
+async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
+async function playSave(p) {
+  p.updated = Date.now();
+  await db.setKv(playKey(p.id), p);
+  const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
+  list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length });
+  await db.setKv(playsKey(p.botId), list);
+}
+async function playRemove(p) {
+  await db.setKv(playKey(p.id), null);
+  await db.setKv(playsKey(p.botId), (await playList(p.botId)).filter((x) => x.id !== p.id));
+}
+// 📜 옛 기억 찾기: 지금 말·직전 답과 글자(두 글자 묶음)가 많이 겹치는 오래된 사건 줄과 옛 대화 원문을 골라요.
+// 요약으로 뭉개진 아주 오래전 일도, 이름·물건·장소가 다시 나오면 그때의 원래 기록을 꺼내 와요.
+const bigrams = (t) => { const s = String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' '); const out = new Set(); for (const w of s.split(' ')) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); return out; };
+const gramCache = new Map(); // 같은 글은 한 번만 쪼개요 (몇천 턴에서도 빠르게)
+const gramsOf = (t) => { let g = gramCache.get(t); if (!g) { if (gramCache.size > 20000) gramCache.clear(); g = bigrams(t); gramCache.set(t, g); } return g; };
+function recallOld(mem, msgs, keep, query, b, user, extra = '') {
+  // 지금 말이 두 배로 중요해요(직전 답은 거들기만)
+  const q = new Map();
+  for (const x of bigrams(extra)) q.set(x, 1);
+  for (const x of bigrams(query)) q.set(x, 2);
+  if (!q.size) return '';
+  const docs = [];
+  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) docs.push({ kind: 'e', text: e, at: (mem.eventAt || [])[i] }); });
+  const cutAt = keep > 0 ? msgs.length - keep : 0;
+  for (let i = 0; i < cutAt; i++) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i });
+  if (!docs.length) return '';
+  const grams = docs.map((d) => gramsOf(d.text));
+  const df = new Map();
+  for (const g of grams) for (const x of g) df.set(x, (df.get(x) || 0) + 1);
+  const N = docs.length;
+  const scored = docs.map((d, i) => {
+    let sc = 0, hits = 0;
+    for (const x of grams[i]) if (q.has(x)) { const f = df.get(x); if (f / N <= 0.12 || N < 8) { sc += q.get(x) * Math.log(1 + N / f); hits++; } }
+    return { d, sc: sc / Math.sqrt(1 + grams[i].size / 40), hits };
+  }).filter((x) => x.hits >= 2 && x.sc > 3).sort((a, c) => c.sc - a.sc);
+  const ev = scored.filter((x) => x.d.kind === 'e').slice(0, 6);
+  const seen = new Set();
+  const raw = scored.filter((x) => x.d.kind === 'm' && !seen.has(x.d.text.slice(0, 200)) && seen.add(x.d.text.slice(0, 200))).slice(0, 3);
+  if (!ev.length && !raw.length) return '';
+  return [ev.length && '오래전에 있었던 일:\n' + ev.map((x) => '- ' + x.d.text).join('\n'),
+    raw.length && '그때 실제로 오간 말(원문 일부):\n' + raw.sort((a, c) => a.d.at - c.d.at).map((x) => `(#${x.d.at + 1}) ${cut(x.d.text, 700)}`).join('\n\n')].filter(Boolean).join('\n\n');
+}
+// 기억 → 채팅 로어북 항목
+function memLore(mem, recall = '') {
+  const out = [];
+  if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
+  if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
+  const story = [];
+  for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
+  for (const c of mem.chapters) story.push(`■ ${c.title}\n${c.text}`);
+  const rest = mem.events.slice(mem.chapteredTo);
+  if (rest.length) story.push(`■ 최근 일\n${rest.slice(-30).map((e) => '- ' + e).join('\n')}`);
+  if (story.length) out.push({ name: '📚 지난 줄거리', always: true, order: 800, content: `[지금까지의 이야기 — 이 흐름과 어긋나지 않게 이어 써]\n${story.join('\n\n')}` });
+  for (const w of mem.wiki) {
+    if (w.policy === 'off' || !w.text.trim()) continue;
+    const keys = [...new Set([w.name, ...(w.keys || [])].map((k) => String(k || '').trim()).filter(Boolean))];
+    out.push({ name: '📖 ' + w.name, key: keys.join(','), always: w.policy === 'always', order: 300, content: `[이야기 위키: ${w.name} (${(KIND_LABEL[w.kind] || '📄 기타').split(' ')[1]}) — 이야기에서 지금까지 바뀐 것]\n${w.text.trim()}` });
+  }
+  return out;
+}
+const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: ${String(m.data || '').replace(/<[^>]+>/g, ' ').trim()}`;
+// 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
+async function playRecordRange(p, b, user, msgs, from, to, greeting) {
+  const mem = p.mem;
+  const lines = msgs.slice(from, to).map((m) => msgText(m, b, user));
+  if (from === 0 && greeting) lines.unshift(`${b.name || '봇'}: ${String(greeting).replace(/<[^>]+>/g, ' ').trim()}`);
+  if (!lines.join('').trim()) { mem.recordedTo = to; return; }
+  const before = msgs.slice(Math.max(0, from - 4), from).map((m) => msgText(m, b, user));
+  const chunk = lines.join('\n\n');
+  const low = (chunk + '\n' + mem.now).toLowerCase();
+  const rel = mem.wiki.filter((w) => [w.name, ...(w.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 10);
+  const others = mem.wiki.filter((w) => !rel.includes(w)).map((w) => w.name);
+  const cast = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => l.name).filter(Boolean);
+  const prompt = [
+    `봇: ${b.name || ''}\n봇 설정 요약: ${clip(b.scenario || b.description, 600)}`,
+    cast.length && `봇 로어북에 이미 있는 인물: ${cast.join(', ')}`,
+    `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
+    rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
+    others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
+    before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
+    `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
+  ].filter(Boolean).join('\n\n');
+  const j = await ai.chatJson(state.settings, ai.PLAY_RECORD_SYSTEM, prompt, { maxTokens: 6000 });
+  mem.prev = JSON.parse(JSON.stringify({ ...mem, prev: null }));
+  if (typeof j.now === 'string' && j.now.trim()) mem.now = j.now.trim();
+  for (const w of Array.isArray(j.wiki) ? j.wiki : []) {
+    const name = String(w.name || '').trim();
+    if (!name) continue;
+    const cur = mem.wiki.find((x) => x.name === name || (x.keys || []).includes(name));
+    if (w.delete) { if (cur && !cur.pinned) mem.wiki.splice(mem.wiki.indexOf(cur), 1); continue; }
+    if (cur && cur.locked) continue;
+    const text = String(w.text || '').trim();
+    if (!text) continue;
+    const keys = [...new Set([...(cur?.keys || []), ...(Array.isArray(w.keys) ? w.keys : [])].map((k) => String(k).trim()).filter(Boolean))].slice(0, 6);
+    if (cur) Object.assign(cur, { text, keys, kind: w.kind || cur.kind, updatedAt: to });
+    else mem.wiki.push({ id: crypto.randomUUID(), name, kind: KIND_LABEL[w.kind] ? w.kind : 'other', keys, text, policy: 'auto', updatedAt: to });
+  }
+  mem.eventAt ||= [];
+  for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; }
+  mem.recordedTo = to;
+  // 사건이 20줄 쌓이면 한 장으로, 장이 10개 넘으면 오래된 6장을 한 부로
+  while (mem.events.length - mem.chapteredTo >= 20) {
+    const ev = mem.events.slice(mem.chapteredTo, mem.chapteredTo + 20);
+    const c = await ai.chatJson(state.settings, ai.PLAY_CHAPTER_SYSTEM, `${mem.chapters.length ? `바로 앞 장: ${mem.chapters[mem.chapters.length - 1].title}\n${clip(mem.chapters[mem.chapters.length - 1].text, 600)}\n\n` : ''}사건 기록:\n${ev.map((e) => '- ' + e).join('\n')}`, { maxTokens: 3000 });
+    mem.chapN = (mem.chapN || 0) + 1;
+    mem.chapters.push({ title: `${mem.chapN}장. ${c.title || ''}`.trim(), text: String(c.text || ev.join(' / ')) });
+    mem.chapteredTo += 20;
+  }
+  if (mem.chapters.length > 8) {
+    const old = mem.chapters.slice(0, 5);
+    const a = await ai.chatJson(state.settings, ai.PLAY_ARC_SYSTEM, old.map((c) => `■ ${c.title}\n${c.text}`).join('\n\n'), { maxTokens: 4000 });
+    mem.arcN = (mem.arcN || mem.arcs.length) + 1;
+    mem.arcs.push({ title: `${mem.arcN}부. ${a.title || ''}`.trim(), text: String(a.text || old.map((c) => c.title).join(' / ')) });
+    mem.chapters.splice(0, 5);
+  }
+  // 부가 6개를 넘으면 가장 오래된 3부를 하나로 (몇천 턴이 가도 줄거리 크기가 일정하게)
+  if (mem.arcs.length > 6) {
+    const old = mem.arcs.slice(0, 3);
+    const a = await ai.chatJson(state.settings, ai.PLAY_ARC_SYSTEM, old.map((c) => `■ ${c.title}\n${c.text}`).join('\n\n'), { maxTokens: 4000 });
+    mem.arcs.splice(0, 3, { title: `옛이야기 (${old[0].title.split('.')[0]}~${old[2].title.split('.')[0]}). ${a.title || ''}`.trim(), text: String(a.text || '') });
+  }
+}
+
+const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
+.body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
+.u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
+mark{background:none;color:#ffd866} .wait{color:#8d8aa5} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}`;
+// 프롬프트: 가져온 리스 프리셋이 있고 켜 두었으면 그것, 아니면 기본 시뮬 프롬프트(직접 고친 글이 있으면 그것)
+async function applyPlayPrompt(E) {
+  const s = state.settings;
+  const pr = s.playPromptMode === 'preset' ? await db.getKv('playPreset') : null;
+  if (pr && pr.bytes) {
+    try { const r = await E.usePreset(new Uint8Array(pr.bytes), pr.name); return `📜 프리셋: ${r.name}`; }
+    catch (e) { toast('프리셋을 못 썼어요. 기본 프롬프트로 할게요: ' + (e.message || e), 7000); }
+  }
+  E.setMainPrompt(s.playPrompt || ai.PLAY_SIM_PROMPT);
+  return s.playPrompt ? '📜 내 프롬프트' : '📜 기본 시뮬 프롬프트';
+}
+async function playHome() {
+  const b = state.bot;
+  let E;
+  try { E = await risuEngine(); } catch { toast('플레이는 리스 엔진이 필요해요. 사이트에서 열어 주세요', 6000); return; }
+  await saveNow();
+  const list = await playList(b.id);
+  const greets = [b.first_mes, ...b.alternate_greetings];
+  const close = sheet(`▶ 플레이 · ${b.name || '봇'}`,
+    h('p', { class: 'hint' }, '이야기를 길게 즐기는 곳이에요. 진행되는 동안 Claude가 바뀐 내용(인물 상태·관계·사건)을 알아서 기록하고, 다음 답에 반영해요. 플러그인·모듈 설치는 필요 없어요.'),
+    h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
+      h('button', { class: 'btn primary', onclick: async () => {
+        if (!b.playStyle) { b.playStyle = { ...PLAY_STYLE_DEFAULT }; touch(); await saveNow(); }
+        const gi = Math.max(0, greets.findIndex(Boolean));
+        const p = { id: crypto.randomUUID(), botId: b.id, title: `이야기 ${list.length + 1}`, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
+        await playSave(p); close(); playScreen(p, true);
+      } }, '+ 새 이야기'),
+      h('button', { class: 'btn', onclick: async () => {
+        const [f] = await pickFile('.json,application/json');
+        if (!f) return;
+        try {
+          const j = JSON.parse(await f.text());
+          const d = Array.isArray(j.data) ? j.data[0] : j.data;
+          if (!d || !Array.isArray(d.message)) throw new Error('리스 대화 파일(.json)이 아니에요');
+          const p = { id: crypto.randomUUID(), botId: b.id, title: d.name || f.name.replace(/\.json$/, ''), created: Date.now(),
+            snap: { message: d.message.map((m) => ({ role: m.role === 'user' ? 'user' : 'char', data: String(m.data || ''), time: m.time || Date.now() })), scriptstate: d.scriptstate || {}, localLore: (d.localLore || []).filter((l) => !String(l.comment || '').startsWith(PLAY_TAG)), fmIndex: d.fmIndex ?? -1 },
+            mem: newMem(), opts: { keep: 24, record: true } };
+          p.mem.recordedTo = p.snap.message.length; // 가져온 긴 대화는 자동으로 다 읽지 않아요 (📖 기록 → 처음부터 기록 만들기)
+          await playSave(p); close();
+          toast(`대화 ${p.snap.message.length}개를 가져왔어요. 📖 기록에서 "처음부터 기록 만들기"를 누르면 기억이 생겨요`, 7000);
+          playScreen(p);
+        } catch (e) { toast(e.message, 6000); }
+      } }, '📥 리스 대화 가져오기')),
+    list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
+      h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async () => { const p = await db.getKv(playKey(x.id)); if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
+        h('b', {}, x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)),
+      h('button', { class: 'btn small', onclick: async () => { const p = await db.getKv(playKey(x.id)); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
+      h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
+}
+
+async function playScreen(p, fresh) {
+  const b = state.bot;
+  const E = await risuEngine();
+  const user = state.settings.persona || '나';
+  const greets = [b.first_mes, ...b.alternate_greetings];
+  p.mem ||= newMem(); p.opts ||= { keep: 24, record: true };
+  const host = h('div', { class: 'chatlog risu play' });
+  const root = host.attachShadow({ mode: 'open' });
+  const info = h('div', { class: 'hint' }, '이야기 여는 중…');
+  const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기` });
+  const send = h('button', { class: 'btn primary' }, '보내기');
+  let promptName = '';
+  let shown = 30, busyNow = false, recQ = Promise.resolve(), recording = 0;
+  const greeting = () => { const i = p.snap.fmIndex ?? -1; return i < 0 ? b.first_mes : b.alternate_greetings[i]; };
+  const applyMem = () => E.setAppLore(PLAY_TAG, memLore(p.mem));
+  const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
+  const status = () => {
+    const m = p.mem;
+    info.textContent = [recording ? '📖 기록하는 중…' : '', promptName, `📖 위키 ${m.wiki.length} · 📚 ${m.arcs.length ? m.arcs.length + '부 ' : ''}${m.chapters.length}장 · 사건 ${m.events.length}`,
+      p.opts.record ? '' : '(자동 기록 꺼짐)'].filter(Boolean).join(' · ');
+  };
+  const draw = async (pending) => {
+    const msgs = E.messages();
+    const st = styleOf(b);
+    const parts = [h('style', {}, PLAY_CSS + (st.on ? colorCss(st) : ''))];
+    const bg = await E.background().catch(() => '');
+    if (bg) { const d = h('div', {}); d.innerHTML = bg; parts.push(d); }
+    const block = async (idx, role) => {
+      const body = h('div', { class: 'body chattext' });
+      body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
+      const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
+      if (idx < 0 && !msgs.length && greets.filter(Boolean).length > 1) {
+        const go = (d) => async () => { let gi = (p.snap.fmIndex ?? -1) + 1; do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); p.snap.fmIndex = gi - 1; draw(); };
+        const gi = (p.snap.fmIndex ?? -1) + 1;
+        who.append(h('button', { class: 'gsw', onclick: go(-1) }, '‹'), ` ${greets.slice(0, gi + 1).filter(Boolean).length}/${greets.filter(Boolean).length} `, h('button', { class: 'gsw', onclick: go(1) }, '›'));
+      }
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') }, who, body);
+    };
+    const start = Math.max(0, msgs.length - shown);
+    if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
+    else if (greeting()) parts.push(await block(-1, 'char'));
+    for (let i = start; i < msgs.length; i++) parts.push(await block(i, msgs[i].role));
+    if (pending) parts.push(h('div', { class: 'm c' }, h('div', { class: 'who' }, b.name || '봇'), h('div', { class: 'body chattext wait' }, pending)));
+    root.replaceChildren(...parts);
+    host.scrollTop = host.scrollHeight;
+  };
+  // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
+  // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
+  const recordUpTo = (to, force) => {
+    if (!p.opts.record && !force) return recQ;
+    const msgs = E.messages();
+    to = Math.min(to, msgs.length);
+    recQ = recQ.then(async () => {
+      if (p.mem.recordedTo >= to) return;
+      recording++; status();
+      try {
+        for (let a = p.mem.recordedTo; a < to; a = p.mem.recordedTo) {
+          await playRecordRange(p, b, user, msgs, a, Math.min(to, a + 12), greeting());
+          applyMem(); await playSave(p); status();
+        }
+      } catch (e) { if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
+      finally { recording--; status(); }
+    });
+    return recQ;
+  };
+  const model = async (risuMsgs) => {
+    const { system, turns } = risuToTurns(risuMsgs);
+    return (await ai.chat(state.settings, system, turns, { maxTokens: 3000 })).trim() || '(빈 답)';
+  };
+  const run = async (text) => {
+    if (busyNow) return;
+    busyNow = true; send.disabled = true;
+    ai.setTask('▶ 플레이 답 쓰는 중');
+    // 지금까지 대화는 확정 → 뒤에서 기록 시작 (이번 답은 앞 기록을 쓰고, 방금 대화는 원문으로 들어가요)
+    // 사용량을 아끼려고 확정된 대화가 4개(두 번 주고받음) 쌓일 때마다 한 번에 기록해요
+    if (text && E.messages().length - p.mem.recordedTo >= 4) recordUpTo(E.messages().length);
+    await draw('…');
+    { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '', b, user, last ? clip(last.data, 1500) : ''))); }
+    try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { toast(e.message || String(e), 7000); }
+    const al = E.lastAlert();
+    if (al && al.type === 'error') toast('리스: ' + al.msg, 7000);
+    applyMem(); // 이번 턴에만 넣은 옛 기억은 빼고 저장
+    await persist();
+    busyNow = false; send.disabled = false;
+    await draw(); status();
+  };
+  send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
+  const undoLast = async () => {
+    const m = E.messages();
+    if (!m.length || busyNow) return;
+    if (!confirm('마지막 주고받은 말을 지울까요?')) return;
+    await recQ;
+    if (m[m.length - 1].role === 'char') E.popLast();
+    if (E.messages().length && E.messages()[E.messages().length - 1].role === 'user') E.popLast();
+    const n = E.messages().length;
+    if (p.mem.recordedTo > n) {
+      if (p.mem.prev && p.mem.prev.recordedTo <= n) p.mem = { ...p.mem.prev, prev: null };
+      else toast('지운 대화가 이미 기록돼 있었어요. 📖 기록에서 고쳐 주세요', 6000);
+      p.mem.recordedTo = Math.min(p.mem.recordedTo, n);
+      applyMem();
+    }
+    await persist(); await draw(); status();
+  };
+  const exportSheet = () => sheet('📲 포켓리스로 가져가기',
+    h('p', { class: 'hint' }, '두 파일을 포켓리스에 넣으면 여기서 하던 이야기를 그대로 이어서 할 수 있어요. 기억(위키·줄거리)은 대화 파일의 "채팅 로어북"에 들어 있어요. 포켓리스에서는 기록이 자동으로 늘지는 않아요.'),
+    h('button', { class: 'btn', style: { width: '100%', margin: '4px 0' }, onclick: () => sendToRisu() }, h('b', {}, '① 봇 파일 (.charx)'), h('small', { style: { display: 'block' } }, '포켓리스 → 캐릭터 가져오기')),
+    h('button', { class: 'btn', style: { width: '100%', margin: '4px 0' }, onclick: async () => {
+      await recQ; await persist();
+      const data = { message: p.snap.message, note: '', name: p.title, localLore: p.snap.localLore, fmIndex: p.snap.fmIndex ?? -1, scriptstate: p.snap.scriptstate || {}, id: p.id };
+      const blob = new Blob([JSON.stringify({ type: 'risuChat', ver: 2, data, folders: [] })], { type: 'application/json' });
+      const file = new File([blob], safeName(`${b.name}_${p.title}`) + '.json', { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+        try { await navigator.share({ files: [file], title: p.title }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      download(blob, file.name);
+      toast('받았어요. 포켓리스에서 그 봇을 열고 채팅 목록 → 가져오기로 여세요', 6000);
+    } }, h('b', {}, '② 이 대화 + 기억 (.json)'), h('small', { style: { display: 'block' } }, '포켓리스 → 그 봇의 채팅 목록 → 가져오기')));
+  const optSheet = async () => {
+    const st = styleOf(b);
+    const presetName = ((await db.getKv('playPreset')) || {}).name || '';
+    const c = sheet('⚙ 플레이 설정',
+      h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: p.opts.record, onchange: async (e) => { p.opts.record = e.target.checked; await playSave(p); status(); } }), ' 📖 자동 기록 (두 번 주고받을 때마다 Claude가 기록해요. 끄면 사용량은 줄지만 긴 이야기는 앞부분을 잊어요)'),
+      h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
+        h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
+      h('h3', {}, '🎨 글자 색'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: st.on, onchange: async (e) => { b.playStyle = { ...st, on: e.target.checked }; touch(); await saveNow(); await draw(); c(); optSheet(); } }), ' 대사·묘사 색 입히기 (봇 파일에도 들어가서 포켓리스에서도 똑같이 보여요)'),
+      st.on && h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap' } }, [['dialog', '대사 "…"'], ['narr', '묘사'], ['thought', "속생각 '…'"]].map(([k, t]) =>
+        h('label', { class: 'chk' }, h('input', { type: 'color', value: st[k], onchange: async (e) => { b.playStyle = { ...styleOf(b), [k]: e.target.value }; touch(); await saveNow(); await draw(); } }), ' ' + t)),
+        h('button', { class: 'btn small', onclick: async () => { b.playStyle = { ...PLAY_STYLE_DEFAULT }; touch(); await saveNow(); await draw(); c(); optSheet(); } }, '기본 색')),
+      h('h3', {}, '📜 프롬프트'),
+      h('p', { class: 'hint' }, '기본 시뮬 프롬프트가 들어 있어요(현실감·재미·액션, 대사는 큰따옴표). 리스에서 쓰던 유저 제작 프롬프트(프리셋 파일)를 가져와 쓸 수도 있어요.'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn small' + (state.settings.playPromptMode !== 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'basic'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '기본 시뮬 프롬프트'),
+        presetName && h('button', { class: 'btn small' + (state.settings.playPromptMode === 'preset' ? ' primary' : ''), onclick: async () => { state.settings.playPromptMode = 'preset'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); c(); optSheet(); } }, '📜 ' + presetName),
+        h('button', { class: 'btn small', onclick: async () => {
+          const [f] = await pickFile('.risup,.risupreset,.json,.preset');
+          if (!f) return;
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          try {
+            const r = await E.usePreset(bytes, f.name);
+            await db.setKv('playPreset', { name: r.name, file: f.name, bytes });
+            state.settings.playPromptMode = 'preset'; await saveSettings();
+            promptName = '📜 프리셋: ' + r.name; status();
+            toast(`프리셋 "${r.name}"을 넣었어요`, 4000); c(); optSheet();
+          } catch (e) { toast(e.message || String(e), 7000); }
+        } }, '📥 리스 프리셋 가져오기'),
+        h('button', { class: 'btn small', onclick: () => {
+          const ta = h('textarea', { rows: 16, style: { width: '100%' }, value: state.settings.playPrompt || ai.PLAY_SIM_PROMPT });
+          const cc = sheet('기본 시뮬 프롬프트 고치기', h('p', { class: 'hint' }, '{{user}}·{{char}}는 리스가 이름으로 바꿔요.'), ta,
+            h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } },
+              h('button', { class: 'btn primary', onclick: async () => { state.settings.playPrompt = ta.value.trim() === ai.PLAY_SIM_PROMPT.trim() ? '' : ta.value; state.settings.playPromptMode = 'basic'; await saveSettings(); promptName = await applyPlayPrompt(E); status(); cc(); toast('저장했어요'); } }, '저장'),
+              h('button', { class: 'btn', onclick: () => { ta.value = ai.PLAY_SIM_PROMPT; } }, '처음 글로')));
+        } }, '✏️ 기본 프롬프트 보기·고치기')));
+  };
+  sheet(`▶ ${p.title}`,
+    host, info,
+    h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
+    h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
+      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시'),
+      h('button', { class: 'btn small', onclick: undoLast }, '↶ 지우기'),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'btn small ai', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 기록'),
+      h('button', { class: 'btn small', onclick: exportSheet }, '📲 포켓리스'),
+      h('button', { class: 'btn small', onclick: optSheet }, '⚙')));
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
+  try {
+    await E.load(new Uint8Array(await (await charxOut(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
+    E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
+    promptName = await applyPlayPrompt(E);
+    E.restore(p.snap);
+    applyMem();
+    if (fresh) await persist();
+    await draw(); status();
+  } catch (e) { info.textContent = ''; toast('리스 엔진이 봇을 못 열었어요: ' + (e.message || e), 8000); }
+}
+
+// 📖 기록 보기·고치기
+function memSheet(p, ctx) {
+  const m = p.mem;
+  const body = h('div', {});
+  const save = async () => { ctx.applyMem(); await ctx.persist(); ctx.status(); };
+  const area = (val, rows, on) => h('textarea', { rows, value: val, style: { width: '100%' }, onchange: async (e) => { on(e.target.value); await save(); } });
+  const draw = () => {
+    const wiki = [...m.wiki].sort((a, c) => (a.kind || '').localeCompare(c.kind || '') || a.name.localeCompare(c.name));
+    body.replaceChildren(...[
+      h('h3', {}, '📌 지금 상황'), h('p', { class: 'hint' }, '매 답마다 항상 들어가요.'), area(m.now, 5, (v) => { m.now = v; }),
+      h('h3', {}, `📖 이야기 위키 (${m.wiki.length})`), h('p', { class: 'hint' }, '이름(키)이 대화에 나올 때만 들어가요. "항상"으로 바꾸면 매번 들어가고, "끔"이면 안 들어가요. 🔒 잠그면 Claude가 안 고쳐요.'),
+      wiki.length ? wiki.map((w) => h('details', { class: 'diff' },
+        h('summary', {}, h('b', {}, `${(KIND_LABEL[w.kind] || '📄').split(' ')[0]} ${w.name}`), ' ', h('span', { class: 'hint' }, [w.policy === 'always' ? '항상' : w.policy === 'off' ? '끔' : '', w.locked ? '🔒' : ''].filter(Boolean).join(' '))),
+        h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '6px 0' } },
+          h('input', { value: (w.keys || []).join(', '), placeholder: '키(쉼표로)', class: 'grow', onchange: async (e) => { w.keys = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); await save(); } }),
+          h('select', { onchange: async (e) => { w.policy = e.target.value; await save(); draw(); } }, [['auto', '나올 때'], ['always', '항상'], ['off', '끔']].map(([v, t]) => { const o = h('option', { value: v }, t); if ((w.policy || 'auto') === v) o.selected = true; return o; })),
+          h('button', { class: 'btn small', onclick: async () => { w.locked = !w.locked; await save(); draw(); } }, w.locked ? '🔓 풀기' : '🔒 잠그기'),
+          h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${w.name}" 문서를 지울까요?`)) return; m.wiki.splice(m.wiki.indexOf(w), 1); await save(); draw(); } }, '지우기')),
+        area(w.text, 6, (v) => { w.text = v; }))) : h('p', { class: 'hint' }, '아직 없어요. 이야기를 진행하면 생겨요.'),
+      h('h3', {}, '📚 지난 줄거리'), h('p', { class: 'hint' }, '사건 20줄마다 한 장으로, 장이 많이 쌓이면 오래된 장들을 한 부로 묶어요. 매 답마다 항상 들어가요. 아주 오래된 일은 이름이 다시 나오면 📜 옛 기억에서 원문을 찾아 넣어요.'),
+      [...m.arcs, ...m.chapters].map((c) => h('details', { class: 'diff' }, h('summary', {}, h('b', {}, c.title)), area(c.text, 6, (v) => { c.text = v; }))),
+      m.events.length > m.chapteredTo ? h('details', { class: 'diff', open: true }, h('summary', {}, h('b', {}, `최근 일 (${m.events.length - m.chapteredTo}줄, 아직 장으로 안 묶임)`)),
+        area(m.events.slice(m.chapteredTo).join('\n'), 6, (v) => { m.events.splice(m.chapteredTo, m.events.length, ...v.split('\n').map((s) => s.trim()).filter(Boolean)); })) : null,
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '10px' } },
+        h('button', { class: 'btn small ai', onclick: async (e) => {
+          const btn = e.currentTarget; busy(btn, true);
+          try { await ctx.recordUpTo(ctx.E.messages().length, true); toast('지금까지 대화를 기록했어요'); } catch (er) { toast(er.message, 6000); }
+          busy(btn, false, '📖 지금 기록하기'); draw();
+        } }, '📖 지금 기록하기'),
+        h('button', { class: 'btn small', onclick: async (e) => {
+          const n = ctx.E.messages().length;
+          if (!confirm(`기록을 비우고 대화 ${n}개를 처음부터 다시 읽어 기록을 만들까요?\n12개씩 나눠 읽어서 AI를 약 ${Math.ceil(n / 12)}번 이상 불러요(Max 사용량이 들어요). 중간에 ⏹ 멈추기로 멈추고 나중에 "지금 기록하기"로 이어 할 수 있어요.`)) return;
+          await ctx.wait();
+          const keepLocks = m.wiki.filter((w) => w.locked);
+          Object.assign(m, newMem(), { wiki: keepLocks });
+          const btn = e.currentTarget; busy(btn, true);
+          try { await ctx.recordUpTo(n, true); } catch (er) { toast(er.message, 6000); }
+          busy(btn, false, '🔁 처음부터 기록 만들기'); draw();
+        } }, '🔁 처음부터 기록 만들기'),
+        h('button', { class: 'btn small', onclick: () => copyToBotLore(p) }, '📘 봇 로어북에 복사'))].flat(Infinity).filter((x) => x != null && x !== false));
+  };
+  draw();
+  sheet('📖 이야기 기록', h('p', { class: 'hint' }, 'Claude가 이야기를 보며 적어 둔 기억이에요. 틀린 게 있으면 바로 고치세요. 고친 내용은 다음 답부터 반영돼요.'), body);
+}
+// 위키 문서를 봇 로어북으로 (다른 이야기에서도 쓰고 싶을 때). 묶음 하나에 넣고, 같은 이름은 덮어써요.
+async function copyToBotLore(p) {
+  const b = state.bot;
+  const list = p.mem.wiki.filter((w) => w.text.trim());
+  if (!list.length) return toast('복사할 위키 문서가 없어요');
+  if (!confirm(`위키 문서 ${list.length}개를 봇 로어북의 "📖 ${p.title}" 묶음에 복사할까요? 이 봇으로 하는 모든 이야기에 들어가요.`)) return;
+  const gname = `📖 ${p.title}`;
+  const found = findGroupByName(b, gname);
+  const gid = found ? found.id : groupIdOf(addGroup(b, gname));
+  for (const w of list) {
+    let l = b.lore.find((x) => parentOf(x) === gid && x.name === w.name);
+    if (!l) { l = newLore(); b.lore.push(l); setParent(l, gid); }
+    l.name = w.name; l.keys = [...new Set([w.name, ...(w.keys || [])])]; l.content = w.text;
+    extOf(l).da_kind = w.kind === 'person' ? 'person' : w.kind === 'place' ? 'place' : 'setting';
+  }
+  touch(); await saveNow(); redraw();
+  toast(`봇 로어북 "${gname}"에 ${list.length}개를 넣었어요`, 5000);
 }
 
 // ---------- ✨ 첫 메시지 여러 개 뽑기 ----------
