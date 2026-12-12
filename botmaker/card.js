@@ -54,6 +54,7 @@ function assetUri(img) {
 // 화면 표시(editdisplay)만 바꾸므로 원래 글은 그대로 남아 공방 삽화가 그 표시를 읽어요.
 const BADGE = 'display:inline-block;padding:1px 9px;margin:2px 4px 0 0;border-radius:999px;font-size:0.8em;line-height:1.6;background:rgba(124,92,255,0.14);color:#6b4fe0;border:1px solid rgba(124,92,255,0.35)';
 export const SCRIPT_TAG = '[공방] ';
+const BUZZ_CARD = 'margin:12px 0 2px;padding:8px 11px;border-radius:10px;border:1px solid rgba(140,140,160,0.35);border-left:3px solid #7c5cff;background:rgba(127,127,150,0.12);font-size:0.86em;line-height:1.55;white-space:pre-line';
 export function storyScripts(bot) {
   const out = [];
   if ((bot.eras || []).filter((e) => e && e.name).length > 1) {
@@ -62,6 +63,9 @@ export function storyScripts(bot) {
   const hasPlaces = bot.lore.some((l) => l.ext && (l.ext.da_kind === 'place' || (!l.ext.da_kind && l.ext.da_place)) && l.ext.gongbang_place && String(l.ext.gongbang_place.tags || '').trim());
   if (hasPlaces) {
     out.push({ comment: SCRIPT_TAG + '장소 배지', in: '\\[\\s*(?:장소|place)\\s*[:：]\\s*([^\\]\\n]{1,40}?)\\s*\\]', out: `<span style="${BADGE}">📍 $1</span>`, type: 'editdisplay', ableFlag: false });
+  }
+  if (bot.buzz === true) {
+    out.push({ comment: SCRIPT_TAG + '세상 반응 카드', in: '<gb-buzz>\\s*([\\s\\S]*?)\\s*</gb-buzz>', out: `<div style="${BUZZ_CARD}"><div style="font-size:0.78em;opacity:0.7;margin-bottom:3px">📡 세상 반응</div>$1</div>`, type: 'editdisplay', ableFlag: false });
   }
   return out;
 }
@@ -106,7 +110,7 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.playStyle ? { playStyle: bot.playStyle } : {}), ...(bot.world ? { world: bot.world } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.playStyle ? { playStyle: bot.playStyle } : {}), ...(typeof bot.buzz === 'boolean' ? { buzz: bot.buzz } : {}), ...(bot.world ? { world: bot.world } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -215,6 +219,7 @@ export function fromCardJson(card, files = {}) {
   if (mark && mark.moduleIds && typeof mark.moduleIds === 'object') bot.moduleIds = mark.moduleIds;
   if (mark && mark.embedMods && typeof mark.embedMods === 'object') bot.embedMods = mark.embedMods;
   if (mark && mark.playStyle && typeof mark.playStyle === 'object') bot.playStyle = mark.playStyle;
+  if (mark && typeof mark.buzz === 'boolean') bot.buzz = mark.buzz;
   if (mark && mark.world && typeof mark.world === 'object') bot.world = mark.world;
   if (mark && Array.isArray(mark.relations)) bot.relations = mark.relations.filter((r) => r && r.a && r.b);
   const { character_book, assets, ...rest } = data;

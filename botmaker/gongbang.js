@@ -89,16 +89,34 @@ export async function startJob(s, { character, look, outfit, scenes, meta, seed,
 
 // ▶ 플레이 삽화 한 장: 외형·옷·장면 태그를 그대로 보내요 (size: portrait|landscape|square)
 // reference: {b64, ext} — 대표 그림 참조(브리지가 지원할 때만 쓰이고, 옛 브리지는 그냥 무시해요)
-export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference }) {
+// 플레이 삽화용 그림체: 기본 그림체는 '흰 배경 서 있는 그림'용이라 장면 배경이 사라진다.
+// 그래서 배경이 살아 있는 그림체를 골라 한 번만 쓴다. (사용자가 고르면 그걸 쓴다)
+const SCENE_STYLE_PREFER = ['게임 일러스트', '공방-애니마용', '공방-애니마_IL용'];
+let sceneStyleCache = null;
+export async function sceneStyles(s) {
+  if (sceneStyleCache && sceneStyleCache.url === s.podUrl) return sceneStyleCache.list;
+  let list = [];
+  try { list = ((await json(s, '/api/dusk/style')).styles || []).map((x) => x.name).filter((n) => n && !/투명/.test(n)); } catch { list = []; }
+  sceneStyleCache = { url: s.podUrl, list };
+  return list;
+}
+export async function sceneStyle(s, wanted) {
+  const list = await sceneStyles(s);
+  if (wanted && list.includes(wanted)) return wanted;
+  return SCENE_STYLE_PREFER.find((n) => list.includes(n)) || '';
+}
+export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference, style }) {
+  const stylePreset = await sceneStyle(s, style);
   return json(s, '/api/dusk/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...(reference && reference.b64 ? { reference } : {}),
+      ...(stylePreset ? { options: { style_preset: stylePreset } } : {}),
       character,
       appearance: appearance || '',
       outfits: [{ name: '플레이', tags: outfitTags || '' }],
-      scenes: [{ name: '플레이 장면', prompt: prompt || '', size: size || 'portrait', seed: Number.isInteger(seed) && seed >= 0 ? seed : newSeed() }],
+      scenes: [{ name: '플레이 장면', prompt: [prompt || '', /background|scenery/.test(prompt || '') ? '' : 'detailed background'].filter(Boolean).join(', '), size: size || 'portrait', seed: Number.isInteger(seed) && seed >= 0 ? seed : newSeed() }],
       meta: { from: 'botmaker-play', ...(meta || {}) },
     }),
   });

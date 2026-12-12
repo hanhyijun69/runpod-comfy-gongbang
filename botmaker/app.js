@@ -1648,8 +1648,23 @@ function embedExtras(b) {
     for (const l of m.lorebook) { l.extentions = { ...(l.extentions || {}), gongbang_embed: k }; out.lorebook.push(l); }
     out.trigger.push(...(m.trigger || []));
   }
+  if (buzzOn(b)) out.lorebook.push({ key: '', secondkey: '', comment: '공방 세상 반응 규칙', content: BUZZ_RULE, mode: 'normal', insertorder: 950, alwaysActive: true, selective: false, useRegex: false, extentions: { gongbang_embed: 'buzz' } });
   return out;
 }
+// 📰 세상 반응: 답 끝에 그 시점의 게시판·뉴스 반응을 짧게 붙여요. 규칙(로어)과 카드 모양(정규식)이 봇 파일에 들어가 포켓리스에서도 똑같아요.
+const BUZZ_RULE = `[세상 반응 카드]
+매 답변의 맨 끝에, 방금 장면을 세상이 어떻게 받아들이는지 보여 주는 짧은 카드를 <gb-buzz> 와 </gb-buzz> 사이에 붙여.
+- 2~4줄, 한 줄에 하나, 전부 합쳐 200자 안팎. 줄 형식은 장면에 맞는 것만 골라:
+  📰 매체 이름 · 기사 제목
+  💬 게시판 이름 · 글 제목 (댓글 수)
+  　└ 댓글 한 줄
+  📢 기관 이름 · 발표 한 줄
+  📱 SNS · 짧은 글
+- 그 시기·장소·기술 수준에 맞는 매체와 말투로 써. 사건 초기에는 혼란·헛소문·부정·음모론·늑장 발표가 섞이고, 시간이 흐르면 그 시대에 자리 잡은 말로 바뀌어. 이야기 속에 아직 없는 용어는 쓰지 마.
+- 세상은 본문의 비밀·속마음·목격자 없는 일을 몰라. 그런 장면이면 빗나간 추측, 단편적인 목격담, 또는 사건과 무관해 보이는 일상 글로 채워. 본문에 없는 새 사실을 확정해서 흘리지 마.
+- 매번 다른 매체·다른 시각으로. 웃긴 글, 화난 글, 무관심한 글이 섞이면 더 진짜 같아.
+- 이 카드는 독자만 보는 것이고 등장인물은 볼 수 없어. 본문은 카드와 상관없이 평소대로 써.`;
+const buzzOn = (b) => b.buzz === true;
 const charxOut = (b) => exportCharx(b, { embed: embedExtras(b) });
 const setEmbed = (b, kind, on) => { b.embedMods ||= {}; if (on) b.embedMods[kind] = true; else delete b.embedMods[kind]; touch(); };
 async function testChat() {
@@ -1911,7 +1926,8 @@ function memLore(mem, recall = '') {
   }
   return out;
 }
-const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: ${String(m.data || '').replace(/<[^>]+>/g, ' ').trim()}`;
+const BUZZ_RE = /<gb-buzz>[\s\S]*?(?:<\/gb-buzz>|$)/g; // 📰 세상 반응 카드는 분위기용이라 기억·삽화에는 안 넣어요
+const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: ${String(m.data || '').replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').trim()}`;
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const mem = p.mem;
@@ -2072,8 +2088,8 @@ async function playScreen(p, fresh) {
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
   const status = () => {
     const m = p.mem;
-    info.textContent = [recording ? '📖 기록하는 중…' : '', drawing ? '🎨 삽화 그리는 중…' : '', promptName, `📖 위키 ${m.wiki.length} · 📚 ${m.arcs.length ? m.arcs.length + '부 ' : ''}${m.chapters.length}장 · 사건 ${m.events.length}`,
-      p.opts.record ? '' : '(자동 기록 꺼짐)'].filter(Boolean).join(' · ');
+    info.textContent = [recording ? '📖 기록하는 중…' : '', drawing ? '🎨 삽화 그리는 중…' : '',
+      p.opts.record ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · ');
   };
   const draw = async (pending) => {
     const msgs = E.messages();
@@ -2161,7 +2177,7 @@ async function playScreen(p, fresh) {
     await draw(); status();
     try {
       const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((m) => clip(msgText(m, b, user), 500)).join('\n');
-      const plainScene = scene.replace(/<[^>]+>/g, ' ');
+      const plainScene = scene.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ');
       const cast = castForIllust(plainScene + '\n' + before);
       const castText = cast.map((c) => {
         const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
@@ -2185,7 +2201,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || '', reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: j.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
       const character = who ? who.name : '장면';
@@ -2281,14 +2297,19 @@ async function playScreen(p, fresh) {
   const optSheet = async () => {
     const st = styleOf(b);
     const presetName = ((await db.getKv('playPreset')) || {}).name || '';
+    const styleSel = h('label', { class: 'chk', style: { margin: '4px 0' } }, '그림체 ', h('select', { onchange: async (e) => { p.opts.illustStyle = e.target.value; await playSave(p); } }, h('option', { value: '' }, '자동 (배경이 나오는 그림체)')));
+    if (state.settings.podUrl) gb.sceneStyles(state.settings).then((list) => { const s = styleSel.querySelector('select'); for (const n of list) s.append(h('option', { value: n, selected: p.opts.illustStyle === n }, n)); }).catch(() => {});
     const c = sheet('⚙ 플레이 설정',
       h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: p.opts.record, onchange: async (e) => { p.opts.record = e.target.checked; await playSave(p); status(); } }), ' 📖 자동 기록 (두 번 주고받을 때마다 Claude가 기록해요. 끄면 사용량은 줄지만 긴 이야기는 앞부분을 잊어요)'),
       h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
+      h('h3', {}, '📰 세상 반응'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: b.buzz === true, onchange: async (e) => { b.buzz = e.target.checked; touch(); await saveNow(); p.snap = E.snapshot(); await reload(); await draw(); toast(b.buzz ? '다음 답부터 아래에 게시판·뉴스 반응이 붙어요' : '세상 반응을 껐어요'); } }), ' 답 아래에 그 시점의 게시판·뉴스 반응 붙이기 (봇 파일에도 들어가서 포켓리스에서도 나와요)'),
       h('h3', {}, '🎨 삽화'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust === 'auto', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
+      state.settings.podUrl && styleSel,
       h('h3', {}, '🎨 글자 색'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: st.on, onchange: async (e) => { b.playStyle = { ...st, on: e.target.checked }; touch(); await saveNow(); await draw(); c(); optSheet(); } }), ' 대사·묘사 색 입히기 (봇 파일에도 들어가서 포켓리스에서도 똑같이 보여요)'),
       st.on && h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap' } }, [['dialog', '대사 "…"'], ['narr', '묘사'], ['thought', "속생각 '…'"]].map(([k, t]) =>
@@ -2323,16 +2344,31 @@ async function playScreen(p, fresh) {
     host, info,
     h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
-      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.illust = (p.illust || []).filter((y) => y.at < m.length - 1); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시'),
-      h('button', { class: 'btn small', onclick: undoLast }, '↶ 지우기'),
+      h('button', { class: 'btn small', onclick: () => { const m = E.messages(); if (!busyNow && m.length && m[m.length - 1].role === 'char') { E.popLast(); p.illust = (p.illust || []).filter((y) => y.at < m.length - 1); p.mem.recordedTo = Math.min(p.mem.recordedTo, m.length - 1); run(''); } } }, '↻ 다시 쓰기'),
+      h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
-      h('button', { class: 'btn small ai', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 기록'),
-      h('button', { class: 'btn small', onclick: exportSheet }, '📲 포켓리스'),
-      h('button', { class: 'btn small', onclick: optSheet }, '⚙')));
+      h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('full');
   const closeMe = () => { const bgEl = host.closest('.sheet-bg'); if (bgEl) bgEl.remove(); };
   // 다른 기기에서 이 이야기를 더 진행했으면, 이 화면으로 돌아왔을 때 알려 줘요
+  // ☰ 더보기: 자주 안 쓰는 것은 여기 모아 화면을 단순하게
+  const moreSheet = () => {
+    const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
+    const c = sheet('☰ 더보기', h('div', { class: 'menu' },
+      h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
+      h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 이 이야기를 봇에 합치기'), h('small', {}, '새 인물·관계·장비를 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
+      h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
+      h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트'))));
+  };
+  // 봇 파일을 엔진에 (다시) 올려요. 봇 쪽 설정(📰 세상 반응 등)을 바꾼 뒤에도 불러요.
+  const reload = async () => {
+    await E.load(new Uint8Array(await (await charxOut(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
+    E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
+    promptName = await applyPlayPrompt(E);
+    E.restore(p.snap);
+    applyMem();
+  };
   const onBack = async () => {
     if (!host.isConnected) { document.removeEventListener('visibilitychange', onBack); return; }
     if (document.hidden || busyNow || recording || playPending.has(p.id) || !cloud.configured(state.settings)) return;
@@ -2343,11 +2379,8 @@ async function playScreen(p, fresh) {
   };
   document.addEventListener('visibilitychange', onBack);
   try {
-    await E.load(new Uint8Array(await (await charxOut(b)).arrayBuffer()), safeName(b.name) + '.charx', user);
-    E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
-    promptName = await applyPlayPrompt(E);
-    E.restore(p.snap);
-    applyMem();
+    if (b.buzz === undefined) { b.buzz = true; touch(); await saveNow(); } // ▶ 플레이를 처음 여는 봇은 📰 세상 반응을 켜 둬요
+    await reload();
     if (fresh) await persist();
     await draw(); status();
   } catch (e) { info.textContent = ''; toast('리스 엔진이 봇을 못 열었어요: ' + (e.message || e), 8000); }
@@ -2402,28 +2435,94 @@ function memSheet(p, ctx) {
           try { await ctx.recordUpTo(n, true); } catch (er) { toast(er.message, 6000); }
           busy(btn, false, '🔁 처음부터 기록 만들기'); draw();
         } }, '🔁 처음부터 기록 만들기'),
-        h('button', { class: 'btn small', onclick: () => copyToBotLore(p) }, '📘 봇 로어북에 복사'))].flat(Infinity).filter((x) => x != null && x !== false));
+        h('button', { class: 'btn small ai', onclick: (e) => mergeToBot(p, e.currentTarget) }, '🧩 이 이야기를 봇에 합치기'))].flat(Infinity).filter((x) => x != null && x !== false));
   };
   draw();
   sheet('📖 이야기 기록', h('p', { class: 'hint' }, 'Claude가 이야기를 보며 적어 둔 기억이에요. 틀린 게 있으면 바로 고치세요. 고친 내용은 다음 답부터 반영돼요.'), body);
 }
-// 위키 문서를 봇 로어북으로 (다른 이야기에서도 쓰고 싶을 때). 묶음 하나에 넣고, 같은 이름은 덮어써요.
-async function copyToBotLore(p) {
+// 🧩 이야기 → 봇에 합치기: 새 인물·장소·설정·관계·장비를 봇에 넣어요. 미리 보고 고르고, 겹치는 건 기존 항목을 고쳐 써요.
+async function mergeToBot(p, btn) {
   const b = state.bot;
-  const list = p.mem.wiki.filter((w) => w.text.trim());
-  if (!list.length) return toast('복사할 위키 문서가 없어요');
-  if (!confirm(`위키 문서 ${list.length}개를 봇 로어북의 "📖 ${p.title}" 묶음에 복사할까요? 이 봇으로 하는 모든 이야기에 들어가요.`)) return;
-  const gname = `📖 ${p.title}`;
-  const found = findGroupByName(b, gname);
-  const gid = found ? found.id : groupIdOf(addGroup(b, gname));
-  for (const w of list) {
-    let l = b.lore.find((x) => parentOf(x) === gid && x.name === w.name);
-    if (!l) { l = newLore(); b.lore.push(l); setParent(l, gid); }
-    l.name = w.name; l.keys = [...new Set([w.name, ...(w.keys || [])])]; l.content = w.text;
-    extOf(l).da_kind = w.kind === 'person' ? 'person' : w.kind === 'place' ? 'place' : 'setting';
-  }
-  touch(); await saveNow(); redraw();
-  toast(`봇 로어북 "${gname}"에 ${list.length}개를 넣었어요`, 5000);
+  const m = p.mem;
+  if (!m.wiki.length && !Object.keys(m.looks || {}).length && !m.events.length) return toast('아직 합칠 기록이 없어요. 이야기를 좀 더 진행해 주세요');
+  busy(btn, true);
+  let j;
+  try {
+    const lore = b.lore.filter((l) => !groupIdOf(l) && l.name);
+    const t = itemsOf(b);
+    const story = [...m.arcs, ...m.chapters].map((c) => `■ ${c.title}\n${c.text}`).join('\n') + (m.events.length > m.chapteredTo ? '\n■ 최근 일\n' + m.events.slice(m.chapteredTo).map((e) => '- ' + e).join('\n') : '');
+    j = await ai.chatJson(state.settings, ai.PLAY_MERGE_SYSTEM, [
+      `봇: ${b.name}\n${clip(b.scenario || b.description, 800)}`,
+      `봇 로어북(이미 있는 것):\n${lore.map((l) => `## ${l.name} [${kindOf(l)}] 키: ${l.keys.join(', ')}\n${cut(stripCbs(l.content).replace(/\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/, ''), 1200)}`).join('\n\n') || '(없음)'}`,
+      `봇 인물 목록: ${castOf(b).join(', ')}`,
+      `봇 관계(이미 있는 것):\n${relsOf(b).map((r) => `${r.a} - ${r.b}: ${r.label}`).join('\n') || '(없음)'}`,
+      `봇 도감(이미 있는 것): ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`,
+      `--- 이야기 "${p.title}" ---`,
+      `이야기 위키:\n${m.wiki.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n') || '(없음)'}`,
+      `인물의 지금 모습:\n${Object.entries(m.looks || {}).map(([n, lk]) => `## ${n}\n${lookText(lk)}`).join('\n') || '(없음)'}`,
+      `줄거리:\n${cut(story, 12000) || '(없음)'}`,
+    ].join('\n\n'), { maxTokens: 16000 });
+  } catch (e) { busy(btn, false, '🧩 이 이야기를 봇에 합치기'); return toast(e.message || String(e), 7000); }
+  busy(btn, false, '🧩 이 이야기를 봇에 합치기');
+  const norm = (x) => String(x || '').replace(/\s/g, '').toLowerCase();
+  const findLore = (name) => b.lore.find((l) => !groupIdOf(l) && l.name && norm(l.name) === norm(name));
+  // 겹침 정리: AI가 "새 항목"이라 해도 같은 이름이 봇에 있으면 고쳐 쓰기로, 이미 있는 관계·도감은 빼요
+  const lores = (Array.isArray(j.lore) ? j.lore : []).filter((x) => x && String(x.name || '').trim() && String(x.content || '').trim()).map((x) => {
+    const target = findLore(x.update) || findLore(x.name) || b.lore.find((l) => !groupIdOf(l) && (l.keys || []).some((k) => norm(k) === norm(x.name)));
+    return { ...x, target, on: true };
+  }).filter((x) => !x.target || norm(stripCbs(x.target.content)) !== norm(x.content))
+    // 같은 대상을 두 번 가리키면(별명으로 한 번 더 등) 첫 번째만 남겨요
+    .filter((x, i, all) => all.findIndex((y) => (x.target ? y.target === x.target : !y.target && norm(y.name) === norm(x.name))) === i);
+  const rels = (Array.isArray(j.relations) ? j.relations : []).filter((r) => r && r.a && r.b && r.label && r.a !== r.b).map((r) => {
+    const old = relsOf(b).find((o) => (norm(o.a) === norm(r.a) && norm(o.b) === norm(r.b)) || (norm(o.a) === norm(r.b) && norm(o.b) === norm(r.a)));
+    return { ...r, old, on: true };
+  }).filter((r) => !r.old || norm(r.old.label) !== norm(r.label));
+  const t = itemsOf(b);
+  const items = (Array.isArray(j.items) ? j.items : []).filter((x) => x && String(x.name || '').trim() && !t.list.some((o) => norm(o.name) === norm(x.name))).map((x) => ({ ...x, on: true }));
+  if (!lores.length && !rels.length && !items.length) return toast('봇에 새로 넣을 내용이 없어요. 이미 다 들어 있어요', 5000);
+  const chk = (x) => h('input', { type: 'checkbox', checked: x.on, onchange: (e) => { x.on = e.target.checked; } });
+  const close = sheet('🧩 봇에 합치기 — 미리 보기',
+    h('p', { class: 'hint' }, `"${p.title}"에서 생긴 내용이에요. 넣을 것만 체크하세요. 이미 봇에 있는 것은 뺐고, 같은 대상은 새로 만들지 않고 고쳐 써요. 합치기 전 상태는 🕘 버전 기록에 남아요.`),
+    lores.length ? h('h3', {}, `로어북 ${lores.length}개`) : null,
+    lores.map((x) => h('div', { class: 'diff' },
+      h('label', { class: 'row', style: { gap: '6px', alignItems: 'center' } }, chk(x), h('b', { class: 'grow' }, `${x.target ? '✏️ 고쳐 쓰기' : '🆕 새로'} · ${x.target ? x.target.name : x.name}`)),
+      x.why && h('div', { class: 'hint', style: { margin: '2px 0' } }, x.why),
+      h('details', {}, h('summary', { class: 'hint' }, '내용 보기'), x.target && h('pre', { class: 'del' }, cut(stripCbs(x.target.content), 1500)), h('pre', { class: 'add' }, cut(x.content, 3000))))),
+    rels.length ? h('h3', {}, `관계 ${rels.length}개`) : null,
+    rels.map((r) => h('label', { class: 'diff row', style: { gap: '6px', alignItems: 'center' } }, chk(r), h('span', { class: 'grow' }, `${r.a} ↔ ${r.b}: ${r.label}${r.old ? ` (전: ${r.old.label})` : ''}`))),
+    items.length ? h('h3', {}, `도감 ${items.length}개`) : null,
+    items.map((x) => h('label', { class: 'diff row', style: { gap: '6px', alignItems: 'center' } }, chk(x), h('span', { class: 'grow' }, `${typeIcon(x.type)} ${x.name}${x.owner ? ` · ${x.owner}` : ''}${x.effect ? ` — ${clip(x.effect, 60)}` : ''}`))),
+    h('div', { class: 'row', style: { gap: '6px', marginTop: '10px' } },
+      h('button', { class: 'btn primary', onclick: async () => {
+        await addVersion(b, `🧩 "${p.title}" 합치기 전`).catch(() => {});
+        let n = 0;
+        for (const x of lores.filter((y) => y.on)) {
+          let l = x.target;
+          const keys = [...new Set([...(l ? l.keys : []), x.name, ...(Array.isArray(x.keys) ? x.keys : [])].map((k) => String(k).trim()).filter(Boolean))];
+          if (l) {
+            // 자동 칸([관계·자동] 등)은 그대로 두고 그 위 본문만 바꿔요
+            const auto = (String(l.content).match(/\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/) || [''])[0];
+            l.content = x.content.trim() + auto; l.keys = keys;
+          } else {
+            l = newLore(); l.name = x.name.trim(); l.keys = keys; l.content = x.content.trim();
+            extOf(l).da_kind = ['person', 'place', 'setting'].includes(x.kind) ? x.kind : 'setting';
+            b.lore.push(l);
+            // 새 인물이면 이야기에서 쌓인 영구 외형 변화를 그림 태그로도 넘겨요
+            const lk = (m.looks || {})[l.name];
+            if (x.kind === 'person' && lk && lk.perm && lk.perm.tags) extOf(l).gongbang_look = { appearance: lk.perm.tags, outfits: [{ name: '평소', tags: (lk.outfit && lk.outfit.tags) || '' }] };
+          }
+          n++;
+        }
+        for (const r of rels.filter((y) => y.on)) { if (r.old) r.old.label = r.label; else relsOf(b).push({ a: r.a, b: r.b, label: r.label }); n++; }
+        for (const x of items.filter((y) => y.on)) {
+          t.list.push({ id: crypto.randomUUID(), type: ['아이템', '장비', '스킬'].includes(x.type) ? x.type : '아이템', name: x.name.trim(), grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: String(x.owner || ''), origin: '', history: [], effect: String(x.effect || ''), desc: String(x.desc || '') });
+          n++;
+        }
+        for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } }
+        touch(); await saveNow(); redraw(); close();
+        toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
+      } }, '합치기'),
+      h('button', { class: 'btn', onclick: () => close() }, '취소')));
 }
 
 // ---------- ✨ 첫 메시지 여러 개 뽑기 ----------
