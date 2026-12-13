@@ -2470,7 +2470,7 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '') {
     raw.length && '그때 실제로 오간 말(원문 일부):\n' + raw.sort((a, c) => a.d.at - c.d.at).map((x) => `(#${x.d.at + 1}) ${cut(x.d.text, 700)}`).join('\n\n')].filter(Boolean).join('\n\n');
 }
 // 🧍 인물의 지금 모습: perm(영구 변화) · form(변신) · outfit(지금 옷) · temp(일시 상태). 칸마다 {ko, tags(영어 그림 태그)}
-const LOOK_PARTS = [['age', '시기(자라거나 늙은 지금 모습)'], ['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
+const LOOK_PARTS = [['age', '시기(자라거나 늙은 지금 모습)'], ['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷차림'], ['held', '지금 손에 든 장비'], ['temp', '지금 상태(곧 사라짐)']];
 const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${k === 'age' && lk[k].label ? `[${lk[k].label}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
   + (lk && (lk.wardrobe || []).length > 1 ? `\n- 이 이야기에서 입었던 다른 옷차림: ${lk.wardrobe.filter((o) => !lk.outfit || o.name !== lk.outfit.name).slice(-8).map((o) => o.name).join(', ')}` : '');
 // 🔁 오랜만에 다시 나온 인물: 한참 안 나오다 지금 말·직전 답에 다시 나오면, 그 인물의 마지막 상태·위치·관계·말투를 이번 턴에만 짧게 다시 알려 줘요 (최대 4명 · AI 호출 없음)
@@ -2543,6 +2543,8 @@ function memLore(mem, recall = '', extra = []) {
     const keys = [...new Set([name, ...((w && w.keys) || [])].map((k) => String(k || '').trim()).filter(Boolean))];
     out.push({ name: '🗣 ' + name, key: keys.join(','), order: 310, content: `[${name}의 말투 — 대사를 쓸 때 이 결을 지켜]\n${c.voice.trim()}` });
   }
+  const own = Object.entries(mem.itemOwn || {}).map(([name, io]) => ({ name, io, c: io.log[io.log.length - 1] })).filter((x) => x.c).slice(-24);
+  if (own.length) out.push({ name: '🎒 지금 소지품', always: true, order: 845, content: `[이야기에서 주인이 바뀐 물건·장비의 지금 주인 — 이 소유를 어기지 말고 이어 써. 주인이 아닌 사람이 들고 있으려면 글에 넘겨받은 일이 나와야 해]\n${own.map((x) => `- ${x.name}${x.io.type === '스킬' ? ' (스킬)' : ''}: ${x.c.owner ? '지금 ' + x.c.owner : '주인 없음(잃음)'}${x.c.stored ? ' · 보관 중' : ''}${x.c.from && x.c.from !== x.c.owner ? ` (이전: ${x.c.from})` : ''}`).join('\n')}` });
   const story = [];
   for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
   for (const c of mem.chapters) story.push(`■ ${c.title}\n${c.text}`);
@@ -2659,7 +2661,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     cur.keys = [...new Set([...(cur.keys || []), ...((w && w.keys) || []), ...((b.lore.find((l) => l.name === name) || {}).keys || [])])].slice(0, 6);
     if (!LOOK_PARTS.some(([k]) => cur[k] && (cur[k].ko || cur[k].tags))) delete mem.looks[name];
   }
-  mem.eventAt ||= [];
+  mem.eventAt ||= []; mem.eventWhen ||= [];
   // 🗓 세계 연표: 사건마다 이야기 속 시점을 같이 적어 둬요
   const when = String(j.when || '').trim().slice(0, 30);
   if (when) mem.when = when;
@@ -2750,6 +2752,32 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       if (!name || t.list.some((o) => nn(o.name) === nn(name) || (o.alias || []).some((a) => nn(a) === nn(name))) || mem.itemsNew.some((o) => nn(o.name) === nn(name))) continue;
       const line = (v, n) => String(v || '').trim().slice(0, n);
       mem.itemsNew.push({ name, type: ['아이템', '장비', '스킬'].includes(x.type) ? x.type : '아이템', grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: line(x.owner, 60), effect: line(x.effect, 200), desc: line(x.desc, 400), at: to, when: when || mem.when || '' });
+    }
+  }
+  // 🔁 이미 도감에 있는 물건의 주인이 바뀐 일 (건넴·빼앗김·유품·분실·보관)
+  if (p.opts.autoItems !== false) {
+    mem.itemMoves ||= [];
+    for (const x of Array.isArray(j.itemMoves) ? j.itemMoves : []) {
+      const item = String((x && x.item) || '').trim().slice(0, 40);
+      if (!item) continue;
+      const m = { item, to: String(x.to || '').trim().slice(0, 60), from: String(x.from || '').trim().slice(0, 60), at: to };
+      if (typeof x.stored === 'boolean') m.stored = x.stored;
+      mem.itemMoves.push(m);
+      // 이 이야기 안의 소유 기록 (되돌리기·갈림길 때 기억과 같이 되돌아가요) + 사건 줄
+      const t0 = itemsOf(b); const nn0 = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+      const base = t0.list.find((o) => nn0(o.name) === nn0(item) || (o.alias || []).some((a) => nn0(a) === nn0(item))) || (mem.itemsNew || []).find((o) => nn0(o.name) === nn0(item));
+      if (!base) continue;
+      const io = ((mem.itemOwn ||= {})[base.name] ||= { type: base.type || '아이템', log: [] });
+      const cur = io.log[io.log.length - 1] || { owner: base.owner || '', stored: !!base.stored };
+      const skill = (base.type || '아이템') === '스킬';
+      let owner = cur.owner;
+      if (m.to || (!m.to && typeof m.stored !== 'boolean')) owner = skill && m.to ? [...new Set([...String(cur.owner).split(/[,，、]/).map((v) => v.trim()).filter(Boolean), ...m.to.split(/[,，、]/).map((v) => v.trim()).filter(Boolean)])].join(', ') : m.to;
+      const stored = typeof m.stored === 'boolean' ? m.stored : cur.stored;
+      if (owner === cur.owner && stored === cur.stored) continue;
+      io.log.push({ at: to, owner, stored, from: cur.owner });
+      const who0 = m.from || cur.owner;
+      const line = owner !== cur.owner ? (owner ? `${who0 ? who0 + '의 ' : ''}${base.name}이(가) ${owner}에게 ${skill ? '전해짐' : '넘어감'}` : `${who0 ? who0 + '의 ' : ''}${base.name}을(를) 잃음(주인 없음)`) : `${cur.owner ? cur.owner + '의 ' : ''}${base.name}이(가) ${stored ? '보관 중' : '다시 몸에 지님'}`;
+      mem.events.push('🎒 ' + line); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || '';
     }
   }
   { const ks = Object.keys(mem.cast); if (ks.length > 400) ks.sort((x, y) => (mem.cast[x].at || 0) - (mem.cast[y].at || 0)).slice(0, ks.length - 400).forEach((k) => delete mem.cast[k]); }
@@ -2976,7 +3004,7 @@ async function playScreen(p, fresh) {
     const urls = [];
     for (const x of pics) urls.push([x, await illustUrl(x)]);
     if (my !== sideN) return;
-    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.age && v.age.ko) || (v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
+    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.age && v.age.ko) || (v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.held && v.held.ko) || (v.temp && v.temp.ko)));
     const good = urls.filter(([, u]) => u);
     const put = (...kids) => sideEl.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null && k !== false));
     put(
@@ -2989,7 +3017,7 @@ async function playScreen(p, fresh) {
       h('p', { class: m.now ? '' : 'ps-dim' }, m.now || '두 번 주고받으면 여기에 지금 상황이 적혀요.'),
       looks.length ? h('h3', {}, '🧍 인물 모습') : '',
       looks.map(([name, v]) => h('div', { class: 'ps-look' }, h('b', {}, name),
-        [v.age && v.age.ko && `시기: ${v.age.label ? `[${v.age.label}] ` : ''}${v.age.ko}`, v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
+        [v.age && v.age.ko && `시기: ${v.age.label ? `[${v.age.label}] ` : ''}${v.age.ko}`, v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.held && v.held.ko && `손에 든 것: ${v.held.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
       h('h3', {}, `📖 기억 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}`),
       h('div', { class: 'ps-btns' },
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
@@ -3150,18 +3178,39 @@ async function playScreen(p, fresh) {
     const t = itemsOf(b); const nn = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
     const add = (p.mem.itemsNew || []).filter((x) => !x.done && !t.list.some((o) => nn(o.name) === nn(x.name)));
     for (const x of p.mem.itemsNew || []) x.done = true;
-    if (!add.length) return;
+    const moves = (p.mem.itemMoves || []).filter((x) => !x.done);
+    for (const x of p.mem.itemMoves || []) x.done = true;
+    if (!add.length && !moves.length) return;
     for (const x of add) t.list.push({ id: crypto.randomUUID(), type: x.type, name: x.name, grade: x.grade, owner: x.owner, origin: '', history: [], effect: x.effect, desc: x.desc, fromPlay: p.id, fromAt: x.at, fromWhen: x.when });
+    const moved = [];
+    for (const m of moves) {
+      const it = t.list.find((o) => nn(o.name) === nn(m.item) || (o.alias || []).some((a) => nn(a) === nn(m.item)));
+      if (!it) continue;
+      const rec = { play: p.id, at: m.at, owner: it.owner || '', history: [...(it.history || [])], stored: !!it.stored };
+      if (m.to !== undefined && (m.to || !m.stored) && (m.to !== '' || m.stored === undefined)) {
+        if (!isSkill(it)) { for (const n of splitNames(it.owner)) if (n !== m.to) it.history = [...(it.history || []), n]; it.owner = m.to; }
+        else it.owner = [...new Set([...splitNames(it.owner), ...splitNames(m.to)])].join(', ');
+      }
+      if (typeof m.stored === 'boolean') it.stored = m.stored;
+      (it.moves ||= []).push(rec);
+      moved.push(`${it.name}${m.to ? ' → ' + m.to : m.stored ? ' (보관)' : ''}`);
+    }
     try { syncItemLore(b); } catch (e) { console.warn('item sync', e); }
     touch(); await saveNow(); await playSave(p);
-    plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`);
-    toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()]);
+    if (add.length) { plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`); toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
+    if (moved.length) { plog(`🔁 주인이 바뀜: ${moved.join(', ')}`); toast(`🔁 도감 주인을 바꿨어요: ${moved.join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
   };
   // 대화 n번째 이후를 지우면, 그 대화에서 생겨 도감에 들어간 것도 빼요 (손으로 고친 것은 남겨요)
   const itemsUnwind = (n) => {
     const t = itemsOf(b); const before = t.list.length;
     t.list = t.list.filter((o) => !(o.fromPlay === p.id && (o.fromAt || 0) > n && !o.edited));
-    if (t.list.length !== before) { try { syncItemLore(b); } catch {} touch(); }
+    let undone = 0;
+    for (const o of t.list) {
+      while (o.moves && o.moves.length && o.moves[o.moves.length - 1].play === p.id && o.moves[o.moves.length - 1].at > n) { const r = o.moves.pop(); o.owner = r.owner; o.history = r.history; if (r.stored) o.stored = true; else delete o.stored; undone++; }
+      if (o.moves && !o.moves.length) delete o.moves;
+    }
+    if (p.mem.itemMoves) p.mem.itemMoves = p.mem.itemMoves.filter((x) => x.at <= n);
+    if (t.list.length !== before || undone) { try { syncItemLore(b); } catch {} touch(); }
   };
   const playItemsSheet = () => {
     const t = itemsOf(b);
@@ -3205,12 +3254,21 @@ async function playScreen(p, fresh) {
     return (hit.length ? hit : all).slice(0, 8);
   };
   // 삽화 감독: 장면 글 → 그릴 순간들(shots). 플레이 삽화와 ⚔️ 대결 삽화가 같이 써요
+  // 🗡 도감에서 이 인물이 가진 장비 (보관 중인 것은 빼요) — 그림 태그가 있으면 같이 줘요
+  const gearOf = (name) => {
+    try {
+      const eff = (o) => { const l = ((p.mem.itemOwn || {})[o.name] || {}).log; return l && l.length ? l[l.length - 1] : { owner: o.owner, stored: o.stored }; };
+      const mine = itemsOf(b).list.filter((o) => itemType(o) === '장비' && splitNames(eff(o).owner).includes(name)).map((o) => ({ ...o, stored: eff(o).stored }));
+      if (!mine.length) return '';
+      return '\n가진 장비(후보): ' + mine.slice(0, 6).map((o) => `${o.name}${o.stored ? ' [보관 중]' : o.hold ? ' [평소 손에 듦]' : ''}${o.look && o.look.appearance ? ` [그림 태그: ${String(o.look.appearance).replace(/no humans,?\s*|object focus,?\s*|still life,?\s*|simple background,?\s*/g, '').trim()}]` : ''}${o.desc || o.effect ? ` (${clip(o.desc || o.effect, 70)})` : ''}`).join(' / ');
+    } catch { return ''; }
+  };
   const directShots = async (plainScene, before, want, cast) => {
     const castText = cast.map((c) => {
       const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
       const st = (p.mem.looks || {})[c.name];
       const ag = st && st.age && st.age.tags ? st.age : null;
-      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
@@ -3374,7 +3432,7 @@ async function playScreen(p, fresh) {
     const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
     const composition = [String(sh.composition || '').trim(), n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE, characters: chars });
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : ''), characters: chars });
     x.mid = r.id;
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
     for (let k = 0, miss = 0; ; k++) {
@@ -3429,7 +3487,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: gb.FRAME_NEGATIVE, reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       x.jid = jid;
       if (x.cancel) { gb.cancelJob(state.settings, jid).catch(() => {}); return; }
@@ -3588,6 +3646,8 @@ async function playScreen(p, fresh) {
     for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
     for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
     for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
+    for (const [k, io] of Object.entries(mem.itemOwn || {})) { io.log = (io.log || []).filter((x) => (x.at || 0) <= n); if (!io.log.length) delete mem.itemOwn[k]; }
+    mem.itemMoves = (mem.itemMoves || []).filter((x) => (x.at || 0) <= n);
     mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n);
     mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
@@ -4326,7 +4386,7 @@ ${out.join('\n')}
   const faceBox = (n, cls) => { const u = faceOf(n); return u ? h('img', { class: cls || 'vs-face', src: u, alt: n }) : h('div', { class: (cls || 'vs-face') + ' none' }, String(n || '?').slice(0, 1)); };
   const nowOf = (n) => {
     const c = (p.mem.cast || {})[n] || {}; const lk = (p.mem.looks || {})[n] || {};
-    return [c.where && `있는 곳: ${c.where}`, c.doing && `하는 일: ${c.doing}`, c.state && `상태: ${c.state}`, lk.form && lk.form.ko && `변신·전투: ${lk.form.ko}`, lk.perm && lk.perm.ko && `몸의 변화: ${lk.perm.ko}`, lk.temp && lk.temp.ko && `지금 모습: ${lk.temp.ko}`, lk.outfit && lk.outfit.ko && `옷차림: ${lk.outfit.ko}`].filter(Boolean).join(' · ');
+    return [c.where && `있는 곳: ${c.where}`, c.doing && `하는 일: ${c.doing}`, c.state && `상태: ${c.state}`, lk.form && lk.form.ko && `변신·전투: ${lk.form.ko}`, lk.perm && lk.perm.ko && `몸의 변화: ${lk.perm.ko}`, lk.temp && lk.temp.ko && `지금 모습: ${lk.temp.ko}`, lk.outfit && lk.outfit.ko && `옷차림: ${lk.outfit.ko}`, lk.held && lk.held.ko && `손에 든 장비: ${lk.held.ko}`].filter(Boolean).join(' · ');
   };
   const wikiOf = (n) => { const w = p.mem.wiki.find((y) => y.name === n || (y.keys || []).includes(n)); return w ? w.text : ''; };
 
@@ -5711,6 +5771,8 @@ function itemSheet(b, it, after) {
     labels.origin, origin,
     labels.history, hist, histAdd,
     h('label', { class: 'f' }, '효과'), effect, h('label', { class: 'f' }, '설명'), desc,
+    itemType(cur) === '장비' && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.hold, onchange: (e) => { if (e.target.checked) cur.hold = true; else delete cur.hold; } }), ' 평소 손에 듦 (이야기에서 따로 안 나오면 삽화에서 이걸 들고 나와요)'),
+    !isSkill(cur) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.stored, onchange: (e) => { if (e.target.checked) cur.stored = true; else delete cur.stored; } }), ' 보관 중 (평소엔 안 들고 다녀요 · 삽화에 안 그려요)'),
     it && h('button', { class: 'btn small', style: { marginTop: '8px' }, onclick: () => {
       const to = prompt(`"${cur.name}"을(를) 누구에게 넘길까요? (지금 주인은 이전 기록으로 옮겨요)`, '');
       if (to == null || !to.trim()) return;
