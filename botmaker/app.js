@@ -6385,7 +6385,7 @@ function tierView() {
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn small', onclick: () => { c.rows.push({ name: `${c.rows.length + 1}`, color: TIER_MORE_COLORS[c.rows.length % TIER_MORE_COLORS.length] }); save(); draw(); } }, '+ 줄'),
         h('button', { class: 'btn small', title: '줄 옆 작은 글자를 위에서부터 S, A, B … 로 채워요', onclick: () => { const L = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']; c.rows.forEach((r, i) => { r.sub = L[i] || ''; }); save(); draw(); } }, '작은 글자 S~F 채우기'),
-        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기'),
+        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기')),
       h('label', { class: 'f' }, '등급 잘게 나누기 (+ / −)'),
       h('p', { class: 'hint' }, 'S·A·B…를 S+ / S / S− 처럼 3칸으로 쪼개요. 지금 올려 둔 순위는 그대로(가운데 칸) 있어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
