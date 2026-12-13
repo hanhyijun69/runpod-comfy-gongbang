@@ -2598,6 +2598,21 @@ async function playScreen(p, fresh) {
   const greeting = () => { const i = p.snap.fmIndex ?? -1; return i < 0 ? b.first_mes : b.alternate_greetings[i]; };
   const applyMem = () => E.setAppLore(PLAY_TAG, memLore(p.mem));
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
+  // 📅 이어하기 요약: 열 때 지난 줄거리·인물 근황을 한눈에 (AI 호출 없이 기록에서 바로 만들어요)
+  const recapEl = h('div', { class: 'pp-recap' });
+  const recap = () => {
+    const m = p.mem; const n = E.messages().length;
+    if (fresh || n < 6 || !(m.now || m.events.length)) return;
+    const recent = Object.entries(m.cast || {}).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).slice(0, 4);
+    const rels = Object.values(m.rels || {}).filter((r) => r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 2);
+    const line = (t) => h('div', { style: { margin: '2px 0' } }, t);
+    recapEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
+      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `📅 지난 이야기${m.when ? ` · 지금은 ${m.when}` : ''}`), h('button', { class: 'btn small', onclick: () => recapEl.replaceChildren() }, '✕')),
+      m.now ? line(clip(m.now, 220)) : '',
+      m.events.length ? line('최근: ' + m.events.slice(-3).map((e) => clip(e, 50)).join(' → ')) : '',
+      recent.length ? line('근황: ' + recent.map(([nm, c]) => `${nm}(${[c.where, c.state].filter(Boolean).join(', ') || '?'})`).join(' · ')) : '',
+      rels.length ? line('사이: ' + rels.map((r) => `${r.a}↔${r.b} ${r.label}`).join(' · ')) : ''));
+  };
   const status = () => {
     const m = p.mem;
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
@@ -3138,8 +3153,23 @@ async function playScreen(p, fresh) {
     busyNow = false; send.disabled = false;
     await draw(); status();
     const mm = E.messages();
-    if (!failed && mm.length && mm[mm.length - 1].role === 'char') preloadBuzz(mm.length - 1);
+    if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
+  };
+  // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
+  const deadWarn = (idx, text) => {
+    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
+    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던/;
+    const hits = [];
+    for (const [name, c] of Object.entries(p.mem.cast || {})) {
+      if (!/사망|죽음|숨졌|전사|실종/.test(String(c.state || '')) || name.length < 2) continue;
+      const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
+      const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2))];
+      let bad = false;
+      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
+      if (bad) hits.push(name);
+    }
+    if (hits.length) { plog(`⚠️ 기억에는 ${hits.join(', ')} 이(가) 사망·실종으로 적혀 있는데 새 답에 나와요`, 'error'); toast(`⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]); }
   };
   // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
@@ -3387,7 +3417,7 @@ async function playScreen(p, fresh) {
       h('div', { class: 'pp-title' }, h('b', {}, p.title), h('small', {}, b.name || '봇')),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
-    info, host,
+    info, recapEl, host,
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
@@ -3634,20 +3664,66 @@ async function playScreen(p, fresh) {
     plog(`🧠 기억 점검: ${quiz.length}문제 중 ${quiz.filter((x) => x.ok === 'yes').length}개 기억함`);
     await persist();
   };
+  // 기억(위키)에 사실 한 줄을 적어 넣어요. 손으로 잠근 문서는 건드리지 않아요
+  const addFact = (f, tag = '') => {
+    const cur = p.mem.wiki.find((w) => w.name === f.name || (w.keys || []).includes(f.name));
+    if (cur && cur.locked) return false;
+    const line = (tag ? tag + ' ' : '') + f.line;
+    if (cur) { if (!cur.text.includes(f.line)) cur.text = (cur.text.trim() + '\n- ' + line).slice(0, 1400); cur.keys = [...new Set([...(cur.keys || []), ...(f.keys || [])])].slice(0, 6); cur.updatedAt = E.messages().length; if (cur.policy === 'off') cur.policy = 'auto'; }
+    else p.mem.wiki.push({ id: crypto.randomUUID(), name: f.name || clip(f.line, 14), kind: 'event', keys: [...new Set([f.name, ...(f.keys || [])].filter(Boolean))].slice(0, 5), text: '- ' + line, policy: 'auto', updatedAt: E.messages().length });
+    return true;
+  };
   const memCheckFix = async () => {
     await recQ;
     let n = 0;
     for (const x of (p.memCheck || {}).items || []) {
       if (x.ok === 'yes' || !x.fix || x.fixed) continue;
-      const f = x.fix;
-      const cur = p.mem.wiki.find((w) => w.name === f.name || (w.keys || []).includes(f.name));
-      if (cur && cur.locked) continue;
-      if (cur) { if (!cur.text.includes(f.line)) cur.text = (cur.text.trim() + '\n- ' + f.line).slice(0, 1400); cur.keys = [...new Set([...(cur.keys || []), ...f.keys])].slice(0, 6); cur.updatedAt = E.messages().length; if (cur.policy === 'off') cur.policy = 'auto'; }
-      else p.mem.wiki.push({ id: crypto.randomUUID(), name: f.name || clip(f.line, 14), kind: 'event', keys: [...new Set([f.name, ...f.keys].filter(Boolean))].slice(0, 5), text: '- ' + f.line, policy: 'auto', updatedAt: E.messages().length });
+      if (!addFact(x.fix)) continue;
       x.fixed = true; n++;
     }
     if (n) { applyMem(); await persist(); status(); plog(`🧠 빠진 기억 ${n}개를 채웠어요`); }
     return n;
+  };
+  // 🔍 설정 모순 검사 (보조 모델 1번)
+  const contraRun = async () => {
+    await recQ;
+    const m = p.mem;
+    if (!m.events.length && !m.wiki.length) throw new Error('아직 기록된 내용이 없어요. 이야기를 조금 더 진행한 뒤에 해 주세요');
+    const ev = m.events.map((e, i) => `${(m.eventWhen || [])[i] ? `[${m.eventWhen[i]}] ` : ''}${e}`);
+    const txt = [
+      `■ 봇 설정\n${cut(fullContext(b, 9000).text, 9000)}`,
+      m.now && `■ 지금 상황\n${m.now}`, m.when && `■ 지금 시점: ${m.when}`,
+      [...m.arcs, ...m.chapters].length && `■ 지난 줄거리\n${cut([...m.arcs, ...m.chapters].map((x) => `${x.title}: ${x.text}`).join('\n'), 4000)}`,
+      ev.length && `■ 사건 연표 (오래된 순)\n${cut(ev.slice(-120).join('\n'), 6000)}`,
+      Object.keys(m.cast || {}).length && `■ 인물 근황\n${Object.entries(m.cast).map(([n, c]) => `${n}: ${c.where || '?'} / ${c.doing || ''} / ${c.state || '멀쩡'}${c.when ? ` (${c.when})` : ''}`).join('\n')}`,
+      Object.keys(m.rels || {}).length && `■ 인물 사이 관계\n${Object.values(m.rels).map((r) => `${r.a}↔${r.b}: ${r.hist.map((x) => x.label + (x.when ? `(${x.when})` : '')).join(' → ')}`).join('\n')}`,
+      Object.keys(m.looks || {}).length && `■ 몸의 변화·시기\n${Object.entries(m.looks).map(([n, lk]) => `${n}: ${[lk.age && `시기 ${lk.age.label || ''} ${lk.age.ko || ''}`, lk.perm && lk.perm.ko].filter(Boolean).join(' / ')}`).filter((l) => l.length > 6).join('\n')}`,
+      m.wiki.length && `■ 위키\n${cut(m.wiki.map((w) => `## ${w.name} [${w.kind}] ${clip(w.text, 320)}`).join('\n'), 9000)}`,
+    ].filter(Boolean).join('\n\n');
+    const j = await ai.chatJson(state.settings, ai.PLAY_CONTRADICT_SYSTEM, txt, { maxTokens: 2500 });
+    const issues = (Array.isArray(j.issues) ? j.issues : []).filter((x) => x && String(x.problem || '').trim()).slice(0, 8).map((x) => ({ problem: String(x.problem).trim(), fix: String(x.fix || '').trim(), name: String(x.name || '').trim().slice(0, 40), keys: (Array.isArray(x.keys) ? x.keys : []).map((k) => String(k).trim()).filter((k) => k.length >= 2).slice(0, 4), line: String(x.line || '').trim().slice(0, 300) }));
+    p.memContra = { time: Date.now(), total: E.messages().length, issues };
+    plog(`🔍 설정 모순 검사: ${issues.length}개 찾음`);
+    await persist();
+  };
+  const contraSheet = () => {
+    const r = p.memContra;
+    const info2 = h('p', { class: 'hint' }, '');
+    let c = () => {};
+    c = sheet('🔍 설정 모순 검사',
+      h('p', { class: 'hint' }, '봇 설정과 이야기 기록(연표·위키·관계·근황)을 한꺼번에 읽고 앞뒤가 안 맞는 곳을 찾아요. 보조 모델을 1번 불러요. 정정할 사실이 있으면 한 번 눌러 기억에 적어 둬요. 그러면 Claude가 그 사실을 따라 이어 써요.'),
+      h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async (e) => {
+        const btn = e.currentTarget; btn.disabled = true; info2.replaceChildren(h('span', { class: 'spin' }), ' 읽고 비교하는 중…');
+        try { await contraRun(); c(); contraSheet(); } catch (er) { btn.disabled = false; info2.textContent = '못 했어요: ' + (er.message || er); }
+      } }, r ? '🔍 다시 검사하기' : '🔍 검사 시작'),
+      info2,
+      r ? h('div', { 'data-contra': '1' },
+        h('p', {}, h('b', {}, r.issues.length ? `어긋난 곳 ${r.issues.length}개` : '어긋난 곳을 못 찾았어요'), h('span', { class: 'hint' }, ` · ${new Date(r.time).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} · 대화 ${r.total}개일 때`)),
+        r.issues.map((x) => h('div', { class: 'diff' },
+          h('div', {}, h('b', {}, '⚠️ ' + x.problem)),
+          x.fix ? h('div', { class: 'hint', style: { margin: '4px 0 0' } }, '➜ ' + x.fix) : '',
+          x.fixed ? h('div', { class: 'hint', style: { margin: '4px 0 0' } }, `🩹 기억에 적었어요 (📖 ${x.name})`)
+            : x.line ? h('button', { class: 'btn small', style: { marginTop: '6px' }, onclick: async () => { await recQ; if (!addFact({ name: x.name, keys: x.keys, line: x.line }, '[정정]')) return toast('잠긴 문서라 못 적었어요'); x.fixed = true; applyMem(); await persist(); status(); c(); contraSheet(); } }, `🩹 정정 적기: ${clip(x.line, 60)}`) : h('div', { class: 'hint', style: { margin: '4px 0 0' } }, '어느 쪽이 맞는지 정해 주세요. 📖 이야기 기록에서 직접 고칠 수 있어요.')))) : '');
   };
   const memCheckSheet = () => {
     const r = p.memCheck; const keep = p.opts.keep || 0;
@@ -3662,6 +3738,7 @@ async function playScreen(p, fresh) {
         try { await memCheckRun((t) => info2.replaceChildren(h('span', { class: 'spin' }), ' ' + t)); c(); memCheckSheet(); }
         catch (er) { btn.disabled = false; info2.textContent = '못 했어요: ' + (er.message || er); }
       } }, r ? '🧠 다시 점검하기 (다른 문제로)' : '🧠 점검 시작'),
+      h('button', { class: 'btn', style: { width: '100%', marginTop: '6px' }, onclick: () => { c(); contraSheet(); } }, '🔍 설정 모순 검사 (앞뒤가 안 맞는 곳 찾기)'),
       info2,
       r ? h('div', { 'data-memcheck': '1' },
         h('p', {}, h('b', {}, `${r.items.length}문제 중 ${r.items.filter((x) => x.ok === 'yes').length}개 기억함`), h('span', { class: 'hint' }, ` · ${new Date(r.time).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} · 대화 ${r.total}개일 때`)),
@@ -4058,7 +4135,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
-      h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요')),
+      h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
@@ -4102,6 +4179,7 @@ ${out.join('\n')}
     await reload();
     if (fresh) await persist();
     await draw(); status();
+    recap();
   } catch (e) { info.textContent = ''; toast('리스 엔진이 봇을 못 열었어요: ' + (e.message || e), 8000); }
 }
 
