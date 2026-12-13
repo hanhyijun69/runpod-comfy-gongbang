@@ -2161,8 +2161,8 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '') {
     raw.length && '그때 실제로 오간 말(원문 일부):\n' + raw.sort((a, c) => a.d.at - c.d.at).map((x) => `(#${x.d.at + 1}) ${cut(x.d.text, 700)}`).join('\n\n')].filter(Boolean).join('\n\n');
 }
 // 🧍 인물의 지금 모습: perm(영구 변화) · form(변신) · outfit(지금 옷) · temp(일시 상태). 칸마다 {ko, tags(영어 그림 태그)}
-const LOOK_PARTS = [['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
-const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
+const LOOK_PARTS = [['age', '시기(자라거나 늙은 지금 모습)'], ['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
+const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${k === 'age' && lk[k].label ? `[${lk[k].label}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
   + (lk && (lk.wardrobe || []).length > 1 ? `\n- 이 이야기에서 입었던 다른 옷차림: ${lk.wardrobe.filter((o) => !lk.outfit || o.name !== lk.outfit.name).slice(-8).map((o) => o.name).join(', ')}` : '');
 // 기억 → 채팅 로어북 항목
 function memLore(mem, recall = '') {
@@ -2223,7 +2223,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && battleOutfits(extOf(l).gongbang_look).length).map((l) => `- ${l.name}: ${battleOutfits(extOf(l).gongbang_look).map((o) => `[${o.name}] ${o.tags}`).join(' / ')}`); return f.length ? `전투·변신 때 모습이 정해진 인물 (그 인물이 전투·변신 중이면 looks의 form에 이 모습을 적고, 끝나면 form을 비워):\n${f.join('\n')}` : ''; })(),
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
-    Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
+    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔):\n${f.join('\n')}` : ''; })(),
+    Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
@@ -2258,6 +2259,17 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       const nv = part(x[k]);
       // 영구 변화는 AI가 빠뜨려도 지워지지 않게: 비어 오면 예전 것을 지켜요 (없애려면 📖 기록에서 직접)
       if (k === 'perm' && !nv.ko && !nv.tags && cur.perm && (cur.perm.ko || cur.perm.tags)) continue;
+      // 🌱 시기(자람·늙음)도 한번 적히면 AI가 빠뜨려도 남아요. 시기 이름이 바뀌면 새 시기의 얼굴을 새로 그려요(예전 시기는 ages 에 남김)
+      if (k === 'age') {
+        const old = cur.age;
+        if (!nv.ko && !nv.tags) { if (old && (old.ko || old.tags)) continue; }
+        else {
+          nv.label = String(x.ageName || '').trim().slice(0, 20) || (old && old.label) || '';
+          if (old && old.img && normName(old.label) === normName(nv.label)) nv.img = old.img;
+          else if (old && (old.ko || old.tags)) { (cur.ages ||= []).push(old); if (cur.ages.length > 8) cur.ages.shift(); }
+          nv.at = to; nv.when = String(j.when || mem.when || '').trim().slice(0, 30);
+        }
+      }
       cur[k] = nv;
     }
     // 👕 옷장: 새 옷차림은 쌓고, 전에 입던 옷차림을 다시 입으면 저장해 둔 태그를 그대로 써요(삽화가 같아지게)
@@ -2490,7 +2502,7 @@ async function playScreen(p, fresh) {
     const urls = [];
     for (const x of pics) urls.push([x, await illustUrl(x)]);
     if (my !== sideN) return;
-    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
+    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.age && v.age.ko) || (v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
     const good = urls.filter(([, u]) => u);
     const put = (...kids) => sideEl.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null && k !== false));
     put(
@@ -2503,7 +2515,7 @@ async function playScreen(p, fresh) {
       h('p', { class: m.now ? '' : 'ps-dim' }, m.now || '두 번 주고받으면 여기에 지금 상황이 적혀요.'),
       looks.length ? h('h3', {}, '🧍 인물 모습') : '',
       looks.map(([name, v]) => h('div', { class: 'ps-look' }, h('b', {}, name),
-        [v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
+        [v.age && v.age.ko && `시기: ${v.age.label ? `[${v.age.label}] ` : ''}${v.age.ko}`, v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
       h('h3', {}, `📖 기억 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}`),
       h('div', { class: 'ps-btns' },
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
@@ -2625,6 +2637,7 @@ async function playScreen(p, fresh) {
           applyMem(); await playSave(p); status();
         }
         await itemsToBot();
+        agesAfterRecord();
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
       finally { recording--; status(); }
@@ -2729,7 +2742,8 @@ async function playScreen(p, fresh) {
       const castText = cast.map((c) => {
         const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
         const st = (p.mem.looks || {})[c.name];
-        return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+        const ag = st && st.age && st.age.tags ? st.age : null;
+        return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
       }).join('\n\n');
       const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
       shots = (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
@@ -2757,6 +2771,65 @@ async function playScreen(p, fresh) {
     plog('🎨 삽화 취소' + (x.caption ? ` — ${x.caption}` : ''));
     if (!many) { await playSave(p); await draw(); status(); }
   };
+  // ---- 🌱 시기별 모습: 이야기 속 시간이 흘러 자라거나 늙은 인물은, 그때 그 시기의 얼굴을 공방으로 한 장 그려 두고 이후 삽화의 기준으로 써요 ----
+  const ageOf = (who) => { const a = who && ((p.mem.looks || {})[who.name] || {}).age; return a && a.tags ? a : {}; };
+  const ageBlob = async (id) => {
+    let blob = await db.getKv('playimg:' + id);
+    if (!blob && cloud.configured(state.settings)) { try { blob = await cloud.playBlobGet(state.settings, p.id, 'ill:' + id); if (blob) await db.setKv('playimg:' + id, blob); } catch {} }
+    return blob || null;
+  };
+  const agePending = new Map(), ageFail = new Map();
+  // 그 인물의 지금 시기 얼굴({id, blob})을 돌려줘요. 없으면 그려요(공방이 켜져 있을 때만). 못 그리면 null → 원래 대표 그림을 써요
+  const ensureAge = (who) => {
+    const a = ageOf(who);
+    if (!a.tags) return Promise.resolve(null);
+    if (a.img) return ageBlob(a.img).then((blob) => (blob ? { id: a.img, blob } : null));
+    const key = who.name + '|' + (a.label || '') + '|' + a.tags;
+    if (agePending.has(key)) return agePending.get(key);
+    if (!state.settings.podUrl || Date.now() - (ageFail.get(key) || 0) < 120000) return Promise.resolve(null);
+    const job = (async () => {
+      try {
+        plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습을 그리는 중`); status();
+        const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
+        const st = (p.mem.looks || {})[who.name] || {};
+        // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
+        // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
+        const aged = a.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
+        const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
+        const jid = r.id || (r.job && r.job.id);
+        if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
+        for (let n = 0; ; n++) {
+          if (n > 100) throw new Error('너무 오래 걸려요');
+          await new Promise((res) => setTimeout(res, 4000));
+          const js = await gb.jobStatus(state.settings, jid); const it = (js.items || [])[0];
+          if (it && it.state === 'done') {
+            const blob = await gb.fetchImage(state.settings, js.character || who.name, it);
+            const id = 'age-' + crypto.randomUUID();
+            await db.setKv('playimg:' + id, blob);
+            if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + id, blob).catch((e) => console.warn('시기 그림 올리기 실패', e));
+            const cur = ageOf(who);
+            if (cur.tags === a.tags) { cur.img = id; await playSave(p); }
+            plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습 완성. 이제 삽화가 이 모습을 따라가요`);
+            if (host.isConnected) status();
+            return { id, blob };
+          }
+          if (js.state === 'failed' || js.state === 'error' || js.state === 'cancelled' || (it && (it.state === 'failed' || it.state === 'error'))) throw new Error((it && it.error) || js.error || '공방에서 그리지 못했어요');
+        }
+      } catch (e) { ageFail.set(key, Date.now()); plog(`🌱 ${who.name}의 새 모습을 못 그렸어요: ${e.message || e}`, 'error'); return null; }
+      finally { agePending.delete(key); }
+    })();
+    agePending.set(key, job);
+    return job;
+  };
+  // 기록이 끝난 뒤: 새 시기가 생긴 인물이 있으면 미리 그려 둬요 (삽화를 꺼 뒀으면 안 그려요)
+  const agesAfterRecord = () => {
+    if (p.opts.illust === 'off' || !state.settings.podUrl) return;
+    for (const [name, lk] of Object.entries(p.mem.looks || {})) {
+      if (!lk || !lk.age || !lk.age.tags || lk.age.img) continue;
+      const t = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
+      if (t || name === b.name) ensureAge({ name, t: t || null });
+    }
+  };
   // ---- 여러 인물이 함께 나오는 그림: 공방 '삽화' 통로로 인물마다 영역과 대표 그림을 따로 써요 (얼굴·옷이 안 섞이게) ----
   const sceneId = (t) => { let hh = 2166136261; for (const ch of String(t)) { hh ^= ch.codePointAt(0); hh = Math.imul(hh, 16777619) >>> 0; } return hh.toString(36); };
   const sceneBot = 'GB_' + String(b.id || 'bot').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
@@ -2768,8 +2841,9 @@ async function playScreen(p, fresh) {
   // 그 인물(그 모습)을 공방에 등록해요. 대표 그림이나 태그가 바뀌었을 때만 다시 올려요.
   const sceneRegister = async (who, form, tags, outfit) => {
     const fr = formRefOf(who, form);
-    const img = fr || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
-    const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : '');
+    const ar = fr ? null : await ensureAge(who);
+    const img = fr || ar || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
+    const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : ar ? '_a' + sceneId(ar.id) : '');
     const sig = [img ? img.id : '', tags, outfit].join('|');
     const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot;
     const done = (await db.getKv(key)) || {};
@@ -2790,8 +2864,8 @@ async function playScreen(p, fresh) {
     const chars = [];
     for (const { o, who } of people) {
       const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
-      const app = String(o.appearance || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
-      const reg = await sceneRegister(who, o.form, String(lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
+      const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
+      const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
       chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
       if (reg.form) x.form = reg.form;
     }
@@ -2838,7 +2912,7 @@ async function playScreen(p, fresh) {
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
-      x.tags = { appearance: String(sh.appearance || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
+      x.tags = { appearance: String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
@@ -2848,7 +2922,7 @@ async function playScreen(p, fresh) {
         const formImgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
-        const refImg = formRef || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
+        const refImg = formRef || (who && await ensureAge(who)) || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
         if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
@@ -3334,10 +3408,16 @@ async function playScreen(p, fresh) {
         const dead = /사망|죽/.test(c.state || '');
         const face = faceOf(n);
         return h('div', { class: 'cast-card' + (dead ? ' dead' : '') },
-          h('div', { class: 'cast-top' }, face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1)),
+          h('div', { class: 'cast-top' }, (() => {
+            const el = face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1));
+            // 🌱 자라거나 늙은 인물은 그 시기에 새로 그린 얼굴을 보여 줘요
+            if (lk.age && lk.age.img) ageBlob(lk.age.img).then((blob) => { if (!blob || !el.isConnected) return; const im = h('img', { src: URL.createObjectURL(blob), alt: n }); el.replaceWith(im); });
+            return el;
+          })(),
             h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
               h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? c.when + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
           row('📍 있는 곳', c.where), row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          row('🌱 시기', lk.age && lk.age.ko && `${lk.age.label ? `[${lk.age.label}] ` : ''}${lk.age.ko}`),
           row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
           row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
           wk ? h('details', {}, h('summary', {}, '이야기 기록 보기'), h('p', { class: 'cast-wiki' }, wk.text)) : '');
