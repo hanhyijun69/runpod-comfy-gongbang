@@ -2360,7 +2360,7 @@ function placeIll(body, done) {
     else if (wrap) wrap.before(el); else body.append(el);
   });
 }
-const PLAY_CSS = `:host{display:block} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
+const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
 img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .body img.ill{display:block;width:calc(100% + 28px);max-width:none;max-height:none;margin:2px -14px 16px;border-radius:0;border:0;background:none}
@@ -2530,6 +2530,8 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
         h('button', { class: 'btn small', onclick: () => timelineSheet() }, '🗓 연표'),
         h('button', { class: 'btn small', onclick: () => castSheet() }, '👥 인물 근황'),
+        h('button', { class: 'btn small', onclick: () => povSheet() }, '👁 인물 시점'),
+        h('button', { class: 'btn small', onclick: () => duelSheet() }, '⚔️ 대결'),
         h('button', { class: 'btn small', onclick: () => mapPage() }, '🗺 세계 지도'),
         h('button', { class: 'btn small', onclick: () => playItemsSheet() }, '📦 도감'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
@@ -2617,6 +2619,7 @@ async function playScreen(p, fresh) {
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
+      { const pvs = (p.povs || []).filter((v) => v.at === idx); if (pvs.length && !pending) rest.push(h('div', { class: 'povs' }, pvs.map((v) => h('button', { class: 'gsw', title: '이 장면을 이 인물의 눈으로', onclick: () => povView(v) }, `👁 ${v.who}의 시점`)))); }
       placeIll(body, done);
       const cue = role === 'user' && idx >= 0 && /^\s*🎬/.test(String((msgs[idx] || {}).data || ''));
       if (cue) who.firstChild.textContent = '🎬 작가 개입';
@@ -2735,6 +2738,17 @@ async function playScreen(p, fresh) {
     const hit = all.filter((c) => [c.name, ...c.keys].some((k) => k && low.includes(String(k).toLowerCase())));
     return (hit.length ? hit : all).slice(0, 8);
   };
+  // 삽화 감독: 장면 글 → 그릴 순간들(shots). 플레이 삽화와 ⚔️ 대결 삽화가 같이 써요
+  const directShots = async (plainScene, before, want, cast) => {
+    const castText = cast.map((c) => {
+      const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
+      const st = (p.mem.looks || {})[c.name];
+      const ag = st && st.age && st.age.tags ? st.age : null;
+      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+    }).join('\n\n');
+    const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
+    return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
+  };
   const illustrate = async (idx, quiet, single) => {
     await podPull(!state.settings.podUrl); // 팟이 바뀌었으면 새 공방 주소를 받아 와요 (30초에 한 번만)
     if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
@@ -2754,14 +2768,7 @@ async function playScreen(p, fresh) {
       const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((m) => clip(msgText(m, b, user), 500)).join('\n');
       const plainScene = scene.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ');
       cast = castForIllust(plainScene + '\n' + before);
-      const castText = cast.map((c) => {
-        const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
-        const st = (p.mem.looks || {})[c.name];
-        const ag = st && st.age && st.age.tags ? st.age : null;
-        return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
-      }).join('\n\n');
-      const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
-      shots = (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
+      shots = await directShots(plainScene, before, want, cast);
       if (!shots.length) throw new Error('그릴 장면을 못 골랐어요');
     } catch (e) {
       const why = e.stopped ? '멈췄어요' : (e.message || String(e));
@@ -3083,6 +3090,7 @@ async function playScreen(p, fresh) {
     p.illust = p.illust.filter((y) => y.at < n);
     for (const k of Object.keys(p.buzzViews || {})) if (Number(k.split(':')[0]) >= n) delete p.buzzViews[k];
     if (p.alts && p.alts.at >= n) p.alts = null;
+    if (p.povs) p.povs = p.povs.filter((v) => v.at < n);
     s0.message = s0.message.slice(0, n); E.restore(s0);
     await rewindMem(n); itemsUnwind(n);
     applyMem();
@@ -3136,6 +3144,7 @@ async function playScreen(p, fresh) {
       isUser && h('button', { onclick: () => { c(); editBox('✏️ 고쳐서 다시 보내기', tail > 1 ? `이 말을 고쳐서 다시 보내요. 이 뒤의 대화 ${tail - 1}개는 지워지고 새 답을 받아요.` : '이 말을 고쳐서 다시 보내요.', '다시 보내기', async (t) => { await cutTo(idx); await run(t); }); } }, h('b', {}, '✏️ 고쳐서 다시 보내기'), h('small', {}, '잘못 보낸 말을 고치고 새 답을 받아요')),
       !isUser && last && h('button', { onclick: () => { c(); reroll(); } }, h('b', {}, '↻ 답 다시 쓰기'), h('small', {}, '새 답을 받아요. 앞의 답은 남아서 ‹ › 로 고를 수 있어요')),
       !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
+      !isUser && h('button', { onclick: () => { c(); povSheet(idx); } }, h('b', {}, '👁 인물 시점으로 보기'), h('small', {}, '이 장면을 한 인물의 눈과 속마음으로 다시 써요')),
       !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
       h('button', { onclick: async () => { if (!confirm(tail > 1 ? `이 말과 그 뒤의 대화까지 ${tail}개를 지울까요?` : '이 말을 지울까요?')) return; c(); await cutTo(idx); await after(); } }, h('b', {}, tail > 1 ? '🗑 여기부터 지우기' : '🗑 지우기'), h('small', {}, tail > 1 ? `이 말과 그 뒤 ${tail - 1}개가 지워져요. 기억도 그 전으로 돌아가요` : '기억에 적힌 내용도 같이 되돌려요'))));
   };
@@ -3562,6 +3571,227 @@ ${out.join('\n')}
 <footer>공방 봇 만들기 ▶ 플레이에서 내보낸 이야기</footer></body></html>`;
     return new Blob([html], { type: 'text/html' });
   };
+  // ---------- 👁 인물 시점 보기 · ⚔️ 대결 시뮬레이션 (둘 다 '만약·다른 눈'이라 이야기 기억에는 안 넣어요) ----------
+  const escH = (t) => String(t || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  // 소설 글 → 문단. "말"은 노란색, '속생각'은 기울여서
+  const proseEl = (text, cls) => {
+    const el = h('div', { class: 'prose ' + (cls || '') });
+    el.innerHTML = String(text || '').split(/\n+/).map((t) => t.trim()).filter(Boolean).map((t) => `<p>${escH(t).replace(/(&quot;|“)([^"“”]{1,400}?)(&quot;|”)/g, '<span class="dq">“$2”</span>').replace(/(^|[\s(])['‘]([^'‘’\n]{1,300}?)['’](?=[\s.,!?…)]|$)/g, '$1<span class="sq">‘$2’</span>')}</p>`).join('');
+    return el;
+  };
+  const personLore = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n) || null;
+  const peopleAll = () => b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => l.name);
+  const recentCast = () => Object.entries(p.mem.cast || {}).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).map(([n]) => n);
+  const faceBox = (n, cls) => { const u = faceOf(n); return u ? h('img', { class: cls || 'vs-face', src: u, alt: n }) : h('div', { class: (cls || 'vs-face') + ' none' }, String(n || '?').slice(0, 1)); };
+  const nowOf = (n) => {
+    const c = (p.mem.cast || {})[n] || {}; const lk = (p.mem.looks || {})[n] || {};
+    return [c.where && `있는 곳: ${c.where}`, c.doing && `하는 일: ${c.doing}`, c.state && `상태: ${c.state}`, lk.form && lk.form.ko && `변신·전투: ${lk.form.ko}`, lk.perm && lk.perm.ko && `몸의 변화: ${lk.perm.ko}`, lk.temp && lk.temp.ko && `지금 모습: ${lk.temp.ko}`, lk.outfit && lk.outfit.ko && `옷차림: ${lk.outfit.ko}`].filter(Boolean).join(' · ');
+  };
+  const wikiOf = (n) => { const w = p.mem.wiki.find((y) => y.name === n || (y.keys || []).includes(n)); return w ? w.text : ''; };
+
+  // ----- 👁 인물 시점 -----
+  const lastCharIdx = () => { const m = E.messages(); for (let i = m.length - 1; i >= 0; i--) if (m[i].role === 'char') return i; return greeting() ? -1 : null; };
+  const sceneAt = (idx) => String(idx < 0 ? greeting() || '' : ((E.messages()[idx] || {}).data || '')).replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').trim();
+  const povWrite = async (idx, who, mode) => {
+    const msgs = E.messages();
+    const scene = sceneAt(idx);
+    const prevU = idx > 0 && msgs[idx - 1].role === 'user' ? clip(msgText(msgs[idx - 1], b, user), 800) : '';
+    const prevC = (() => { for (let i = idx - 1; i >= 0; i--) if (msgs[i].role === 'char') return clip(sceneAt(i), 1200); return ''; })();
+    const l = personLore(who);
+    const present = [who, ...((l && l.keys) || [])].some((k) => k && scene.includes(k));
+    const prompt = [`세계관: ${clip(b.scenario || b.description, 500)}`, p.mem.now && `지금 이야기 상황: ${clip(p.mem.now, 400)}`, '',
+      `## 시점 인물: ${who}`, l && `설정: ${clip(plain(l.content), 1500)}`, wikiOf(who) && `이야기 기록: ${clip(wikiOf(who), 600)}`, nowOf(who) && `근황: ${nowOf(who)}`, '',
+      prevC && `바로 앞 장면(참고만):\n${prevC}\n`, prevU && `장면 직전 ${prevU}\n`,
+      `다시 쓸 장면:\n${cut(scene, 6000)}`, '', `시점: ${mode === '3' ? '3인칭' : '1인칭'}`,
+      present ? '' : `이 인물은 장면 글에 나오지 않아요. 같은 시각 ${who}의 시간을 써 줘.`].filter((x) => typeof x === 'string').join('\n').replace(/\n{3,}/g, '\n\n');
+    ai.setTask(`👁 ${who}의 시점 쓰는 중`);
+    plog(`👁 ${who}의 시점으로 다시 쓰는 중`);
+    const text = String(await ai.chat(state.settings, ai.PLAY_POV_SYSTEM, prompt, { maxTokens: 4000 })).trim();
+    if (!text) throw new Error('빈 글이 왔어요');
+    const pv = { id: crypto.randomUUID(), at: idx, who, mode: mode === '3' ? '3' : '1', text, t: Date.now() };
+    p.povs ||= []; p.povs.push(pv); if (p.povs.length > 40) p.povs.splice(0, p.povs.length - 40);
+    await playSave(p); plog(`👁 ${who}의 시점 완성`);
+    if (host.isConnected) draw();
+    return pv;
+  };
+  const povView = (pv) => {
+    let c = () => {};
+    const redo = h('button', { class: 'btn small ai' }, '↻ 다시 쓰기');
+    redo.onclick = async () => { busy(redo, true); try { const np = await povWrite(pv.at, pv.who, pv.mode); p.povs = p.povs.filter((x) => x !== pv); await playSave(p); draw(); c(); povView(np); } catch (e) { busy(redo, false, '↻ 다시 쓰기'); toast('👁 ' + (e.message || e), 7000); } };
+    c = sheet(`👁 ${pv.who}의 시점`,
+      h('div', { class: 'pov-head' }, faceBox(pv.who, 'pov-face'), h('div', { class: 'grow' }, h('b', {}, pv.who), h('small', {}, `${pv.mode === '3' ? '3인칭' : '1인칭'} · ${pv.at < 0 ? '첫 장면' : `${pv.at + 1}번째 대화`}를 이 인물의 눈으로 · 이야기 기억에는 안 들어가요`))),
+      proseEl(pv.text, 'pov-text'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '10px' } }, redo,
+        h('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(pv.text).then(() => toast('복사했어요'), () => toast('복사를 못 했어요')); } }, '📋 복사'),
+        h('button', { class: 'btn small', onclick: () => { c(); jumpTo(Math.max(0, pv.at)); } }, '원래 장면으로'),
+        h('button', { class: 'btn small danger', onclick: async () => { if (!confirm('이 시점 글을 지울까요?')) return; p.povs = p.povs.filter((x) => x !== pv); await playSave(p); c(); draw(); } }, '지우기')));
+  };
+  const povSheet = (idx) => {
+    if (idx == null) idx = lastCharIdx();
+    if (idx == null) return toast('아직 장면이 없어요. 한 번 주고받은 뒤에 해 주세요');
+    const scene = sceneAt(idx);
+    const all = peopleAll();
+    const inScene = all.filter((n) => { const l = personLore(n); return [n, ...((l && l.keys) || [])].some((k) => k && scene.includes(k)); });
+    const others = [...new Set([...recentCast().filter((n) => all.includes(n)), ...all])].filter((n) => !inScene.includes(n));
+    let mode = p.opts.povMode === '3' ? '3' : '1';
+    const seg = h('div', { class: 'seg pov-seg' });
+    const paintSeg = () => seg.replaceChildren(...[['1', '1인칭 (나)'], ['3', '3인칭 (곁에서)']].map(([v, t]) => h('button', { class: mode === v ? 'on' : '', onclick: () => { mode = v; p.opts.povMode = v; paintSeg(); } }, t)));
+    paintSeg();
+    const out = h('div', {});
+    let c = () => {};
+    const go = async (who, btn) => {
+      if (!who) return;
+      out.replaceChildren(h('p', { class: 'hint' }, h('span', { class: 'spin' }), ` ${who}의 눈으로 다시 쓰는 중… (30초~1분)`));
+      document.querySelectorAll('.pov-pick button').forEach((x) => { x.disabled = true; });
+      try { const pv = await povWrite(idx, who, mode); c(); povView(pv); }
+      catch (e) { out.replaceChildren(h('p', { class: 'hint', style: { color: 'var(--danger)' } }, '못 썼어요: ' + (e.stopped ? '멈췄어요' : (e.message || e)))); document.querySelectorAll('.pov-pick button').forEach((x) => { x.disabled = false; }); }
+    };
+    const sel = h('select', { class: 'grow' }, h('option', { value: '' }, '다른 인물 고르기…'), others.map((n) => h('option', { value: n }, n)));
+    const mine = (p.povs || []).filter((x) => x.at === idx);
+    const old = (p.povs || []).filter((x) => x.at !== idx).slice(-8).reverse();
+    c = sheet('👁 인물 시점으로 보기',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${clip(scene, 70)}" 장면을 고른 인물의 눈과 속마음으로 다시 써요. 일어난 일은 그대로고, 그 사람이 본 것·느낀 것·오해한 것이 보여요.`),
+      seg,
+      h('h3', { class: 'pov-h' }, inScene.length ? '이 장면에 나온 인물' : '인물 고르기'),
+      h('div', { class: 'cue-chips pov-pick' }, (inScene.length ? inScene : others.slice(0, 8)).map((n) => h('button', { class: 'cue pov-chip', onclick: (e) => go(n, e.currentTarget) }, faceBox(n, 'chip-face'), n))),
+      others.length ? h('div', { class: 'row pov-pick', style: { gap: '6px', marginTop: '8px' } }, sel, h('button', { class: 'btn', onclick: () => go(sel.value) }, '보기')) : '',
+      h('p', { class: 'hint', style: { fontSize: '12.5px' } }, '장면에 없던 인물을 고르면, 같은 시각 그 사람이 어디서 뭘 하고 있었는지 보여 줘요.'),
+      out,
+      mine.length ? h('div', {}, h('h3', { class: 'pov-h' }, '이 장면에서 본 시점'), h('div', { class: 'cue-chips' }, mine.map((x) => h('button', { class: 'cue', onclick: () => { c(); povView(x); } }, `👁 ${x.who}`)))) : '',
+      old.length ? h('details', {}, h('summary', {}, `다른 장면의 시점 글 ${old.length}개`), h('div', { class: 'cue-chips', style: { marginTop: '6px' } }, old.map((x) => h('button', { class: 'cue', onclick: () => { c(); povView(x); } }, `👁 ${x.who} · ${x.at < 0 ? '첫 장면' : `${x.at + 1}번째`}`)))) : '');
+  };
+
+  // ----- ⚔️ 대결 시뮬레이션 -----
+  const fightersAll = () => { let tc = []; try { tc = b.tiers ? tierCast(b) : []; } catch {} return [...new Set([...recentCast(), ...peopleAll(), ...tc])].filter((n) => n && (personLore(n) || n === b.name)); };
+  const tierInfo = (n) => {
+    if (!b.tiers) return '';
+    const crits = tierCrits(tiersOf(b));
+    return crits.map((c) => { const v = c.items && c.items[n]; const i = v ? c.rows.findIndex((r) => r.name === v.tier) : -1; return i >= 0 ? `${tierShort(c)}: ${tierRowLabel(c.rows[i])} (위에서 ${i + 1}번째 / ${c.rows.length}칸)${v.note ? ` · ${v.note}` : ''}` : ''; }).filter(Boolean).join('\n');
+  };
+  const tierScale = () => (b.tiers ? tierCrits(tiersOf(b)).filter((c) => Object.keys(c.items || {}).length).map((c) => `${c.title}: ${c.rows.map(tierRowLabel).join(' > ')}`).join('\n') : '');
+  const fighterText = (n, useNow) => {
+    const l = personLore(n);
+    const lk = l ? (extOf(l).gongbang_look || {}) : (b.look || {});
+    let gear = ''; try { gear = itemsOf(b).list.filter((o) => o.owner === n).map((o) => `${o.name}${o.grade ? `(${o.grade})` : ''}${o.effect ? `: ${clip(o.effect, 80)}` : ''}`).join(' / '); } catch {}
+    return [`설정: ${l ? clip(plain(l.content), 1800) : clip(b.description, 1200)}`, tierInfo(n) && `티어:\n${tierInfo(n)}`, gear && `가진 장비·스킬: ${gear}`,
+      battleOutfits(lk).length ? `전투·변신 모습: ${battleOutfits(lk).map((o) => o.name).join(', ')}` : '',
+      useNow && wikiOf(n) && `이야기에서 지금까지: ${clip(wikiOf(n), 500)}`, useNow && nowOf(n) && `지금 상태: ${nowOf(n)}`].filter(Boolean).join('\n');
+  };
+  const RULES = [['대련', '죽이지 않고 실력을 겨뤄요'], ['진지한 승부', '전력을 다하지만 목숨까지는 아니에요'], ['생사결', '끝까지 가요']];
+  const duelRun = async (o, say) => {
+    const d = { id: crypto.randomUUID(), a: o.a, b: o.b, place: o.place || '', rule: o.rule, now: !!o.now, pick: o.pick || '', t: Date.now(), ill: [] };
+    say('⚔️ 두 사람을 재 보는 중…');
+    ai.setTask(`⚔️ ${o.a} vs ${o.b}`);
+    plog(`⚔️ 대결 시작: ${o.a} vs ${o.b}`);
+    const prompt = [`세계관: ${clip(b.scenario || b.description, 600)}`, o.now && p.mem.now ? `지금 이야기 상황: ${clip(p.mem.now, 400)}` : '',
+      tierScale() && `\n티어 기준 (왼쪽이 높음):\n${tierScale()}`,
+      `\n## A: ${o.a}\n${fighterText(o.a, o.now)}`, `\n## B: ${o.b}\n${fighterText(o.b, o.now)}`,
+      `\n장소: ${o.place || '알아서 (두 사람이 이 세계에서 맞붙을 법한 곳)'}`, `방식: ${o.rule}`, `승자: ${o.pick || '알아서 (티어와 상성대로)'}`,
+      `지금 상태: ${o.now ? '이야기 속 지금 상태 그대로 (부상·변신·지친 정도 반영)' : '둘 다 다치지 않은 온전한 상태'}`].filter(Boolean).join('\n');
+    const j = await ai.chatJson(state.settings, ai.PLAY_DUEL_SYSTEM, prompt, { maxTokens: 7000 });
+    const byName = (obj) => { obj = obj && typeof obj === 'object' ? obj : {}; const vals = Object.values(obj).map(String); const pick = (n, i) => String(obj[n] || Object.entries(obj).find(([k]) => k.includes(n) || n.includes(k.replace(/^[AB]\s*[:.]?\s*/, '')))?.[1] || vals[i] || ''); return { [o.a]: pick(o.a, 0), [o.b]: pick(o.b, 1) }; };
+    Object.assign(d, { title: String(j.title || `${o.a} vs ${o.b}`), place: String(j.place || o.place || ''), text: String(j.text || '').trim(), winner: String(j.winner || ''), result: String(j.result || ''), analysis: byName(j.analysis), aftermath: byName(j.aftermath) });
+    if (!d.text) throw new Error('전투 장면이 비어 있어요');
+    p.duels ||= []; p.duels.unshift(d);
+    for (const old of p.duels.splice(20)) for (const x of old.ill || []) db.setKv(illKey(x), null);
+    await playSave(p);
+    plog(`⚔️ 대결 끝: ${d.title} · ${d.winner}`);
+    return d;
+  };
+  const duelDraw = async (d, want) => {
+    await podPull(!state.settings.podUrl);
+    if (!state.settings.podUrl || !want) return;
+    const cast = [d.a, d.b].map((n) => ({ name: n, t: personLore(n) }));
+    const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: -100, duel: d.id, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 순간을 그릴지 고르는 중' }));
+    d.ill = [...(d.ill || []).filter((x) => x.state === 'done'), ...xs];
+    let shots = [];
+    try { shots = await directShots(`${d.place ? `장소: ${d.place}\n` : ''}${d.text}`, '', want, cast); }
+    catch (e) { for (const x of xs) { x.state = 'error'; x.error = e.message || String(e); } d.ill = d.ill.filter((y) => !xs.slice(1).includes(y)); await playSave(p); return; }
+    d.ill = d.ill.filter((y) => !xs.slice(Math.max(shots.length, 1)).includes(y));
+    await Promise.all(xs.map((x, i) => (shots[i] && !x.cancel ? drawShot(x, shots[i], cast, true) : null)));
+    await playSave(p);
+  };
+  const duelView = (d) => {
+    const area = h('div', {});
+    let alive = true, lastSig = '';
+    const paint = async () => {
+      const done = [];
+      for (const x of (d.ill || []).filter((y) => y.state === 'done')) { const u = await illustUrl(x); if (u) done.push({ x, el: h('img', { class: 'ill', src: u, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }) }); }
+      const waits = (d.ill || []).filter((y) => y.state === 'wait' && !y.cancel);
+      const errs = (d.ill || []).filter((y) => y.state === 'error');
+      const sig = done.map((y) => y.x.id).join() + '|' + waits.map((y) => y.stage).join() + '|' + errs.length;
+      if (sig === lastSig) return; lastSig = sig;
+      const body = proseEl(d.text, 'duel-text');
+      placeIll(body, done);
+      area.replaceChildren(
+        // 승패는 끝까지 읽어야 보이게 (위에서 미리 알려 주지 않아요)
+        h('div', { class: 'vs' }, h('div', { class: 'vs-side' }, faceBox(d.a), h('b', {}, d.a)), h('div', { class: 'vs-x' }, 'VS'), h('div', { class: 'vs-side' }, faceBox(d.b), h('b', {}, d.b))),
+        h('p', { class: 'hint', style: { textAlign: 'center', margin: '4px 0 10px' } }, [d.place && `📍 ${d.place}`, d.rule, d.now ? '지금 상태로' : '온전한 상태로', d.pick ? `승자 지정: ${d.pick}` : ''].filter(Boolean).join(' · ')),
+        Object.values(d.analysis || {}).some(Boolean) ? h('details', { class: 'duel-box' }, h('summary', {}, '🔎 싸우기 전 분석'), [d.a, d.b].map((n) => (d.analysis[n] ? h('p', {}, h('b', {}, n + ' '), d.analysis[n]) : ''))) : '',
+        waits.length ? h('div', { class: 'duel-wait' }, h('span', { class: 'spin' }), ` 🎨 삽화 ${done.length}/${done.length + waits.length}장 · ${(waits[0] && waits[0].stage) || '준비하는 중'}`, h('button', { class: 'btn small', style: { marginLeft: 'auto' }, onclick: async () => { for (const x of waits) await cancelIll(x, true); d.ill = d.ill.filter((y) => !waits.includes(y)); await playSave(p); lastSig = ''; paint(); } }, '✕ 취소')) : '',
+        errs.length && !waits.length ? h('p', { class: 'hint', style: { color: 'var(--danger)' } }, `🎨 삽화를 못 그렸어요: ${errs[0].error || ''}`) : '',
+        body,
+        h('div', { class: 'duel-box result' }, h('div', {}, h('b', {}, `🏆 ${d.winner || '결과'}`), d.result ? ' — ' + d.result : ''), [d.a, d.b].map((n) => (d.aftermath && d.aftermath[n] ? h('div', { class: 'duel-after' }, h('span', {}, n), d.aftermath[n]) : ''))));
+    };
+    const tick = setInterval(() => { if (!alive || !area.isConnected) { clearInterval(tick); return; } paint(); }, 1500);
+    const again = h('button', { class: 'btn small ai' }, '↻ 다시 붙이기');
+    const c = sheet(`⚔️ ${d.title}`, area,
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '12px' } }, again,
+        state.settings.podUrl && !(d.ill || []).some((y) => y.state === 'wait') ? h('button', { class: 'btn small', onclick: () => { duelDraw(d, Math.min(3, illN())); setTimeout(() => { lastSig = ''; paint(); }, 300); } }, '🎨 삽화 더 그리기') : '',
+        h('button', { class: 'btn small', title: '이 결과를 실제 이야기에서 일어난 일로 만들어요', onclick: () => { if (busyNow) return toast('답을 쓰는 중이에요. 끝나면 해 주세요'); alive = false; c(); document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); run(`🎬 지금 ${d.a}${josa(d.a) === '이' ? '과' : '와'} ${d.b}${josa(d.b)} 맞붙는다${d.place ? ` (${d.place})` : ''}. 방식: ${d.rule}. 결과는 이렇게 된다: ${d.winner}${d.result ? ' — ' + d.result : ''}`); } }, '🎬 이야기에 일어난 일로 넣기'),
+        h('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(`${d.title}\n\n${d.text}\n\n🏆 ${d.winner} — ${d.result}`).then(() => toast('복사했어요'), () => toast('복사를 못 했어요')); } }, '📋 복사'),
+        h('button', { class: 'btn small danger', onclick: async () => { if (!confirm('이 대결을 지울까요?')) return; alive = false; for (const x of d.ill || []) { if (x.state === 'wait') await cancelIll(x, true); else db.setKv(illKey(x), null); } p.duels = (p.duels || []).filter((y) => y !== d); await playSave(p); c(); } }, '지우기')),
+      h('p', { class: 'hint', style: { fontSize: '12.5px' } }, '대결은 "만약 둘이 붙으면"을 보는 거라 이야기 기억에는 안 들어가요. 실제로 일어난 일로 만들려면 🎬 버튼을 눌러요.'));
+    again.onclick = () => { alive = false; c(); duelSheet({ a: d.a, b: d.b, place: d.place, rule: d.rule, now: d.now, pick: d.pick }); };
+    paint();
+  };
+  const duelSheet = (pre = {}) => {
+    const all = fightersAll();
+    if (all.length < 2) return toast('붙일 인물이 두 명 이상 있어야 해요 (로어북의 인물)');
+    const rc = recentCast().filter((n) => all.includes(n));
+    let A = pre.a || rc[0] || all[0], B = pre.b || rc.find((n) => n !== A) || all.find((n) => n !== A);
+    let rule = pre.rule || '진지한 승부';
+    const opt = (n) => h('option', { value: n }, n);
+    const selA = h('select', { onchange: (e) => { A = e.target.value; paintVs(); } }, all.map(opt)); selA.value = A;
+    const selB = h('select', { onchange: (e) => { B = e.target.value; paintVs(); } }, all.map(opt)); selB.value = B;
+    const vs = h('div', { class: 'vs pick' });
+    const tierLine = (n) => { const t = tierInfo(n).split('\n')[0]; return t ? h('small', {}, t.replace(/\s*\(위에서.*?\)/, '')) : ''; };
+    const pickSel = h('select', {});
+    const paintPick = () => { const v = pickSel.value; pickSel.replaceChildren(h('option', { value: '' }, '알아서 (티어와 상성대로)'), opt(A), opt(B), h('option', { value: '무승부' }, '무승부')); pickSel.value = [A, B, '무승부'].includes(v) ? v : ''; };
+    const paintVs = () => {
+      vs.replaceChildren(h('div', { class: 'vs-side' }, faceBox(A), selA, tierLine(A)), h('button', { class: 'vs-x', title: '자리 바꾸기', onclick: () => { [A, B] = [B, A]; selA.value = A; selB.value = B; paintVs(); } }, 'VS'), h('div', { class: 'vs-side' }, faceBox(B), selB, tierLine(B)));
+      paintPick();
+    };
+    paintVs(); if (pre.pick) pickSel.value = pre.pick;
+    const ruleSeg = h('div', { class: 'seg duel-seg' });
+    const paintRule = () => ruleSeg.replaceChildren(...RULES.map(([r, tip]) => h('button', { class: rule === r ? 'on' : '', title: tip, onclick: () => { rule = r; paintRule(); } }, r)));
+    paintRule();
+    const place = h('input', { style: { width: '100%' }, placeholder: '어디서? 비워 두면 어울리는 곳으로 (예: 무너진 지하철역)', value: pre.place || '' });
+    const nowChk = h('input', { type: 'checkbox', checked: pre.now !== false });
+    const illChk = h('input', { type: 'checkbox', checked: !!state.settings.podUrl && p.opts.illust !== 'off' });
+    const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '⚔️ 붙여 보기');
+    const past = (p.duels || []).slice(0, 10);
+    const c = sheet('⚔️ 대결 시뮬레이션',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '두 인물을 골라 붙이면 설정·티어·지금 상태를 보고 짧은 전투 장면을 써요. 만약의 대결이라 이야기에는 영향이 없어요.'),
+      vs,
+      h('h3', { class: 'pov-h' }, '방식'), ruleSeg,
+      h('h3', { class: 'pov-h' }, '장소'), place,
+      h('details', { class: 'duel-more' }, h('summary', {}, '더 정하기'),
+        h('label', { class: 'chk' }, nowChk, ' 이야기 속 지금 상태로 (부상·변신·지친 정도 반영)'),
+        h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', marginTop: '6px' } }, h('span', {}, '승자'), pickSel)),
+      state.settings.podUrl ? h('label', { class: 'chk', style: { marginTop: '8px' } }, illChk, ` 삽화도 그리기 (${Math.min(3, illN())}장)`) : '',
+      go,
+      past.length ? h('div', {}, h('h3', { class: 'pov-h' }, '지난 대결'), h('div', { class: 'duel-past' }, past.map((d) => h('button', { onclick: () => { c(); duelView(d); } }, h('b', {}, d.title), h('small', {}, `${d.a} vs ${d.b} · 🏆 ${d.winner || '?'}`))))) : '');
+    go.onclick = async () => {
+      if (A === B) return toast('서로 다른 두 사람을 골라 주세요');
+      go.disabled = true;
+      try {
+        const d = await duelRun({ a: A, b: B, place: place.value.trim(), rule, now: nowChk.checked, pick: pickSel.value }, (t) => { go.replaceChildren(h('span', { class: 'spin' }), ' ' + t); });
+        c(); duelView(d);
+        if (illChk.checked) duelDraw(d, Math.min(3, illN()));
+      } catch (e) { toast('⚔️ ' + (e.stopped ? '멈췄어요' : (e.message || e)), 7000); go.disabled = false; go.textContent = '⚔️ 붙여 보기'; }
+    };
+  };
   const moreSheet = () => {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
@@ -3571,6 +3801,8 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
+      h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
+      h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
