@@ -1028,6 +1028,9 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   // 티어 → 등급 테두리·별·레이더
   const crits = b.tiers && l ? tierCrits(tiersOf(b)).map((c) => { const v = c.items && c.items[l.name]; const i = v ? c.rows.findIndex((r) => r.name === v.tier) : -1; return i >= 0 ? { label: tierShort(c), row: c.rows[i], rowName: tierRowLabel(c.rows[i]), score: c.rows.length > 1 ? 1 - i / (c.rows.length - 1) : 1, note: v.note } : null; }).filter(Boolean) : [];
   const top = crits[0];
+  // ✨ 카드 연출 단계: 각성 기준이 있으면 그 단계, 없으면 첫 기준 (0 없음 · 1 옅음 · 2 짙음 · 3 정점)
+  const fxCrit = crits.find((c) => /각성/.test(c.label)) || top;
+  const fxLv = fxCrit && fxCrit.score > 0 ? (fxCrit.score < 0.34 ? 1 : fxCrit.score < 0.67 ? 2 : 3) : 0;
   const stars = top ? Math.max(1, Math.round(top.score * 5)) : 0;
   // 정보 상자 (사진 + 표)
   const forms = [];
@@ -1056,7 +1059,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const where = l && pathOf.get(parentOf(l));
   const isPerson = !!l && kindOf(l) === 'person';
   const nowBar = h('div', { class: 'wk-stages' });
-  const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
+  const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), 'data-fx': fxLv, style: top ? { '--rar': top.row.color } : {} },
     h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}`, style: { fontSize: Math.max(11, 18 - Math.max(0, [...top.rowName].length - 3) * 0.9).toFixed(1) + 'px' } }, top.rowName) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     nowBar, photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
@@ -1120,7 +1123,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const titleEl = h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog);
   const article = h('article', { class: 'wk-art' }, titleEl, toc,
     secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw);
-  const wrap = h('div', { class: 'wk-wrap' }, info, article);
+  const wrap = h('div', { class: 'wk-wrap', 'data-fx': fxLv }, info, article);
   // ⏳ 시기 칩: 지난 시기 · 지금 · 앞으로. 옆으로 밀어도 넘어가요
   let curStage = opts.stage || null;
   const stageBar = () => {
@@ -1346,6 +1349,16 @@ async function resolveLore(b, note = () => {}, update = () => {}) {
 }
 const HURT_RE = /부상|다침|다쳤|골절|출혈|피투성|피범벅|기절|의식\s*(불명|없)|위독|중상|화상|상처|쓰러|탈진|혼수|중태/;
 const DEAD_RE = /사망|죽었|죽음|숨졌|숨짐|전사|시신|유해/;
+// 🌌 시간 연출: 사이트에 날짜(day)를 달아 지도 시간 슬라이더·균열 번짐·봉인석 깨짐에 써요
+const SEAL_RE = /봉인석|봉인\s*(?:구|비|탑)/, BROKEN_RE = /깨(?:졌|짐|진|지)|부서|파괴|무너|금이\s*갔|균열이\s*생/;
+function siteFx(name, s, kind) {
+  const seal = SEAL_RE.test(name);
+  const lastDay = dayOf(s.when);
+  const day = s.day0 ?? lastDay;
+  const broken = seal && BROKEN_RE.test(`${s.state || ''} ${s.note || ''}`);
+  if (day == null && !seal && kind !== 'portal') return {};
+  return { day: day ?? undefined, fx: { seal, rift: kind === 'portal' && !seal, brokenDay: broken ? (lastDay ?? day ?? 0) : null } };
+}
 const SITE_KINDS = ['portal', 'danger', 'battle', 'event'];
 const SITE_SUB = { portal: '균열·관문', danger: '출몰', battle: '전투', event: '사건' };
 // 아직 좌표가 없는 이야기 속 장소: [{where, who:[...]}]
@@ -1399,7 +1412,8 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
     for (const [name, s] of Object.entries(m.sites || {})) {
       const kind = SITE_KINDS.includes(s.kind) ? s.kind : 'event';
       out.push({ id: 'S:' + name, kind, name, img: kind === 'danger' ? mapImgOf(b, name) : '', geo: gAt(s.where), where: s.where || '', sub: [SITE_SUB[kind], s.state].filter(Boolean).join(' · '),
-        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', cw(s.when)]] });
+        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', cw(s.when)]],
+        ...siteFx(name, s, kind) });
     }
     // 봇 설정에 있는 장소·균열·출몰지도 같이 (인물 거점은 빼요: 이야기 속 지금 위치가 따로 있어요)
     const names = new Set(out.map((x) => x.name));
@@ -1409,6 +1423,7 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
   return {
     items, head, ...worldModel(b, { play: p, save }),
     when: () => m.when || '',
+    today: () => dayOf(m.when),
     pending: () => playGeoMissing(b, m).length + lorePending(b),
     fictional: () => (m.geoWorld || geoOf(b).world) === 'fictional',
     empty: () => '두 번 주고받을 때마다 기록하면서 인물이 있는 곳도 같이 적어요. 이야기가 진행되면 여기에 얼굴 핀이 나타나고, 움직이면 핀도 따라 움직여요.',
@@ -3339,7 +3354,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const name = String((x && x.name) || '').trim().slice(0, 40);
     if (!name || !String(x.where || '').trim()) continue;
     const old = mem.sites[name] || {};
-    mem.sites[name] = { kind: ['portal', 'danger', 'battle', 'event'].includes(x.kind) ? x.kind : (old.kind || 'event'), where: String(x.where).trim().slice(0, 80), note: String(x.note || old.note || '').trim().slice(0, 120), state: String(x.state || '').trim().slice(0, 30), at: to, first: old.first || to, when: when || mem.when || '' };
+    mem.sites[name] = { kind: ['portal', 'danger', 'battle', 'event'].includes(x.kind) ? x.kind : (old.kind || 'event'), where: String(x.where).trim().slice(0, 80), note: String(x.note || old.note || '').trim().slice(0, 120), state: String(x.state || '').trim().slice(0, 30), at: to, first: old.first || to, when: when || mem.when || '', day0: old.day0 ?? dayOf(when || mem.when) };
   }
   { const ks = Object.keys(mem.sites); if (ks.length > 300) ks.sort((x, y) => (mem.sites[x].at || 0) - (mem.sites[y].at || 0)).slice(0, ks.length - 300).forEach((k) => delete mem.sites[k]); }
   mem.geo ||= {};
@@ -8291,6 +8306,20 @@ function themeCard() {
     h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '자동은 폰·PC의 다크 모드 설정을 따라가요. ▶ 플레이 화면은 늘 어두워요.'));
 }
 
+// ✨ 연출(지도 균열 번짐·카드 빛) 켜고 끄기. 기기마다 기억해요
+function fxCard() {
+  const on = () => { try { return localStorage.getItem('gbFx') !== '0'; } catch { return true; } };
+  const seg = h('div', { class: 'seg', style: { width: 'fit-content' } });
+  const draw = () => seg.replaceChildren(...[[true, '✨ 켜기'], [false, '끄기']].map(([k, t]) => h('button', { class: on() === k ? 'on' : '', onclick: () => {
+    try { localStorage.setItem('gbFx', k ? '1' : '0'); } catch {}
+    document.documentElement.dataset.fx = k ? 'on' : 'off';
+    draw();
+  } }, t)));
+  draw();
+  return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '✨ 화면 연출'), seg,
+    h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '카드의 등급·각성 단계 빛, 지도의 균열 번짐·봉인석 깨짐 효과예요. 끄면 정적인 모양으로만 보여요.'));
+}
+
 function settingsSheet() {
   const s = state.settings;
   if (s.provider !== 'sub') s.provider = 'vertex';
@@ -8366,6 +8395,7 @@ function settingsSheet() {
   sheet('설정',
     h('p', { class: 'hint', style: { textAlign: 'right', margin: '0 0 6px' } }, '앱 버전 ' + APP_VERSION),
     themeCard(),
+    fxCard(),
     h('div', { class: 'card' },
       h('b', {}, 'AI 연결 · 선택'),
       h('p', { class: 'hint' }, 'AI 초안·다듬기·시험 대화를 쓸 때만 필요해요. 안 넣어도 직접 만들고 저장하는 건 다 돼요.'),
