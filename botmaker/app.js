@@ -3357,13 +3357,51 @@ async function playScreen(p, fresh) {
       return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
-    return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
+    return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
+  };
+  // 🩹 연출 결과를 그리기 전에 한 번 더 바로잡아요 (실제 사고 두 건: 핵심 대상이 인물 등에 붙어 그려짐 / 인물 없는 그림에 엉뚱한 소녀가 끼어듦)
+  const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
+  const repairShot = (sh, plainScene, cast) => {
+    const hasOthers = Array.isArray(sh.others) && sh.others.length;
+    const nm = String(sh.who || '').trim();
+    const thing = String(sh.subject || '') === 'thing';
+    // 인물이 핵심인데 who가 비었으면, 글에 먼저 나오는 목록 인물을 중심으로
+    if (!nm && !thing && !hasOthers) {
+      const hits = cast.map((c) => ({ c, i: Math.min(...[c.name, ...(/^[가-힣]{3}$/.test(c.name) ? [c.name.slice(1)] : []), ...(c.keys || [])].filter(Boolean).map((k) => { const at = plainScene.toLowerCase().indexOf(String(k).toLowerCase()); return at < 0 ? 1e9 : at; })) })).filter((y) => y.i < 1e9).sort((a, b2) => a.i - b2.i);
+      if (hits.length) sh.who = hits[0].c.name;
+    }
+    // 사람이 안 나오는 그림: 사람 태그를 걷어내고 no humans + 사람 네거티브 (안 그러면 엉뚱한 얼굴이 끼어요)
+    if (!String(sh.who || '').trim() && !hasOthers) {
+      const keep = (t) => !PERSON_TAG.test(t) || /no humans/.test(t);
+      sh.scene = String(sh.scene || '').split(',').map((t) => t.trim()).filter(Boolean).filter(keep).join(', ');
+      sh.focus = String(sh.focus || '').split(',').map((t) => t.trim()).filter(Boolean).filter(keep).join(', ');
+      sh.scene = 'no humans, ' + sh.scene.replace(/\b(solo|1girl|1boy|2boys|2girls)\b,?\s*/g, '');
+      sh.negative = [sh.negative, '1girl, 1boy, person, face, solo focus, 6+boys'].filter(Boolean).join(', ');
+      sh.noHumans = true;
+    }
+    // 발밑·바닥이 핵심인데 상체·가까이 구도면 발밑이 잘려요 → 전신·위에서 내려다보기로 바꿔요
+    if (/under (his|her|their) feet|underfoot|beneath|manhole|floor|ground/i.test(String(sh.focus || '')) && /cowboy shot|upper body|close-up|portrait|bust/i.test(String(sh.scene || ''))) {
+      sh.scene = String(sh.scene).replace(/\b(cowboy shot|upper body|close-up|portrait|bust)\b,?\s*/gi, '') + ', full body, from above, high angle, looking down';
+      sh.size = 'landscape';
+    }
+    sh.thing = thing;
+    return sh;
+  };
+  // 검수가 준 고침 태그 정리: 말줄임(…)·사람 수/성별 태그·중복을 빼요 (사람 없는 그림에 "1girl"을 더해 소녀가 나온 사고)
+  const cleanFix = (s, isNeg) => {
+    const seen = new Set();
+    return String(s || '').replace(/[…]+/g, ',').split(',').map((t) => t.trim()).filter(Boolean).filter((t) => {
+      const k = t.toLowerCase().replace(/[()]/g, '').replace(/:[\d.]+$/, '');
+      if (seen.has(k)) return false; seen.add(k);
+      if (/^(solo|1person|\d+(girl|boy|girls|boys|people|other))$/i.test(k)) return !!isNeg && !/^(1girl|1boy|solo|1person)$/i.test(k);
+      return t.split(' ').length <= 12;
+    }).join(', ');
   };
   // ---------- 🔍 삽화 자동 검수 ----------
   // 그림이 나온 뒤 Claude가 그림을 직접 보고 장면 글과 맞는지(사람 수·손에 든 장비·핵심 대상·옷) 점검해요.
   // 어긋나면 이유를 반영해 딱 한 번만 다시 그려요. 글 답은 기다리지 않고, 삽화 쪽 뒤에서만 돌아요. 그림 한 장당 검수 1번(다시 그린 그림까지 최대 2번).
   const shotCtx = new WeakMap(); // 삽화 → { sh, cast, scene } (다시 그릴 때 써요. 저장은 안 해요)
-  const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? !!state.settings.illustReview : !!v; };
+  const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? state.settings.illustReview !== false : !!v; };
   const reviewOpt = () => {
     const box = h('input', { type: 'checkbox', checked: reviewOn(), onchange: async (e) => {
       p.opts.illustReview = e.target.checked; state.settings.illustReview = e.target.checked; saveSettings(); await playSave(p);
@@ -3447,7 +3485,7 @@ async function playScreen(p, fresh) {
     p.illust.push(y); shotCtx.set(y, ctx);
     plog(`🎨 검수 결과를 반영해 다시 그려요 — ${rv.issues.map((i) => i.problem).join(' / ') || rv.summary}`);
     if (host.isConnected) { await draw(); status(); }
-    const fix = { redo: true, tags: rv.issues.map((i) => i.fix_tags).filter(Boolean).join(', '), negative: rv.issues.map((i) => i.fix_negative).filter(Boolean).join(', '), composition: rv.comp };
+    const fix = { redo: true, tags: cleanFix(rv.issues.map((i) => i.fix_tags).filter(Boolean).join(', ')), negative: cleanFix(rv.issues.map((i) => i.fix_negative).filter(Boolean).join(', '), true), composition: rv.comp };
     await drawShot(y, ctx.sh, ctx.cast, true, fix); // 다 그리면 안에서 한 번 더 검수해요
     if (y.state !== 'done' && !y.redoDone) {
       p.illust = p.illust.filter((q) => q !== y);
@@ -3667,7 +3705,9 @@ async function playScreen(p, fresh) {
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
-      x.tags = { appearance: String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), fix && fix.tags].filter(Boolean).join(', ') };
+      // 괴물·사물이 핵심이고 인물은 곁다리면: 인물 외형·옷 태그를 빼고 멀리 작게만 둬요 (인물 태그가 많으면 인물이 화면을 차지하고 핵심 대상이 작게 잘려요 — 실제 사고)
+      const thingOnly = !!sh.thing && who && !(Array.isArray(sh.others) && sh.others.length);
+      x.tags = { appearance: thingOnly ? '' : String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: thingOnly ? '' : String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), thingOnly ? '1boy, tiny distant figure standing far back, from behind, small in frame' : '', fix && fix.tags].filter(Boolean).join(', ') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
@@ -3678,11 +3718,11 @@ async function playScreen(p, fresh) {
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
         const refImg = formRef || (who && await ensureAge(who)) || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
-        if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
+        if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
           // 장면 삽화는 참조를 조금 약하게(0.5): 얼굴·그림체는 대표 그림을 따르되, 대표 그림의 흰 배경·옷이 장면을 덮지 않게 (실제 팟 시험)
-          reference = { b64: b64u8(u8), ext: small.ext, strength: 0.5 };
+          reference = { b64: b64u8(u8), ext: small.ext, strength: sh.thing ? 0.3 : 0.5 };
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
