@@ -4793,7 +4793,7 @@ async function playScreen(p, fresh) {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
     const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서/;
     const hits = [];
-    const deadNames = new Set([...Object.entries(p.mem.cast || {}).filter(([, c]) => /사망|죽음|숨졌|전사|실종|순직/.test(String((c && c.state) || ''))).map(([n]) => n), ...(p.mem.facts || []).filter((f) => f.kind === 'death').flatMap((f) => f.who || [])]);
+    const deadNames = new Set([...Object.entries(p.mem.cast || {}).filter(([, c]) => /사망|죽음|숨졌|전사|실종|순직/.test(String((c && c.state) || ''))).map(([n]) => n), ...(p.mem.facts || []).filter((f) => f.kind === 'death').flatMap((f) => (f.who || []).filter((w) => String(f.text || '').includes(w)))]); // 죽음 사실의 who에 같이 얽힌 산 사람이 적혀도 문장에 이름이 없으면 죽은 사람으로 안 봐요
     for (const name of deadNames) {
       if (name.length < 2) continue;
       const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
