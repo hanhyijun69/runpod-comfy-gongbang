@@ -625,3 +625,21 @@ html[data-theme=dark] .tcrit.on { background: var(--accent); color: #fff; }
 .tdesc { font-size: 14px; line-height: 1.45; color: var(--text, #2b2838); background: var(--soft, #f1eefb); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
 .tdesc.none { color: var(--dim, #777); font-size: 13px; border: 1px dashed var(--line2, #cfcadf); background: none; }
 html[data-theme=dark] .thead { background: var(--bg); }
+/* 🗂 카드: 분야 탭 · 찾기 · 인물 얼굴 격자 */
+.cnav { position: sticky; top: 106px; z-index: 6; background: var(--bg); margin: -4px -12px 10px; padding: 6px 12px 8px; }
+.cchips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.cchips::-webkit-scrollbar { display: none; }
+.cchip { flex: none; border: 1px solid var(--line2); background: var(--paper); color: var(--text); border-radius: 999px; padding: 7px 13px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.cchip small { opacity: .65; font-weight: 500; }
+.cchip.on { background: var(--accent, #6b4cd6); border-color: var(--accent, #6b4cd6); color: #fff; }
+.cchips.main .cchip { font-size: 14.5px; }
+.csearch { width: 100%; margin: 0 0 8px; font-size: 15px; padding: 9px 12px; border-radius: 12px; }
+.sec .cchips { margin-bottom: 10px; }
+.ptiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
+.ptile { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; min-width: 0; }
+.ptile img, .ptile .ph { width: 72px; height: 72px; border-radius: 14px; object-fit: cover; background: #e9e5f6; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #6b6390; font-size: 22px; }
+.ptile .pn { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-theme=dark] .cchip { background: var(--soft); }
+html[data-theme=dark] .cchip.on { background: var(--accent); color: #fff; }
+.sec .cchips { flex-wrap: wrap; overflow: visible; }
+.sec .cchip { padding: 6px 11px; font-size: 13.5px; }
