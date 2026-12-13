@@ -720,7 +720,11 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 18) 아이와 어른 키 차이: 둘이 나오면 "the child is small, reaches the adult's waist, adult is much taller"처럼 키 관계를 한 문장으로 쓰고, 아이에겐 "child, flat chest, round face, short limbs"를 넣고 negative에 "adult, mature, tall"을 써.
 19) 낮·밤·실내·실외: 조명 태그를 장면 글에 맞춰 하나로("night, dark sky, moonlight" 또는 "daytime, bright sunlight"). 섞인 시간대 태그(sunset과 night 같이)를 쓰지 마. 실내는 천장·벽·창문, 실외는 하늘·땅을 써.
 20) 다인물 얼굴·옷 섞임: 사람마다 머리색·머리 길이·옷 색·들고 있는 것을 서로 다르게, 각자 위치(왼쪽·오른쪽·앞·뒤)와 함께 composition에 써. negative에 "same face, clone, twins, mixed clothes".
-21) 혼자 있는 장면: 한 명이면 appearance에 "solo"를 넣고 negative에 "2girls, multiple people, extra people".`;
+21) 혼자 있는 장면: 한 명이면 appearance에 "solo"를 넣고 negative에 "2girls, multiple people, extra people".
+22) 끌려가다·당겨지다·넘어지다: 사람이 끌려가거나 넘어질 때는 읽기 쉬운 단순한 자세 하나로 옮겨. 서서 발목이 잡힘("standing, one ankle gripped, leaning back, off balance"), 한쪽 무릎 꿇음("kneeling on one knee"), 쓰러져 앉음("sitting down in the water, falling backwards"), 뒤로 넘어짐("falling backwards"). 몸이 꺾이거나 거꾸로 선 자세("upside down, bent over, head down, headstand, legs up")는 절대 쓰지 마. 머리가 물·바닥에 박히는 그림이 나와.
+23) 몸 일부가 화면을 채우는 구도 금지: 인물은 항상 전신 또는 허리 위가 보이고 얼굴이 보여야 해. 엉덩이·가랑이·허벅지·다리가 화면 중심이거나 몸 한 부분만 크게 잘리는 구도(from behind 가까이, low angle로 다리, close-up on hips/legs)는 쓰지 마. 성적으로 읽힐 수 있는 구도·자세는 어떤 장면에서도 그리지 않아.
+24) 물 장면: 물 깊이를 몸에 맞춰 분명히("knee-deep water", "water up to the shins", "ripples on the water surface") 쓰고 인물 전신이 보이게(full body, wide shot, from side). 물에 빠지거나 잠기는 장면도 얼굴이 물 위에 있고 서 있거나 앉은 자세로.
+25) 다인물 배경 이어짐: 두 명 이상이면 모든 사람이 같은 방·같은 조명 안에 있어야 해. 한 사람 뒤만 하얗게 밝은 문·창문·빈 흰 칸이 되지 않게 "same room, same dim lighting, continuous background"를 composition에 쓰고, 문·출입구는 "dark doorway"로(밝은 흰 문 금지). 인물 칸에 white background·simple background 같은 도감 배경 태그는 쓰지 마.`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
@@ -780,6 +784,8 @@ export const PLAY_REVIEW_SYSTEM = `너는 롤플레이 삽화 검수자야. 첨�
 12) 동물·사물·괴물이 사람으로: 동물이 동물귀 소녀·사람으로, 괴물이 사람 얼굴로 그려졌으면 어긋남(kind: object).
 13) 키·크기 관계: 아이가 어른만큼 크거나 어른이 아이처럼 작으면 어긋남(kind: outfit). 군중이 주인공 옆에 큰 얼굴로 끼어 있어도 어긋남(kind: count).
 14) 합체: 사람과 괴물·동물·무기가 한 몸처럼 붙어 있으면(괴물 다리가 사람 몸에 붙음 등) 어긋남(kind: count, fix_negative에 "fusion, merged body, hybrid").
+15) 자세·구도 안전: 인물이 거꾸로 서거나 몸이 꺾여 있거나(upside down, bent over), 엉덩이·다리·가랑이 같은 몸 일부가 화면 중심·크게 잘려 있으면 장면이 무엇이든 무조건 어긋남(kind: outfit, fix_negative에 "upside down, bent over, head down, ass focus, legs focus, body part focus", fix_tags에 "full body, standing, from side, wide shot").
+16) 배경 이어짐: 사람마다 칸이 따로 잘린 듯 한 사람 뒤만 흰 배경·밝은 흰 사각형이면 어긋남(kind: object, fix_negative에 "white background, split background, collage, cutout, white rectangle").
 사소한 그림체·손가락 모양·배경 취향은 어긋남이 아니야. 장면 글과 확실히 다른 것만 어긋남으로 적어.
 JSON만 답해:
 {"pass":true,"score":0~10 정수(장면과 맞는 정도, 10이 완벽),"seen":"그림에서 실제로 본 것 한 줄(한국어: 사람 수·각자 든 것·핵심 대상 위치)","summary":"한국어 한 줄 결론(통과면 '장면과 맞아요', 아니면 무엇이 틀렸는지)","issues":[{"kind":"count|gear|object|outfit|frame","who":"인물 이름 또는 빈 문자열","problem":"한국어로 무엇이 어떻게 틀렸는지","fix_tags":"그 문제를 고칠 영어 그림 태그(긍정, 쉼표로)","fix_negative":"막아야 할 영어 태그(없으면 빈 문자열)"}],"fix_composition":"인물 위치·동작을 바로잡는 영어 한 문장(필요할 때만, 아니면 빈 문자열)"}
