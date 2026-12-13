@@ -3794,7 +3794,7 @@ async function playScreen(p, fresh) {
     }
   }, 1000);
   // 읽는 중이면 화면 위치를 건드리지 않아요: 맨 아래 근처일 때와 새 말(내가 보냄·답이 옴)일 때만 아래로 따라가요
-  let stuck = true, lastCount = -1;
+  let stuck = true, lastCount = -1, wasPending = false;
   const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
   host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
   const draw = async (pending) => {
@@ -3846,14 +3846,16 @@ async function playScreen(p, fresh) {
         h('button', { class: 'gsw stop', onclick: () => ai.stopAll() }, '⏹ 멈추기'))));
     }
     const count = msgs.length;
-    const follow = lastCount < 0 || !!pending || count > lastCount || stuck;
+    // 읽는 중에는 절대 안 내려가요: 내가 보냈을 때·답이 새로 왔을 때(맨 아래 근처였을 때)·답 쓰기가 시작될 때(맨 아래 근처였을 때)만 따라가요. 삽화·진행 표시 갱신으로는 안 움직여요
+    const pendStart = !!pending && !wasPending; wasPending = !!pending;
+    const follow = lastCount < 0 || (count > lastCount && ((msgs[count - 1] || {}).role === 'user' || stuck)) || (pendStart && stuck);
     lastCount = count;
     let anchor = null;
     if (!follow) {
       const hr = host.getBoundingClientRect();
       for (const el of root.querySelectorAll('.m[data-idx]')) { const r = el.getBoundingClientRect(); if (r.bottom > hr.top + 4) { anchor = { idx: el.dataset.idx, off: r.top - hr.top }; break; } }
     }
-    parts.push(h('button', { class: 'gsw tobottom', style: { position: 'sticky', bottom: '12px', marginLeft: 'auto', display: follow ? 'none' : 'block', padding: '6px 12px', boxShadow: '0 2px 10px #0006' }, onclick: () => { host.scrollTop = host.scrollHeight; } }, '↓ 맨 아래로'));
+    parts.push(h('button', { class: 'gsw tobottom', style: { position: 'sticky', bottom: '12px', marginLeft: 'auto', display: (follow || stuck) ? 'none' : 'block', padding: '6px 12px', boxShadow: '0 2px 10px #0006' }, onclick: () => { host.scrollTop = host.scrollHeight; } }, '↓ 맨 아래로'));
     root.replaceChildren(...parts);
     const place = () => {
       if (follow) { if (stuck || lastCount < 0 || pending) host.scrollTop = host.scrollHeight; return; }
