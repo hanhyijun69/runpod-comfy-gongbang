@@ -666,6 +666,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 기계 팔·의수·기계 눈 같은 몸의 변화는 한 단어로 끝내지 말고 구체적으로 써: 어느 쪽인지(mechanical left arm), 한쪽만이면 single mechanical arm, 그리고 재질·디테일 태그 3~5개(prosthetic arm, cyborg, exposed metal joints, steel plating, hydraulic pistons, glowing lines 등 이야기 묘사에 맞는 것). 반대쪽 팔·눈은 멀쩡하다는 것이 드러나게 써.
 - "outfit": 지금 입은 옷·장비 태그(지금 모습의 outfit이 있으면 그것, 없으면 기본 옷차림) + 일시 상태(temp) 태그.
 - 인물에 "전투·변신 모습"이 적혀 있고 장면에서 그 인물이 싸우거나 변신한 상태면, 평소 옷차림 대신 그 전투·변신 모습 태그를 outfit(몸이 바뀌는 변신이면 appearance에도)에 써. 싸움이 끝난 평소 장면이면 쓰지 마.
+- 직업복·특수 피부는 그림 AI가 엉뚱하게 읽지 않는 구체 태그로 써. 간호복은 "nurse uniform"이 아니라 "navy scrubs, V-neck scrub top, stethoscope"(cardigan 등과 같이 쓰면 교복처럼 나오니 scrubs를 꼭 넣어), 돌처럼 굳은 피부는 "stone skin, rocky patterns"가 아니라 "(cracked grey stone skin on cheek and neck:1.2), grey rocky patches on forearms"처럼 어느 부위가 어떤 색·질감인지(문신 무늬처럼 나오는 것 방지, 실제 시험).
 - "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
 - 배경은 꼭 구체적으로: 실내/실외(indoors, outdoors), 장소, 시간(night, dusk 등), 밝기(dark, dim light 등)를 넣고 끝에 detailed background, scenery 를 붙여. 흰 배경·단색 배경으로 두지 마.
 - "focus": 글이 지금 가리키는 핵심 대상(사물·현상·괴물·장치. 예: 창밖 강 위에 세로로 선 검은 틈, 하늘의 균열, 바닥의 문양, 손에 든 물건)이 있으면 그것을 그림에 "그대로" 보이게 하는 태그 4~8개. 생김새(모양·색·크기)와 어디에 있는지를 함께 써: 예) "(tall vertical black crack in the night sky:1.3), black fissure floating above river, thin jagged dark rift, glowing silver dust around it, seen through window, outside window, in background". 뜻이 흐린 낱말(void, portal, black hole, darkness, frame, abyss)만 쓰면 그림 테두리나 액자처럼 나오니 쓰지 마(실제 시험). 대상이 없으면 빈 문자열.
@@ -679,7 +680,9 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 인물 목록에 사람이 있으면 모든 그림에 중심 인물을 한 명 정해("who"를 비우지 마). 풍경을 보여 주고 싶으면 인물을 작게 넣은 넓은 구도(wide shot, from behind, small figure)로 써. 사람 없는 풍경만 그리면 엉뚱한 얼굴이 끼어들어(실제 시험).
 - "anchor": 그 그림이 들어갈 자리. 그 순간이 나오는 본문 문장에서 10~20자를 글자 그대로 베껴 써(고치거나 줄이지 마). 그림은 그 문단 바로 아래에 놓여.
 - "others": 인물 목록의 사람 둘이나 셋이 한 화면에서 서로 맞서거나 함께 무언가를 하는 순간(대결, 마주 보고 대화, 부축, 나란히 싸움)을 그릴 때만, 중심 인물 말고 함께 그릴 사람을 최대 2명 적어. 각자 {"who","appearance","outfit","form"}를 중심 인물과 같은 규칙으로 써. 한 사람이 중심인 그림이면 빈 배열. 여러 장을 그릴 때 이런 순간이 있으면 한 장은 여럿이 나오는 그림으로 해.
-- "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰.
+- 장면의 핵심이 인물 목록에 없는 사람(치료받는 부상자·쓰러진 군인·아이·적)이면 그 사람도 others에 넣어: who에 "다친 군인"처럼 짧은 이름을 쓰고 appearance에 나이·성별·머리·표정, outfit에 옷과 자세(lying on the ground, injured 등)를 영어 태그로 써. 이런 사람을 scene 태그에만 적으면 그림에서 빠지거나 엉뚱한 사람이 되니(실제 시험) 꼭 others에 넣어. 합쳐서 최대 3명(중심 인물 포함)이야.
+- 여럿이 나오는 그림에서는 각자의 "outfit"에 그 사람이 하는 동작·자세 태그도 같이 써(예: "kneeling, hands pressed on wound" / "standing guard, fighting stance, raised fists"). 한 사람에 한 동작.
+- "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰. 쓰러진 사람은 "lying on the ground in the middle"처럼 위치도 적어.
 JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","focus":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":""}]}`;
 
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
