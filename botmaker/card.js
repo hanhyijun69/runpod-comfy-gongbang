@@ -497,6 +497,8 @@ export async function importFile(file) {
 // embed = { lorebook, trigger }: 상태판·도감 같은 공방 기능을 봇 파일 자체에 넣어요(리스에서 모듈을 따로 안 넣어도 돼요)
 const isOurTrigger = (t) => String((t && t.comment) || '').startsWith('공방 ');
 export async function exportCharx(bot, { embed } = {}) {
+  // 아직 못 받은(비어 있는) 그림 하나 때문에 리스 엔진이 'asset not found' 로 봇 열기를 통째로 실패하지 않게, 비어 있는 그림은 빼고 담아요 (클라우드에서 받으면 채워져요)
+  bot = { ...bot, images: (bot.images || []).filter((im) => im.blob && im.blob.size) };
   const card = toCardJson(bot, { withAssets: true });
   const enc = new TextEncoder();
   const entries = [{ name: 'card.json', data: enc.encode(JSON.stringify(card)) }];
