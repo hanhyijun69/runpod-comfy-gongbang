@@ -39,6 +39,11 @@ jobs:
           sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g; s#import\('\./risu/risu-engine\.js'\)#import('./risu/risu-engine.js?v=$V')#g; s#__GB_VERSION__#$V#g" *.js
           sed -i -E "s#src=\"app\.js\"#src=\"app.js?v=$V\"#; s#href=\"style\.css\"#href=\"style.css?v=$V\"#" index.html
           grep -c "?v=$V" app.js index.html
+      - name: 첫 화면이 실제로 그려지는지 점검 (안 그려지면 올리지 않아요)
+        run: |
+          npm i --no-save playwright@1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+          node scripts/smoke-botmaker.js botmaker
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
