@@ -3769,6 +3769,10 @@ async function playScreen(p, fresh) {
     const mark = { yes: '✅', part: '🟡', no: '❌' };
     const todo = r ? r.items.filter((x) => x.ok !== 'yes' && x.fix && !x.fixed).length : 0;
     const info2 = h('p', { class: 'hint' }, '');
+    // 점검할 만큼 길지 않으면 미리 알려 줘요 (버튼을 눌러야 알게 되지 않게)
+    const nMsg = E.messages().length; const oldN = keep > 0 ? nMsg - keep : nMsg;
+    const tooShort = keep > 0 ? oldN < 8 : false;
+    if (tooShort) info2.textContent = `아직 점검할 만큼 길지 않아요. 최근 ${keep}개는 원문 그대로 보내서 잊을 일이 없어요. 대화가 ${keep + 8}개를 넘으면 점검할 수 있어요 (지금 ${nMsg}개).`;
     let c = () => {};
     c = sheet('🧠 기억 점검',
       h('p', { class: 'hint' }, `오래전 대화에서 문제를 내고, Claude가 이야기를 쓸 때 받는 "기억"만 보고 맞히는지 확인해요. 틀린 건 한 번 눌러 기억에 채울 수 있어요. 최근 ${keep || '모든'}개는 원문 그대로 보내니 그보다 앞의 대화만 물어봐요. 보조 모델을 3번 불러요 (이야기 답 한 번보다 적게 써요).`),
@@ -3776,7 +3780,7 @@ async function playScreen(p, fresh) {
         const btn = e.currentTarget; btn.disabled = true;
         try { await memCheckRun((t) => info2.replaceChildren(h('span', { class: 'spin' }), ' ' + t)); c(); memCheckSheet(); }
         catch (er) { btn.disabled = false; info2.textContent = '못 했어요: ' + (er.message || er); }
-      } }, r ? '🧠 다시 점검하기 (다른 문제로)' : '🧠 점검 시작'),
+      }, disabled: tooShort }, r ? '🧠 다시 점검하기 (다른 문제로)' : '🧠 점검 시작'),
       h('button', { class: 'btn', style: { width: '100%', marginTop: '6px' }, onclick: () => { c(); contraSheet(); } }, '🔍 설정 모순 검사 (앞뒤가 안 맞는 곳 찾기)'),
       info2,
       r ? h('div', { 'data-memcheck': '1' },
@@ -4171,6 +4175,7 @@ ${out.join('\n')}
   const moreSheet = () => {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
+      h('div', { class: 'menu-h' }, '기억·기록 보기'),
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
@@ -4178,10 +4183,12 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
+      h('div', { class: 'menu-h' }, '이야기 만지기'),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
       h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
       h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
+      h('div', { class: 'menu-h' }, '내보내기·설정'),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),

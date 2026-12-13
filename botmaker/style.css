@@ -125,6 +125,8 @@ main.home { padding: 14px; max-width: 760px; margin: 0 auto; }
 .menu { display: grid; gap: 6px; }
 .menu button { text-align: left; border: 1px solid var(--line); background: #fcfbfe; border-radius: 12px; padding: 10px 12px; display: grid; }
 .menu button small { color: var(--dim); }
+.menu .menu-h { font-size: 13px; font-weight: 700; color: var(--dim); margin: 10px 2px 0; }
+.menu .menu-h:first-child { margin-top: 0; }
 .menu button.danger b { color: var(--danger); }
 .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line2); }
 .swatch.on { box-shadow: 0 0 0 2px var(--text); }
