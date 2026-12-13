@@ -2154,6 +2154,8 @@ function memLore(mem, recall = '') {
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
   out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
+  const relNow = Object.values(mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14);
+  if (relNow.length) out.push({ name: '💞 지금 관계', always: true, order: 850, content: `[인물 사이의 지금 관계 — 이야기에서 달라진 사이. 이 사이를 어기지 말고 이어 써]\n${relNow.map((r) => { const l = r.hist[r.hist.length - 1] || {}; return `- ${r.a} ↔ ${r.b}: ${r.label}${l.why ? ` (${l.why})` : ''}`; }).join('\n')}` });
   const story = [];
   for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
   for (const c of mem.chapters) story.push(`■ ${c.title}\n${c.text}`);
@@ -2210,6 +2212,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔):\n${f.join('\n')}` : ''; })(),
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
+    Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
@@ -2292,6 +2295,25 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       t.push({ where: nowWhere, at: to, when: when || mem.when || '' });
       if (t.length > 30) t.splice(0, t.length - 30);
     }
+  }
+  // 💞 관계 변화: 두 사람 사이가 달라졌을 때만 한 칸씩 쌓아요 (지금 관계 + 달라진 까닭 + 언제)
+  mem.rels ||= {};
+  for (const r of Array.isArray(j.rels) ? j.rels : []) {
+    const canon = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
+    const [ra, rb] = [canon(r && r.a), canon(r && r.b)].sort();
+    const label = String((r && r.label) || '').trim().slice(0, 24);
+    if (!ra || !rb || ra === rb || !label) continue;
+    const key = ra + '|' + rb;
+    const cur = (mem.rels[key] ||= { a: ra, b: rb, label: '', at: 0, hist: [] });
+    if (!cur.hist.length) { // 봇 관계도에 있던 사이면 그걸 출발점으로 적어 둬요
+      const base = relsOf(b).find((o) => (o.a === ra && o.b === rb) || (o.a === rb && o.b === ra));
+      if (base && base.label && base.label !== label) cur.hist.push({ label: String(base.label).slice(0, 24), why: '이야기 시작 때', at: 0, when: '' });
+    }
+    const last = cur.hist[cur.hist.length - 1];
+    if (last && last.label === label) continue;
+    cur.hist.push({ label, why: String((r && r.why) || '').trim().slice(0, 80), at: to, when: when || mem.when || '' });
+    if (cur.hist.length > 24) cur.hist.splice(1, cur.hist.length - 24); // 맨 처음과 최근 것을 남겨요
+    cur.label = label; cur.at = to;
   }
   // 🗺 지도에 올릴 곳(균열·출몰·전투·사건)과 그 좌표
   mem.sites ||= {};
@@ -3060,6 +3082,7 @@ async function playScreen(p, fresh) {
     for (const [k, c] of Object.entries(mem.cast || {})) if ((c.at || 0) > n) delete mem.cast[k];
     for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
     for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
+    for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
   };
   const rewindMem = async (n) => {
@@ -3499,6 +3522,27 @@ async function playScreen(p, fresh) {
       if (want) setTimeout(() => hd.focus('P:' + want), 300);
     });
   };
+  // ---------- 💞 관계 변화: 두 사람 사이가 언제, 왜, 어떻게 달라졌는지 한눈에 ----------
+  const relSheet = (who = '') => {
+    const all = Object.values(p.mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0));
+    const people = [...new Set(all.flatMap((r) => [r.a, r.b]))];
+    const list = who ? all.filter((r) => r.a === who || r.b === who) : all;
+    const inBot = new Set(castOf(b));
+    const can = all.filter((r) => inBot.has(r.a) && inBot.has(r.b) && !relsOf(b).some((o) => ((o.a === r.a && o.b === r.b) || (o.a === r.b && o.b === r.a)) && o.label === r.label));
+    let c = () => {};
+    c = sheet('💞 관계 변화',
+      h('p', { class: 'hint' }, all.length ? '이야기가 진행되면서 달라진 사이예요. 위가 지금이고, 아래로 갈수록 예전이에요. Claude도 이 "지금 관계"를 알고 이어 써요.' : '아직 달라진 사이가 없어요. 이야기에서 두 사람 사이가 달라지면(처음 만남, 믿음, 다툼, 화해 같은 일) 여기에 알아서 쌓여요.'),
+      people.length > 2 ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '8px' } }, [['', '모두'], ...people.map((n) => [n, n])].map(([v, t]) => h('button', { class: 'btn small' + (who === v ? ' primary' : ''), onclick: () => { c(); relSheet(v); } }, t))) : '',
+      list.map((r) => h('div', { class: 'diff', 'data-rel': r.a + '|' + r.b },
+        h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { class: 'chip', style: { fontWeight: 700 } }, r.label)),
+        [...r.hist].reverse().map((x, i) => h('div', { class: 'hint', style: { margin: '4px 0 0', paddingLeft: '10px', borderLeft: '2px solid ' + (i ? 'var(--line, #8884)' : 'var(--accent, #7c5cff)') } },
+          h('b', {}, x.label), x.when ? ` · ${x.when}` : '', x.why ? h('div', {}, x.why) : '')))),
+      can.length ? h('button', { class: 'btn small', style: { width: '100%', marginTop: '10px' }, onclick: () => {
+        if (!confirm(`봇의 🕸 인물 관계도에 지금 관계 ${can.length}개를 반영할까요? (새 이야기를 시작해도 이 사이로 시작해요)`)) return;
+        for (const r of can) { const o = relsOf(b).find((y) => (y.a === r.a && y.b === r.b) || (y.a === r.b && y.b === r.a)); if (o) o.label = r.label; else relsOf(b).push({ a: r.a, b: r.b, label: r.label }); }
+        try { syncRelLore(b); } catch {} touch(); c(); toast(`🕸 관계도에 ${can.length}개를 반영했어요`); relSheet(who);
+      } }, `🕸 봇 관계도에 지금 관계 반영 (${can.length}개)`) : '');
+  };
   const castSheet = () => {
     const m = p.mem; const total = E.messages().length;
     const names = [...new Set([...Object.keys(m.cast || {}), ...Object.keys(m.looks || {})])];
@@ -3862,6 +3906,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
