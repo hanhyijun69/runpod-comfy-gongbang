@@ -2792,11 +2792,10 @@ async function playScreen(p, fresh) {
         plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습을 그리는 중`); status();
         const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
         const st = (p.mem.looks || {})[who.name] || {};
-        let reference = null;
-        const base = faceRef(b, who.name, { main: !who.t });
-        // 원래 얼굴을 약하게(0.35) 참조: 같은 사람으로 보이되 나이는 바뀌게
-        if (base && base.blob && await gb.supportsReference(state.settings)) { const small = await ib.shrinkImage(base.blob, 1024); reference = { b64: b64u8(new Uint8Array(await small.blob.arrayBuffer())), ext: small.ext, strength: 0.35 }; }
-        const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), reference, character: who.name, appearance: [a.tags, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
+        // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
+        // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
+        const aged = a.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
+        const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
         const jid = r.id || (r.job && r.job.id);
         if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
         for (let n = 0; ; n++) {
