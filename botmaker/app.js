@@ -90,6 +90,39 @@ function blobUrl(img) {
   urls.set(img.id, { blob: img.blob, url });
   return url;
 }
+// 작은 칸에 큰 그림을 그대로 줄여 띄우면 가는 선이 계단처럼 깨져 보여요 → 반씩 여러 번 곱게 줄인 작은 그림을 대신 보여줘요
+const thumbs = new Map();
+function thumbImg(img, cssW, attrs = {}) {
+  const el = document.createElement('img');
+  el.alt = ''; el.decoding = 'async';
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  const want = Math.round(cssW * Math.min(3, Math.max(2, window.devicePixelRatio || 1)));
+  const c = thumbs.get(img.id);
+  if (c && c.blob === img.blob && c.want >= want) { el.src = c.url; return el; }
+  el.src = blobUrl(img);
+  (async () => {
+    try {
+      let bmp = await createImageBitmap(img.blob);
+      if (bmp.width <= want * 1.2) return;
+      let cur = bmp;
+      while (cur.width > want * 1.5) {
+        const w = Math.max(want, Math.round(cur.width / 2)), hh = Math.round(cur.height * w / cur.width);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+        const cx = cv.getContext('2d'); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; cx.drawImage(cur, 0, 0, w, hh);
+        cur = cv;
+      }
+      const cv = document.createElement('canvas'); cv.width = want; cv.height = Math.round(cur.height * want / cur.width);
+      const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(cur, 0, 0, cv.width, cv.height);
+      const out = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.95));
+      if (!out) return;
+      if (c) URL.revokeObjectURL(c.url);
+      const url = URL.createObjectURL(out);
+      thumbs.set(img.id, { blob: img.blob, want, url });
+      el.src = url;
+    } catch { /* 그대로 큰 그림 */ }
+  })();
+  return el;
+}
 function pickFile(accept, multiple = false) {
   return new Promise((resolve) => {
     const inp = h('input', { type: 'file', accept, multiple });
@@ -479,7 +512,7 @@ function cardView() {
   const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
   const q = (ui.q || '').trim().toLowerCase();
   const hit = (l) => (l.name + ' ' + (l.keys || []).join(' ') + ' ' + plain(l.content || '')).toLowerCase().includes(q);
-  const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? h('img', { src: blobUrl(pic), alt: '' }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
+  const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? thumbImg(pic, 160) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
   const loreBody = () => {
     if (q) { const xs = nodes.filter(hit); return [h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${xs.length}`), ...xs.map((l) => nodeCard(l))]; }
     if (ui.folder === '@person') return [h('div', { class: 'ptiles' }, persons.map(faceTile)), !persons.length && h('div', { class: 'hint' }, '종류가 "인물"인 항목이 없어요')];
