@@ -463,14 +463,16 @@ function cardView() {
   const ancestors = (l) => { const out = []; let id = parentOf(l); for (let k = 0; id && k < 20; k++) { const g = groupById.get(id); if (!g) break; out.push(g); id = g.parent; } return out; };
   const catOf = (l) => {
     const anc = ancestors(l); const c = plain(l.content || '');
+    // 도감·위계표·개요처럼 설명용 항목은 몬스터 칩이 아니라 기타로 (이름에 그런 말이 있고, 몬스터 자신의 "등급:" 줄이 없을 때)
+    if (/도감|위계|개요|목록|분류표|설계|규칙/.test(l.name) && !/^등급\s*[:：]/m.test(c)) return 'etc';
     if (anc.some((g) => /몬스터|괴수|잔형|각인체/.test(g.name)) || (/^등급\s*[:：]/m.test(c) && /^(약점|습성)\s*[:：]/m.test(c))) return 'monster';
     if (extOf(l).gongbang_faction || anc.some((g) => g.kind === 'aff')) return 'faction';
     if (kindOf(l) === 'place' || extOf(l).da_place) return 'place';
     if (kindOf(l) === 'person') return 'person';
     return 'etc';
   };
-  const catList = { person: [], monster: [], place: [], faction: [], etc: [] };
-  for (const l of nodes) { if (!l.name || Object.keys(extOf(l)).some((k) => /^(da_rule|da_gauge|da_gimmick|da_blocks)$|^gongbang_.*_rule$/.test(k))) { catList.etc.push(l); continue; } catList[catOf(l)].push(l); }
+  const catList = { person: [], monster: [], place: [], faction: [], etc: [], sys: [] };
+  for (const l of nodes) { if (!l.name || Object.keys(extOf(l)).some((k) => /^(da_rule|da_gauge|da_gimmick|da_blocks)$|^gongbang_.*_rule$/.test(k))) { catList.sys.push(l); continue; } catList[catOf(l)].push(l); }
   const CATS = [['person', '👤 인물'], ['monster', '👾 몬스터'], ['place', '📍 장소'], ['faction', '🏛 세력']].filter(([k]) => k === 'person' || catList[k].length);
   if (!CATS.some(([k]) => k === ui.sec) && ui.sec !== 'etc') ui.sec = 'person';
   const show = (k) => ui.sec === 'etc';
@@ -500,6 +502,7 @@ function cardView() {
     stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
     h('div', { class: 'csearch-wrap' }, search),
     q ? h('div', {}, h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${nodes.filter(hit).length}`), h('div', { class: 'ptiles' }, nodes.filter(hit).map(faceTile))) : ui.sec !== 'etc' ? catBody(ui.sec) : '',
+    !q && show('info') && catList.etc.length > 0 && sec(`📚 설정·도감 ${catList.etc.length}`, null, h('div', { class: 'ptiles' }, catList.etc.map(faceTile))),
     !q && show('info') && sec('봇 정보', null,
       h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '12px' } },
         h('div', { class: 'avatar', onclick: () => imagesSheet() }, icon ? h('img', { src: blobUrl(icon), alt: '' }) : '그림'),
