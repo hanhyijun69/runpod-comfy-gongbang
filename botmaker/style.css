@@ -1023,6 +1023,33 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 .gd-ic { font-size: 22px; width: 30px; text-align: center; flex: none; }
 html[data-theme=dark] .gd-row { background: var(--soft); }
 
+/* ✨ 플레이 몰입 연출: 날짜·시간 줄, 분위기 색감, 인물 컷인 (읽기 모양 Aa 에서 끌 수 있어요) */
+.pp-sky { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 14px; font-size: 12.5px; color: #eef0ff; transition: background-color 1.6s, background 1.6s; text-shadow: 0 1px 2px #0006; border-bottom: 1px solid #0003; }
+.pp-sky[hidden] { display: none; }
+.pp-sky .sk-ic { font-size: 15px; }
+.pp-sky .sk-t { font-weight: 700; letter-spacing: .01em; }
+.pp-sky .sk-m { margin-left: auto; padding: 0 9px; border-radius: 999px; background: #0004; font-weight: 700; font-size: 11.5px; }
+.playpage .chatlog.play { transition: background 1.6s; }
+.playpage[data-mood="night"] .chatlog.play { background: linear-gradient(#0f1220, #15161f 60%); }
+.playpage[data-mood="dusk"] .chatlog.play { background: linear-gradient(#211a18, #18171c 60%); }
+.playpage[data-mood="battle"] .chatlog.play { background: linear-gradient(#251516, #191618 60%); }
+.playpage[data-mood="horror"] .chatlog.play { background: linear-gradient(#0f1b17, #141a18 60%); }
+.pp-col { position: relative; }
+.cutlayer { position: absolute; left: 0; right: 0; top: 96px; z-index: 6; pointer-events: none; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.cutin { pointer-events: auto; display: flex; align-items: center; gap: 12px; margin-left: 0; padding: 8px 22px 8px 8px; border-radius: 0 40px 40px 0; background: linear-gradient(90deg, #1d1a33f2, #2b2550f2); border: 1px solid #6d5fe0; border-left: 0; box-shadow: 0 6px 22px #000a; color: #fff; animation: cutIn .45s cubic-bezier(.2,.9,.3,1) both; cursor: pointer; }
+.cutin.awake { background: linear-gradient(90deg, #3a1618f2, #5a2a1ef2); border-color: #ff9a5c; box-shadow: 0 6px 26px #ff6a2a66; }
+.cutin.out { animation: cutOut .38s ease-in both; }
+.cutin img, .cutin .cut-noimg { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; object-position: top; border: 2px solid #b9adff; flex: none; background: #2a2a38; display: flex; align-items: center; justify-content: center; font-size: 26px; }
+.cutin.awake img { border-color: #ffb27a; }
+.cutin .cut-t { display: flex; flex-direction: column; line-height: 1.25; }
+.cutin .cut-t small { font-size: 12px; color: #cfc8ff; letter-spacing: .04em; }
+.cutin.awake .cut-t small { color: #ffd0b0; }
+.cutin .cut-t b { font-size: 19px; }
+@keyframes cutIn { from { transform: translateX(-110%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cutOut { to { transform: translateX(-110%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cutin, .cutin.out { animation: none; } }
+@media (min-width: 900px) { .cutlayer { top: 104px; } .pp-sky { padding: 6px 22px; font-size: 13.5px; } }
+
 /* ✨ 연출 (화면 연출 설정 gbFx 로 끌 수 있어요: html[data-fx=off]) */
 .wm-time { max-width: 100%; display: flex; align-items: center; gap: 8px; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px 4px 4px; margin-bottom: 6px; box-shadow: var(--wm-shadow); backdrop-filter: blur(8px); font-size: 13px; }
 .wm-time input { width: 130px; min-width: 0; accent-color: var(--accent); }
