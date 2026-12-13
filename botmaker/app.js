@@ -4103,8 +4103,14 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, `"${p.title}"에서 확정한 것 중 메인 봇(${b.name})에 넣을 것만 체크하세요. 인물은 로어북·외형 태그·얼굴/전신 그림까지, 장비는 도감으로 들어가요. 넣기 전 상태는 🕘 버전 기록에 남아요.`),
       ok.map((x) => h('label', { class: 'diff row', style: { gap: '6px', alignItems: 'center' } }, chk(x), h('span', { class: 'grow' }, `${DEX_KIND[x.e.kind][0]} ${x.e.name}`, h('div', { class: 'hint', style: { margin: 0 } }, clip(x.e.text.replace(/\s+/g, ' '), 70))))),
       h('div', { class: 'row', style: { gap: '6px', marginTop: '10px' } },
-        h('button', { class: 'btn primary', onclick: async () => {
-          await addVersion(b, `✨ "${p.title}" 새로 생김 보내기 전`).catch(() => {});
+        h('button', { class: 'btn primary', onclick: async (ev) => {
+          const btn = ev.currentTarget; if (btn.disabled) return;
+          btn.disabled = true; btn.replaceChildren(h('span', { class: 'spin' }), ' 넣는 중…');
+          const fail = (er) => { console.error(er); btn.disabled = false; btn.replaceChildren('메인 봇에 넣기'); toast('⚠️ 메인 봇에 못 넣었어요: ' + (er && er.message || er), 9000); };
+          try {
+          toast('🧩 메인 봇에 넣는 중… (그림이 많으면 조금 걸려요)', 20000);
+          // 그림이 많은 봇은 버전 기록(전체 복사)이 오래 걸려요. 6초가 넘으면 기다리지 않고 진행해요 (복사는 뒤에서 계속돼요)
+          await Promise.race([addVersion(b, `✨ "${p.title}" 새로 생김 보내기 전`).catch((er) => console.warn('버전 기록 실패', er)), new Promise((res) => setTimeout(res, 6000))]);
           const t = itemsOf(b); const names = []; let nImg = 0;
           for (const { e, on } of ok) {
             if (!on) continue;
@@ -4135,6 +4141,7 @@ async function playScreen(p, fresh) {
           touch(); await saveNow(); await playSave(p); redraw(); close();
           toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
           if (dexRefresh) dexRefresh(); if (host.isConnected) status();
+          } catch (er) { fail(er); }
         } }, '메인 봇에 넣기'),
         h('button', { class: 'btn', onclick: () => close() }, '취소')));
   };
@@ -6241,9 +6248,9 @@ function drawAllSheet() {
 const VER_MAX = 20;
 const verKey = (id) => 'ver:' + id;
 async function addVersion(b, label) {
+  const snap = structuredClone(b); // 부른 순간의 모습을 바로 떠 둬요 (기다리는 동안 봇이 바뀌어도 그 전 모습이 남게)
   const list = (await db.getKv(verKey(b.id))) || [];
   const last = list[0];
-  const snap = structuredClone(b);
   const sig = JSON.stringify({ ...snap, images: snap.images.map((i) => i.id), updated: 0 });
   if (last && last.sig === sig) return false;
   list.unshift({ at: Date.now(), label, sig, bot: snap });
