@@ -616,6 +616,7 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - 봇 설정 로어북에 이미 있는 고정 설정(외모·과거 등)은 되풀이하지 말고, 이야기에서 새로 생기거나 바뀐 것만 적어.
 - 대화에 실제로 나온 것만 적어. 추측·앞일 지어내기 금지.
 - keys: 대화에서 그 문서를 부를 때 쓰는 말(정식 이름, 이름만, 별명). 2~4개.
+- kind: 사람이면 person, 괴물·몬스터·마물·이형(사람이 아닌 적·생물)이면 monster, 장소 place, 물건 thing, 세력·단체 faction, 사건 event.
 - 문서를 지워야 하면(잘못 만든 것) {"name":"...","delete":true}.
 3) "events": 이번 대화에서 실제로 일어난 일을 시간순 한 줄씩(누가·무엇을·결과). 사소한 잡담은 빼고 1~4줄.
 "참고용 앞 대화"는 맥락 파악용이야. 거기 나온 일은 이미 기록됐으니 다시 적지 마. 사용자의 요청·바람은 실제로 일어나기 전엔 사건이 아니야.
@@ -639,7 +640,7 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 12) "threads": 앞으로 풀려야 할 복선·떡밥·미해결 질문이 이번에 새로 생겼을 때만 한 줄씩(누가 무엇을 숨기거나 찾는 중인지, 아직 설명 안 된 이상한 일, 지켜지지 않은 약속). 이미 "열린 떡밥" 목록에 있는 것은 다시 적지 마. 소소한 궁금증은 빼고 이야기의 큰 줄기와 닿는 것만. "threadsDone": "열린 떡밥" 목록의 번호 중 이번 대화에서 풀린 것(답이 나왔거나 약속이 지켜졌거나 더는 의미가 없어진 것)의 번호 배열. 없으면 빈 배열.
 13) cast의 "voice": 그 인물의 말투를 가장 잘 보여 주는 한 줄(예: "투박한 반말, 혼잣말 많음. '…먹어.'"). 봇 로어북에 말투가 이미 적힌 인물은 비우고, 이야기에서 새로 나온 인물이거나 말투가 달라진 인물만 적어. 대화에 실제로 나온 말투만(지어내지 마).
 - 사용자 줄이 🎬 로 시작하면 사용자의 말이 아니라 작가가 세계에 던진 사건이야. 실제로 일어난 만큼만 사건으로 적어.
-JSON만 답해: {"facts":[{"kind":"death","text":"","who":[""]}],"threads":[""],"threadsDone":[],"rels":[{"a":"","b":"","label":"","why":""}],"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","mood":"","depth":"","voice":""}],"items":[{"name":"","type":"장비","grade":"","owner":"","effect":"","desc":""}],"itemMoves":[{"item":"","from":"","to":""}],"sites":[{"kind":"portal","name":"","where":"","note":"","state":""}],"places":[{"where":"","real":true,"lat":0,"lng":0,"zoom":13,"q":""}],"looks":[{"name":"한도윤","age":{"ko":"","tags":""},"ageName":"","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","held":{"ko":"","tags":""},"temp":{"ko":"","tags":""}}]}`;
+JSON만 답해: {"facts":[{"kind":"death","text":"","who":[""]}],"threads":[""],"threadsDone":[],"rels":[{"a":"","b":"","label":"","why":""}],"now":"...","wiki":[{"name":"한도윤","kind":"person|monster|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","mood":"","depth":"","voice":""}],"items":[{"name":"","type":"장비","grade":"","owner":"","effect":"","desc":""}],"itemMoves":[{"item":"","from":"","to":""}],"sites":[{"kind":"portal","name":"","where":"","note":"","state":""}],"places":[{"where":"","real":true,"lat":0,"lng":0,"zoom":13,"q":""}],"looks":[{"name":"한도윤","age":{"ko":"","tags":""},"ageName":"","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","held":{"ko":"","tags":""},"temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
@@ -835,8 +836,16 @@ export const PLAY_DUEL_SYSTEM = `너는 액션 소설가이자 냉정한 전투 
 - 말은 "큰따옴표", 속생각은 '작은따옴표'. 본문은 문단 6~10개, 문단 사이에 빈 줄.
 JSON만 답해: {"title":"짧은 대결 제목","place":"싸운 곳","analysis":{"A이름":"싸우기 전 강점·약점·노릴 수 한두 문장","B이름":"..."},"text":"전투 장면 본문","winner":"이긴 사람 이름 또는 무승부","result":"어떻게 끝났는지 한 줄","aftermath":{"A이름":"싸운 뒤 상태 한 줄","B이름":"..."}}`;
 
+export const PLAY_DEX_LOOK_SYSTEM = `너는 롤플레이에 새로 나온 인물·괴물의 겉모습을 그림 AI(Danbooru 태그 방식)용으로 정리하는 사람이야. 이야기 위키 문서와 줄거리를 보고, 이 인물을 매번 같은 얼굴로 그릴 수 있게 "기준 외형"을 만들어.
+- 글에 나온 외모(머리색·머리 모양·눈색·체형·나이대·특징·흉터·장신구)는 그대로 태그로. 글에 없는 부분은 이 세계관에 어울리게 정하되, 눈에 띄는 특징 하나는 꼭 넣어(알아보기 쉽게).
+- appearance: 영어 태그, 쉼표로. 성별·인원(1girl/1boy)·나이대로 시작. 옷은 넣지 마. 괴물이면 no humans, 몸의 모양·질감·색·크기·눈·이빨·팔다리 등 생김새만.
+- outfit: 평소 입는 옷·장비 태그(괴물이면 빈 문자열). 무기가 있으면 하나만 이름 붙여서.
+- ko: 한국어로 생김새를 두세 문장(쓰는 사람이 확인하는 용).
+- 성적인 묘사 금지. 추측으로 이야기를 더 지어내지 마.
+JSON만 답해: {"ko":"","appearance":"","outfit":""}`;
+
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
 setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
-setRole('side', PLAY_REVIEW_SYSTEM);
+setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);

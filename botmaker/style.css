@@ -960,3 +960,5 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 }
 .wk-ac.none { opacity: .75; border-style: dashed; }
 .wk-ac.none .aico { filter: grayscale(.8); }
+.dex-th { width: 56px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; background: var(--line); }
+.dex-card .row { flex-wrap: wrap; }
