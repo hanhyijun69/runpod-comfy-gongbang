@@ -94,6 +94,8 @@ select backup.restore_plays('d-2026-12-13', '<bot id>'); -- 그 봇의 플레이
 ```
 복원하면 `edited_by='restore'`, `updated=지금` 이라 앱이 다음에 열 때/60초마다 받아 가요(앱은 받기 전 상태를 "☁️ 받기 전" 버전으로 남겨요).
 복원이 마음에 안 들면 `restore_bot('pre-restore-…', id)` 로 직전으로 되돌려요.
+
+**앱에서 직접**: ⚙ 설정 → ☁️ 클라우드 저장 → "🛟 백업에서 되살리기". 백업 목록(자동·이름 붙인·되살리기 직전)에서 봇을 고르고 "글+그림" 또는 "플레이 이야기"를 되살려요(되돌리기 전 확인창). 창구 RPC 두 개(코드 필요, `backup` 스키마는 그대로 안 열려 있어요): `bm_backup_list(p_code)` → `{now:[…], snaps:[{label,at,bots:[{id,name,lore,images,plays,turns}]}]}`, `bm_backup_restore(p_code,p_label,p_bot,p_what 'bot'|'plays')`. 봇과 플레이는 **따로 한 번씩** 불러요(같은 트랜잭션이면 now() 가 같아 `pre-restore-…` 이름이 겹쳐요). 이 SQL 은 실제 DB 에서 시험 봇으로 확인했어요(되돌린 뒤 롤백).
 삭제된 이미지가 아직 `blob_store` 에 있으면 그대로 되살아나요.
 기존 수동 백업(`backup_botmaker_*_20261213`, public 스키마, RLS 켬)은 그대로 둬요.
 

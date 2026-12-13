@@ -226,6 +226,9 @@ export async function sync(s, db, { onBefore, onProgress } = {}) {
 }
 
 export const backupStatus = (s) => rpc(s, 'bm_backup_status', {});
+// 🛟 백업에서 되살리기: 백업 목록, 그리고 봇 글·그림 / 플레이 이야기 되살리기 (서버가 되살리기 직전 상태를 'pre-restore-…' 로 먼저 저장해요)
+export const backupList = (s) => rpc(s, 'bm_backup_list', {});
+export const backupRestore = (s, label, botId, what) => rpc(s, 'bm_backup_restore', { p_label: label, p_bot: botId, p_what: what });
 
 export async function check(s) {
   await rpc(s, 'bm_list', {});
