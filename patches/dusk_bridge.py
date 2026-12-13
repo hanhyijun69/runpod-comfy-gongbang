@@ -534,6 +534,23 @@ def register(server) -> None:
             composition = _clean(body.get("composition"))
             supplement = _clean(body.get("supplement"))
             negative = _clean(body.get("negative"))
+            # style_preset: 공방 그림체(이름 또는 id)의 태그·부정 태그·style_loras.json LoRA 를 장면에 얹는다.
+            # 그 그림체에 LoRA 가 적혀 있으면 프리셋의 그림체 LoRA 는 빼고(Turbo 만 남김) 그 LoRA 로 바꾼다.
+            style_name = str(body.get("style_preset") or "").strip()
+            style_extra: list[dict] = []
+            if style_name:
+                preset_s = find_style(style_name)
+                if preset_s:
+                    plus, minus = apply_style({}, {}, style_name)
+                    if plus:
+                        setup = _clean(", ".join([", ".join(plus), setup] if setup else plus))
+                    if minus:
+                        negative = _clean(", ".join([negative, ", ".join(minus)] if negative else minus))
+                    style_extra = style_loras(preset_s)
+                    if style_extra and not body.get("style_lora_mode"):
+                        body["style_lora_mode"] = "replace"
+                else:
+                    print(f"[DUSK] 장면 그림체 '{style_name}' 를 찾지 못했어요", flush=True)
             positive = (f"[NAME]\n{', '.join(names)}\n[SETUP]\n{setup}\n"
                         f"[CHAR]\n{' | '.join(c['positive'] for c in chars)}\n[SUPPLEMENT]\n{supplement}")
             prompt_data = {
@@ -553,15 +570,17 @@ def register(server) -> None:
             snapshot = server._capture_illustration_runtime_snapshot(config, workshop="illustration")
             # 그림체 LoRA 는 인물별로 걸면 다중 인물 샘플러가 거부한다(Spatial LoRA). 장면 전체 공통
             # LoRA(모델 프리셋의 STYLE_LORA_DATA)로 이 요청에만 얹는다. 공방 설정은 바꾸지 않는다.
-            style_loras = [
+            scene_loras = [
                 {"lora_path": str(x["lora_path"]), "str": float(x.get("str", x.get("strength", 0.5))),
                  "BASE": str(x.get("BASE") or "anima"), "trigger": str(x.get("trigger") or "")}
                 for x in (body.get("style_loras") or [])
                 if isinstance(x, dict) and isinstance(x.get("lora_path"), str)
                 and re.fullmatch(r"[A-Za-z0-9_.\- /]{1,200}\.safetensors", x["lora_path"])]
+            have_l = {l["lora_path"] for l in scene_loras}
+            scene_loras += [l for l in style_extra if l["lora_path"] not in have_l]
             # style_lora_mode "replace": 프리셋의 그림체 LoRA(애니 스크린샷풍 등)를 빼고 속도용 Turbo 만 남긴 뒤 얹는다.
             replace = str(body.get("style_lora_mode") or "add") == "replace"
-            if style_loras:
+            if scene_loras:
                 preset = snapshot["illustration_model_preset"] = json.loads(
                     json.dumps(snapshot.get("illustration_model_preset") or {}))
                 for entry in (preset.get("workflows") or {}).values():
@@ -575,7 +594,7 @@ def register(server) -> None:
                         data["list"] = [i for i in data.get("list") or []
                                         if isinstance(i, dict) and "turbo" in str(i.get("lora_path", "")).lower()]
                     have = {str(i.get("lora_path")) for i in data.setdefault("list", []) if isinstance(i, dict)}
-                    data["list"] += [l for l in style_loras if l["lora_path"] not in have]
+                    data["list"] += [l for l in scene_loras if l["lora_path"] not in have]
             server.register_and_enqueue_illustration(
                 prompt_id=pid, prompt_data=prompt_data, raw_body=raw_body,
                 label=f"Dusk 장면: {', '.join(names)}", client_id="dusk", save_node_id="3",
