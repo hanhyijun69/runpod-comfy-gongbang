@@ -2232,7 +2232,7 @@ async function testChat() {
     const block = async (idx, role) => {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
-      if (role !== 'user') { try { readify(body, rd, b); } catch (e) { console.warn('읽기 모양 실패', e); } }
+      if (role !== 'user') { try { readify(body, rd, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); } }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx < 0 && greets.filter(Boolean).length > 1 && !msgs.length) {
         const go = (d) => async () => { do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); draw(); };
@@ -2921,7 +2921,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 [data-gb="뉴스"]::after,[data-gb="속보"]::after{content:'기사 전문 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
 [data-gb="게시판"]::after{content:'게시글 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -2939,11 +2939,15 @@ function readCss(r, dialog) {
 .body>.scene:first-child{margin-top:0;padding-top:0;border-top:0}
 .scene .t{font-variant-numeric:tabular-nums;letter-spacing:.02em;color:#a9a3c9;font-weight:700} .scene .pl{padding:1px 9px;border-radius:999px;background:#2b2550;color:#b9adff;border:1px solid #4a4470}
 .ln{display:block} .ln.say{margin:.3em 0;padding-left:.65em;border-left:3px solid ${dialog}66}
+.spk{display:inline-block;margin-right:.55em;padding:0 8px;border-radius:999px;font-size:.74em;font-weight:700;line-height:1.7;vertical-align:.12em;color:#17171d;background:var(--sc,#b9adff)}
+.ln.sfx{margin:.5em 0;text-align:center;font-weight:800;font-size:1.35em;letter-spacing:.12em;color:#fff !important}
+.ln.big{margin:.7em 0;padding:6px 12px;text-align:center;font-weight:800;border-top:1px solid #4a4470;border-bottom:1px solid #4a4470;background:#211f33}
+.ln.sys{margin:.55em 0;padding:7px 12px;border:1px solid #3f6d8f;border-radius:8px;background:#14232f;color:#a9d6f5 !important;font-size:.92em;font-family:ui-monospace,Menlo,Consolas,monospace}
 .chatbox{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:.55em 0;padding:8px 10px;border-radius:12px;background:#1a1a23;border:1px solid #2e2e3c}
 .cb{max-width:94%;padding:3px 12px;border-radius:4px 14px 14px 14px;background:#2d2d3c;font-size:.92em;line-height:1.55;color:#dcdcf0}`;
 }
 // 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
-function readify(body, r, b) {
+function readify(body, r, b, names = []) {
   const wrap = buzzWrapOf(body);
   const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote');
   const when = (t) => { try { const c = K.calOf(b); return c && /D\s*\+\s*\d+/i.test(t) ? K.fmtWhen(c, t, { keepD: false }) : t; } catch { return t; } };
@@ -2968,26 +2972,56 @@ function readify(body, r, b) {
       if (!pEl.textContent.trim() && !pEl.querySelector('img,mark')) pEl.replaceWith(head); else pEl.before(head);
     }
   }
-  if (r.bubble || r.say) {
+  if (r.bubble || r.say || r.fx) {
+    const nm = [...new Set(names.filter((x) => x && x.length >= 2))].sort((x, y) => y.length - x.length);
+    // 이름 찾기: 이름 전체 또는 (한국 이름이면) 성을 뺀 이름. 글 안에서 가장 앞에 나온 사람
+    const findName = (t) => {
+      let best = null;
+      for (const n of nm) {
+        const keys = [n]; if (/^[가-힣]{3}$/.test(n)) keys.push(n.slice(1)); else if (/\s/.test(n)) keys.push(...n.split(/\s+/).filter((k) => k.length >= 2));
+        for (const k of keys) { const i = t.indexOf(k); if (i >= 0 && (!best || i < best.i)) best = { n, i }; }
+      }
+      return best && best.n;
+    };
+    const hue = (n) => { let x = 0; for (const c of n) x = (x * 137 + c.charCodeAt(0) * 53) % 360; return x; };
+    const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
+    const SFX = /^[…\-—~ㅡ]*[가-힣A-Za-z]{1,6}[가-힣A-Za-z\-—~… ]{0,6}[!?]+[!?…]*$/;
+    const kind = (x) => {
+      const t = plain(x);
+      if (r.bubble && /^[—–]\s*\S/.test(t)) return 'chat';
+      if (r.say && /^<mark risu-mark="quote2"/.test(x)) return 'say';
+      if (r.fx) {
+        if (/^\[[^\]]{2,}\]$/.test(t) && !/^\[(시기|장소)/.test(t)) return 'sys';
+        if (/^<(strong|b)>[\s\S]*<\/\1>$/.test(x) && t.length <= 60) return 'big';
+        if (t.length <= 14 && SFX.test(t) && !/[“"‘']/.test(t)) return 'sfx';
+      }
+      return '';
+    };
     for (const pEl of body.querySelectorAll('p')) {
       if (skip(pEl)) continue;
       const parts = pEl.innerHTML.split(/<br\s*\/?>\s*/i).map((x) => x.trim()).filter(Boolean);
-      const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
-      const kind = (x) => (r.bubble && /^[—–]\s*\S/.test(plain(x)) ? 'chat' : r.say && /^<mark risu-mark="quote2"/.test(x) ? 'say' : '');
-      if (!parts.some(kind)) continue;
+      const kinds = parts.map(kind);
+      if (!kinds.some(Boolean)) continue;
       if (parts.some((x) => (x.match(/<mark/g) || []).length !== (x.match(/<\/mark>/g) || []).length)) continue;
       const out = [];
       let box = null;
-      for (const x of parts) {
-        const k = kind(x);
+      parts.forEach((x, i) => {
+        const k = kinds[i];
         if (k === 'chat') {
           if (!box) { box = h('span', { class: 'chatbox' }); out.push(box); }
           const sp = h('span', { class: 'cb' }); sp.innerHTML = x.replace(/^(\s*(?:<[^>]+>)*)[—–]\s*/, '$1'); box.append(sp);
         } else {
           box = null;
-          const sp = h('span', { class: 'ln' + (k === 'say' ? ' say' : '') }); sp.innerHTML = x; out.push(sp);
+          const sp = h('span', { class: 'ln' + (k ? ' ' + k : '') }); sp.innerHTML = x;
+          if (k === 'say' && r.name && nm.length) {
+            // 대사 뒤에 붙은 글 → 앞 줄 → 다음 줄 순서로 말한 사람을 짐작해요 (없으면 이름표를 안 달아요)
+            const after = x.replace(/^[\s\S]*?<\/mark>/, '');
+            let who = findName(plain(after)) || (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1])) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1])) : null);
+            if (who) sp.prepend(h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 70% 78%)` } }, who));
+          }
+          out.push(sp);
         }
-      }
+      });
       pEl.replaceChildren(...out);
     }
   }
@@ -3000,7 +3034,7 @@ function readControls(onChange) {
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, READ_OPTS[k].map((t, i) => h('button', { class: 'btn small' + (readOf()[k] === i ? ' primary' : ''), onclick: () => set(k, i) }, t))));
   const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
-    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'),
+    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
   draw();
