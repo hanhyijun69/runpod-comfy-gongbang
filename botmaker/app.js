@@ -4362,9 +4362,9 @@ async function playScreen(p, fresh) {
   // 어긋나면 이유를 반영해 딱 한 번만 다시 그려요. 글 답은 기다리지 않고, 삽화 쪽 뒤에서만 돌아요. 그림 한 장당 검수 1번(다시 그린 그림까지 최대 2번).
   const shotCtx = new WeakMap(); // 삽화 → { sh, cast, scene } (다시 그릴 때 써요. 저장은 안 해요)
   // 🧪 실험: 서술형(이름: 외형) 보강. 기본 꺼짐
-  const proseOn = () => { const v = p.opts.illustProse; return v === undefined ? state.settings.illustProse === true : !!v; };
+  const proseOn = () => { const v = p.opts.illustProse; return v === undefined ? state.settings.illustProse !== false : !!v; };
   const proseOpt = () => h('div', { style: { margin: '4px 0' } },
-    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: proseOn(), onchange: async (e) => { p.opts.illustProse = e.target.checked; state.settings.illustProse = e.target.checked; saveSettings(); await playSave(p); } }), ' 🧪 실험: 서술형 연출 보강 ("이름: 외형" 문장을 태그 뒤에 덧붙여요)'),
+    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: proseOn(), onchange: async (e) => { p.opts.illustProse = e.target.checked; state.settings.illustProse = e.target.checked; saveSettings(); await playSave(p); } }), ' ✍️ 서술형 연출 보강 ("이름: 외형" 영어 문장을 태그 뒤에 덧붙여요 — 다인물·물/괴물 장면 찐빠가 줄어요. 기본 켜짐)'),
     h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '꺼 두면 지금 방식 그대로예요. 켜면 사람+괴물이 한 몸이 되거나 두 사람이 섞이는 문제가 줄어드는지 시험하는 기능이에요. 그림당 AI 호출 횟수는 같아요.'));
   const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? state.settings.illustReview !== false : !!v; };
   const reviewOpt = () => {
