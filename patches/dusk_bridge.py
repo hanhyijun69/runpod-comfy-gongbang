@@ -551,6 +551,25 @@ def register(server) -> None:
             config = json.loads(json.dumps(server.app_config))
             config["bot_selected"] = bot
             snapshot = server._capture_illustration_runtime_snapshot(config, workshop="illustration")
+            # 그림체 LoRA 는 인물별로 걸면 다중 인물 샘플러가 거부한다(Spatial LoRA). 장면 전체 공통
+            # LoRA(모델 프리셋의 STYLE_LORA_DATA)로 이 요청에만 얹는다. 공방 설정은 바꾸지 않는다.
+            style_loras = [
+                {"lora_path": str(x["lora_path"]), "str": float(x.get("str", x.get("strength", 0.5))),
+                 "BASE": str(x.get("BASE") or "anima"), "trigger": str(x.get("trigger") or "")}
+                for x in (body.get("style_loras") or [])
+                if isinstance(x, dict) and isinstance(x.get("lora_path"), str)
+                and re.fullmatch(r"[A-Za-z0-9_.\- /]{1,200}\.safetensors", x["lora_path"])]
+            if style_loras:
+                preset = snapshot.get("illustration_model_preset") or {}
+                for entry in (preset.get("workflows") or {}).values():
+                    fields = entry.setdefault("fields", {}) if isinstance(entry, dict) else None
+                    if fields is None:
+                        continue
+                    data = fields.get("STYLE_LORA_DATA")
+                    if not isinstance(data, dict):
+                        data = fields["STYLE_LORA_DATA"] = {"list": []}
+                    have = {str(i.get("lora_path")) for i in data.setdefault("list", []) if isinstance(i, dict)}
+                    data["list"] += [l for l in style_loras if l["lora_path"] not in have]
             server.register_and_enqueue_illustration(
                 prompt_id=pid, prompt_data=prompt_data, raw_body=raw_body,
                 label=f"Dusk 장면: {', '.join(names)}", client_id="dusk", save_node_id="3",
