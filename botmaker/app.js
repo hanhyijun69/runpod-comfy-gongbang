@@ -3813,6 +3813,16 @@ async function playScreen(p, fresh) {
       sh.scene = String(sh.scene).replace(/\b(cowboy shot|upper body|close-up|portrait|bust)\b,?\s*/gi, '') + ', full body, from above, high angle, looking down';
       sh.size = 'landscape';
     }
+    // 동물이 others에 들어왔으면 사람 수가 늘어나 그림이 틀어져요 → 장면 태그로 옮겨요
+    if (Array.isArray(sh.others)) {
+      const ANIMAL = /\b(dog|puppy|poodle|cat|kitten|bird|crow|pigeon|horse|animal|fox|wolf|rabbit)\b/i; const HUMAN = /\b(boy|girl|man|woman|male|female|child|person|people|elderly|soldier|1other)\b/i;
+      const pets = sh.others.filter((o) => o && ANIMAL.test(String(o.appearance || '')) && !HUMAN.test(String(o.appearance || '')));
+      if (pets.length) {
+        sh.others = sh.others.filter((o) => !pets.includes(o));
+        sh.scene = [sh.scene, ...pets.map((o) => [o.appearance, o.outfit].filter(Boolean).join(', '))].filter(Boolean).join(', ');
+        if (!sh.others.length) sh.composition = '';
+      }
+    }
     sh.thing = thing;
     return sh;
   };

@@ -704,7 +704,7 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 4) 부분 태그가 옆 인물에 붙음: 괴물의 다리·팔·입은 "그것이 나오는 곳"과 한 태그로(위 구도 사전). 인물 몸에 붙으면 안 되는 부분은 negative에 "legs on back, backpack" 처럼 써.
 5) 사람 수: 그림에 나올 사람 수를 정확히 정해(중심 + others). 목록 밖 군중·구경꾼·무리는 그리지 말고 caption에도 쓰지 마. 사람이 많은 장면은 중심 3명만 그리고 나머지는 멀리 흐린 배경으로.
 6) 손·소품 개수: 한 사람이 손에 든 것은 하나씩, 어느 손인지 분명히(holding X in right hand). 장면 글에 없는 소품(우산·가방·무기)은 넣지 마. 두 자루·한 자루는 negative로 반대쪽을 막아.
-7) 아이·노인·동물(목록에 없는 사람): 나이대와 체형을 태그로(child, small body, short height, round face / elderly, hunched), 입은 옷은 글에 적힌 색·종류를 그대로 구체적으로(예: "green pajama pants, padded jacket with hood") — 평범한 옷으로 얼버무리지 마. 글에 옷이 없으면 그 시기·장소에 맞는 구체 옷을 하나 정해. 동물은 종·털색·크기를 정확히(brown poodle).
+7) 아이·노인·동물(목록에 없는 사람): 나이대와 체형을 태그로(child, small body, short height, round face / elderly, hunched), 입은 옷은 글에 적힌 색·종류를 그대로 구체적으로(예: "green pajama pants, padded jacket with hood") — 평범한 옷으로 얼버무리지 마. 글에 옷이 없으면 그 시기·장소에 맞는 구체 옷을 하나 정해. 동물은 others에 넣지 말고(사람 수가 늘어나 그림이 이상해져) scene 태그에 종·털색·크기·위치로("1dog, small brown poodle, held in the boy's arms") 써.
 8) 시간·장소·날씨: 글 맨 앞의 [시기: …] [장소: …] 표기와 본문을 그대로 따라(오전 10시 → daytime, 한밤 → night, 실내/실외). 지어내지 마.
 9) 같은 사람 둘로·쌍둥이 얼굴: 한 사람은 한 번만. 여럿이 나올 때 각자 머리색·머리 길이·옷 색을 서로 다르게 분명히 써서 얼굴·옷이 섞이지 않게.
 10) 글자·말풍선: 대사를 말풍선이나 글자로 그리지 마(그림에 글자 없음).`;
