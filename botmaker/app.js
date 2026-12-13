@@ -6199,6 +6199,42 @@ const tiersOf = (b) => {
   return t;
 };
 const tierCrits = (t) => [t, ...t.more];
+// ---- 등급 세분화 (+ / −) ----
+// 줄 하나를 X+ / X / X− 로 쪼개요. 가운데 줄이 원래 이름을 그대로 가져서 이미 올려 둔 순위는 하나도 안 바뀌어요.
+// grp = 어느 큰 등급에 속하나, fine = + / − 줄 ("큰 등급만 보기"에서 접혀요)
+const tierShade = (hex, amt) => { const n = parseInt(String(hex).replace('#', ''), 16); if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex; const m = (v) => Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt)); return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => m(v).toString(16).padStart(2, '0')).join(''); };
+const TIER_LETTER_RE = /^(S{1,3}|[A-F])$/;
+const tierLetterOf = (r) => (TIER_LETTER_RE.test(r.name) ? r.name : TIER_LETTER_RE.test(r.sub || '') ? r.sub : '');
+function tierSplitFine(c) {
+  let n = 0;
+  c.rows = c.rows.flatMap((r) => {
+    const L = tierLetterOf(r);
+    if (!L || r.grp || r.fine) return [r];
+    n++;
+    r.grp = r.name;
+    const mk = (sg) => ({ name: `${r.name}${sg}`, color: tierShade(r.color, sg === '+' ? 0.28 : -0.14), ...(r.sub ? { sub: r.sub + sg } : {}), grp: r.name, fine: sg });
+    return [mk('+'), r, mk('-')];
+  });
+  return n;
+}
+function tierAddTop(c) {
+  const have = new Set(c.rows.map((r) => r.name));
+  const top = [];
+  for (const L of ['SSS', 'SS']) {
+    const base = { name: L, color: tierShade('#ff5f8f', L === 'SSS' ? -0.12 : 0), grp: L };
+    const mk = (sg) => ({ name: L + sg, color: tierShade(base.color, sg === '+' ? 0.28 : -0.14), grp: L, fine: sg });
+    top.push(...[mk('+'), base, mk('-')].filter((r) => !have.has(r.name)));
+  }
+  if (!have.has('측정 불가')) top.unshift({ name: '측정 불가', color: '#2b2838', sub: '∞' });
+  c.rows = [...top, ...c.rows];
+  return top.length;
+}
+function tierMergeFine(c) {
+  for (const r of c.rows.filter((x) => x.fine)) for (const v of Object.values(c.items)) if (v.tier === r.name) v.tier = r.grp;
+  c.rows = c.rows.filter((r) => !r.fine);
+  c.rows.forEach((r) => delete r.grp);
+}
+const tierHasFine = (c) => c.rows.some((r) => r.fine);
 const tierShort = (c) => String(c.title || '').replace(/\s*\([^)]*\)\s*$/, '') || c.title;
 const tierRowLabel = (r) => (r.sub ? `${r.name}(${r.sub})` : r.name);
 // 티어에 오를 이름들: 로어북 인물 + 손으로 올린 다른 항목(몬스터 등)
@@ -6287,10 +6323,15 @@ function tierView() {
   };
   const save = () => { syncTierLore(b); touch(); };
   const rowOk = (n) => c.items[n] && c.rows.some((r) => r.name === c.items[n].tier);
+  const coarse = !!tierUi.coarse && tierHasFine(c);
+  const viewRows = coarse ? c.rows.filter((r) => !r.fine) : c.rows;
+  const rowNames = (r) => (coarse ? c.rows.filter((x) => x.name === r.name || x.grp === r.name).map((x) => x.name) : [r.name]);
+  const inRow = (n, r) => c.items[n] && rowNames(r).includes(c.items[n].tier);
+  const fineTag = (n) => { const v = c.items[n]; const r = coarse && v && c.rows.find((x) => x.name === v.tier && x.fine); return r ? r.fine : ''; };
   let dragName = null;
   const chip = (n) => {
     const v = c.items[n];
-    const el = h('div', { class: 'tchip', draggable: 'true', title: v && v.note || '', onclick: () => chipSheet(n) }, faceOf(n), h('span', { class: 'tn' }, n));
+    const el = h('div', { class: 'tchip', draggable: 'true', title: v && v.note || '', onclick: () => chipSheet(n) }, faceOf(n), h('span', { class: 'tn' }, n), fineTag(n) && h('b', { class: 'tfine' }, fineTag(n) === '+' ? '＋' : '－'));
     el.addEventListener('dragstart', () => { dragName = n; });
     return el;
   };
@@ -6344,7 +6385,13 @@ function tierView() {
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn small', onclick: () => { c.rows.push({ name: `${c.rows.length + 1}`, color: TIER_MORE_COLORS[c.rows.length % TIER_MORE_COLORS.length] }); save(); draw(); } }, '+ 줄'),
         h('button', { class: 'btn small', title: '줄 옆 작은 글자를 위에서부터 S, A, B … 로 채워요', onclick: () => { const L = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']; c.rows.forEach((r, i) => { r.sub = L[i] || ''; }); save(); draw(); } }, '작은 글자 S~F 채우기'),
-        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기')),
+        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기'),
+      h('label', { class: 'f' }, '등급 잘게 나누기 (+ / −)'),
+      h('p', { class: 'hint' }, 'S·A·B…를 S+ / S / S− 처럼 3칸으로 쪼개요. 지금 올려 둔 순위는 그대로(가운데 칸) 있어요.'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn small', onclick: () => { snapshot(); const n = tierSplitFine(c); save(); draw(); toast(n ? `${n}개 등급을 +/− 로 나눴어요` : '나눌 등급(S·A·B·C·D·E·F)이 없거나 이미 나눴어요'); } }, '± 로 쪼개기'),
+        h('button', { class: 'btn small', onclick: () => { snapshot(); const n = tierAddTop(c); save(); draw(); toast(n ? `S 위에 ${n}칸을 더했어요 (SS·SSS·측정 불가)` : '이미 있어요'); } }, 'S 위로 SS·SSS·측정불가'),
+        tierHasFine(c) && h('button', { class: 'btn small', onclick: () => { snapshot(); tierMergeFine(c); save(); draw(); toast('+/− 를 합쳤어요 (순위는 가운데 등급으로)'); } }, '다시 합치기')),
       c !== t && h('button', { class: 'btn small danger', style: { marginTop: '14px' }, onclick: () => { if (!confirm(`"${tierShort(c)}" 기준을 지울까요? 이 기준의 순위도 같이 지워져요`)) return; snapshot(); t.more.splice(t.more.indexOf(c), 1); tierUi.crit = 0; save(); close(); } }, '이 기준 지우기'));
     onClose(redraw);
   };
@@ -6418,13 +6465,14 @@ function tierView() {
     stickUnderBar(h('div', { class: 'thead' }, h('div', { class: 'ttitle' }, `🏆 ${c.title}`),
       h('div', { class: 'tdesc' + (c.desc ? '' : ' none'), onclick: rowSheet }, c.desc || '이 기준이 무엇을 재는지 한 줄로 적어 두면 보기 쉬워요 (눌러서 적기)'))),
     h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
-      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '기준·줄 고치기'), h('button', { class: 'btn small', onclick: groupSheet }, '무리 나누기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
+      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '기준·줄 고치기'),
+      tierHasFine(c) && h('button', { class: 'btn small' + (coarse ? ' on' : ''), title: 'S+ S S− 를 S 하나로 묶어서 봐요', onclick: () => { tierUi.coarse = !coarse; redraw(); } }, coarse ? '＋/－ 펼쳐 보기' : '큰 등급만 보기'), h('button', { class: 'btn small', onclick: groupSheet }, '무리 나누기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
     allCast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
     h('div', { class: 'tside' }, h('span', {}, `↑ ${tierShort(c)} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
-      c.rows.map((r) => h('div', { class: 'trow' + (cast.some((n) => c.items[n] && c.items[n].tier === r.name) ? '' : ' tempty') },
+      viewRows.map((r) => h('div', { class: 'trow' + (cast.some((n) => inRow(n, r)) ? '' : ' tempty') },
         h('div', { class: 'tlabel', style: { background: r.color } }, h('span', { class: 'tl-in' }, h('span', { style: { fontSize: lblSize(r) } }, r.name), r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
-        zone(r.name, cast.filter((n) => c.items[n] && c.items[n].tier === r.name).map(chip))))),
+        zone(r.name, cast.filter((n) => inRow(n, r)).map(chip))))),
     h('div', { class: 'tside' }, h('span', {}, `↓ ${tierShort(c)} 낮음`)),
     h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
     zone(null, unranked.map(chip)),
