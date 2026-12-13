@@ -151,7 +151,7 @@ def _items(body: dict) -> list[dict]:
                 w, h = _wh(None, None, s.get("size") or "")
                 raw.append({"key": f"{_name(o.get('name'), 'default')}|{_name(s.get('name'), '')}",
                             "outfit": o.get("name"), "scene": s.get("name"), "prompt": s.get("prompt") or "",
-                            "outfit_tags": o.get("tags") or "", "w": w, "h": h,
+                            "outfit_tags": o.get("tags") or "", "w": w, "h": h, "negative": s.get("negative") or "",
                             "seed": s.get("seed") if s.get("seed") not in (None, "") else body.get("seed")})
     items = []
     for n, x in enumerate(raw):
