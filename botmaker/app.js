@@ -4207,7 +4207,14 @@ async function playScreen(p, fresh) {
           for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (er) { console.warn('auto sync', er); } }
           touch(); await saveNow(); await playSave(p); redraw(); close();
           const newPeople = ok.filter((x) => x.on && x.e.kind === 'person').length;
-          toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록${newPeople ? ' · 새 인물의 ⏳ 시기(어린 시절·노년)는 카드의 ⏳ 시기 + 만들기로 채워요' : ''}`, newPeople ? 9000 : 6000);
+          toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록${newPeople ? ' · 새 인물의 ⏳ 시기(어린 시절·노년) 초안은 AI가 뒤에서 써 줘요 (그림은 안 그려요)' : ''}`, newPeople ? 9000 : 6000);
+          // 새 인물의 ⏳ 시기 초안을 뒤에서 자동으로 (보조 모델). 실패하면 카드의 ⏳ 시기 + 만들기로 직접 채우면 돼요
+          const fresh = ok.filter((x) => x.on && x.e.kind === 'person').map((x) => b.lore.find((l) => !groupIdOf(l) && dn(l.name) === dn(x.e.name))).filter((l) => l && !stagesOf(l).length);
+          if (fresh.length) (async () => {
+            let n = 0;
+            for (const l of fresh) { try { if (await genStages(b, l)) { n++; touch(); await saveNow(); } } catch (er) { console.warn('시기 초안', l.name, er); } }
+            toast(n ? `⏳ 새 인물 ${n}명의 시기 초안을 써 뒀어요. 카드의 ⏳ 칩에서 확인·고쳐 주세요` : '⏳ 시기 초안은 못 썼어요. 카드의 ⏳ 시기 + 만들기로 채워 주세요', 7000);
+          })();
           if (dexRefresh) dexRefresh(); if (host.isConnected) status();
           } catch (er) { fail(er); }
         } }, '메인 봇에 넣기'),
