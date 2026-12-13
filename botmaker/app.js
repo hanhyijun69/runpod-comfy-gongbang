@@ -2931,12 +2931,21 @@ async function playScreen(p, fresh) {
   };
   const SKETCH_TAGS = 'anime style, (sketchy lineart:1.1), loose lines, thin lines, (painterly:1.3), (soft painted shading:1.2), visible brush strokes, (muted colors:1.1), matte colors';
   const drawMulti = async (x, sh, cast, quiet) => {
-    const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => ({ o, who: cast.find((c) => c.name === String((o && o.who) || '').trim()) })).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who === y.who) === i).slice(0, 3);
-    if (people.length < 2 || !(await gb.supportsMulti(state.settings))) return false;
+    // 인물 목록에 없는 엑스트라(다친 군인·환자·아이 등)도 appearance가 있으면 한 사람으로 그려요. 적어도 한 명은 목록의 인물이어야 해요
+    const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => { const nm = String((o && o.who) || '').trim(); const who = cast.find((c) => c.name === nm); return who ? { o, who } : (o !== sh && nm && String(o.appearance || '').trim() ? { o, who: { name: nm, t: null, extra: true } } : { o, who: null }); }).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who.name === y.who.name) === i).slice(0, 3);
+    if (people.length < 2 || !people.some((y) => !y.who.extra) || !(await gb.supportsMulti(state.settings))) return false;
     x.who = people.map((y) => y.who.name).join(', '); x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60); x.multi = people.length;
     illStage(x, 1, `인물 ${people.length}명을 공방에 알려 주는 중`);
     const chars = [];
     for (const { o, who } of people) {
+      if (who.extra) { // 엑스트라: 대표 그림 없이 태그만 등록
+        const app = String(o.appearance || '').trim(); const fit = String(o.outfit || '').trim();
+        const name = 'X' + sceneId(who.name + '|' + app);
+        const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot; const done = (await db.getKv(key)) || {}; const sig = app + '|' + fit;
+        if (done[name] !== sig) { await gb.sceneCharacter(state.settings, { bot: sceneBot, name, tags: app, outfit: fit, aliases: [who.name] }); done[name] = sig; await db.setKv(key, done); }
+        chars.push({ name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
+        continue;
+      }
       const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
       const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
       const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
