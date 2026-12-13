@@ -2537,7 +2537,12 @@ async function playScreen(p, fresh) {
     const waits = all.filter((y) => y.state === 'wait');
     const done = all.length - waits.length;
     const cur = [...waits].sort((a, c) => (c.step || 0) - (a.step || 0))[0];
-    return { all, waits, done, cur, line: cur ? `삽화 ${done}/${all.length}장 완성 · ${illLine({ ...cur, t0: Math.min(...waits.map((y) => y.t0 || Date.now())) })}` : '' };
+    // 그림마다 지금 어디쯤인지 따로 세요: 그리는 중 / 공방 차례 대기 / 그 밖(장면 고르기·맡기기·받기)
+    const drawing = waits.filter((y) => y.stage === '공방에서 그리는 중' || (y.step || 0) >= 3).length;
+    const queued = waits.filter((y) => /^공방 대기/.test(y.stage || '')).length;
+    const sec = Math.max(0, Math.round((Date.now() - Math.min(...waits.map((y) => y.t0 || Date.now()))) / 1000));
+    const what = drawing ? `${drawing}장 그리는 중${queued ? ` · ${queued}장 차례 대기` : ''}` : queued ? `공방이 앞선 그림을 그리는 중 · ${queued}장 차례 대기` : cur ? (cur.stage || '준비하는 중') : '';
+    return { all, waits, done, cur, line: cur ? `삽화 ${done}/${all.length}장 완성 · ${what} · ${sec}초` : '' };
   };
   const illGroupBox = (at) => {
     const g = illGroup(at);
@@ -2545,7 +2550,7 @@ async function playScreen(p, fresh) {
     return h('div', { class: 'illwait', 'data-illg': String(at) },
       h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + g.line),
         h('button', { class: 'gsw stop', title: '남은 그림 그만 그리기', onclick: async () => { for (const x of g.waits) await cancelIll(x, true); await playSave(p); await draw(); status(); } }, '✕ 취소')),
-      h('div', { class: 'illsteps' }, g.all.map((_, i) => h('span', { class: i < g.done ? 'on' : i === g.done ? 'now' : '' }, i < g.done ? `${i + 1}장 ✓` : i === g.done ? `${i + 1}장 ${ILL_STEPS[g.cur.step || 0]}` : `${i + 1}장`))),
+      h('div', { class: 'illsteps' }, g.all.map((y, i) => h('span', { class: y.state !== 'wait' ? 'on' : (y.step || 0) >= 2 && !/^공방 대기/.test(y.stage || '') ? 'now' : '' }, y.state !== 'wait' ? `${i + 1}장 ✓` : `${i + 1}장 ${/^공방 대기/.test(y.stage || '') ? '차례 대기' : ILL_STEPS[y.step || 0]}`))),
       g.cur.caption ? h('div', { class: 'illcap' }, g.cur.caption) : '');
   };
   const illStage = (x, step, stage) => {
@@ -2870,12 +2875,13 @@ async function playScreen(p, fresh) {
     const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies', characters: chars });
     x.mid = r.id;
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
-    for (let k = 0; ; k++) {
-      if (k > 150) throw new Error('너무 오래 걸려서 멈췄어요');
-      await new Promise((res) => setTimeout(res, 4000));
+    for (let k = 0, miss = 0; ; k++) {
+      if (k > 240) throw new Error('너무 오래 걸려서 멈췄어요');
+      await new Promise((res) => setTimeout(res, 2500));
       if (x.cancel) return true;
       if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; return true; }
-      const st = await gb.multiStatus(state.settings, r.id);
+      let st;
+      try { st = await gb.multiStatus(state.settings, r.id); miss = 0; } catch (e) { if (++miss > 4) throw e; continue; } // 잠깐 끊긴 건 넘어가요
       if (st.state === 'completed') {
         illStage(x, 3, '다 그렸어요. 그림을 받는 중');
         let blob = await gb.multiImage(state.settings, r.id);
@@ -2928,12 +2934,13 @@ async function playScreen(p, fresh) {
       if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
       const character = who ? who.name : '장면';
       illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
-      for (let n = 0; ; n++) {
-        if (n > 150) throw new Error('너무 오래 걸려서 멈췄어요');
-        await new Promise((res) => setTimeout(res, 4000));
+      for (let n = 0, miss = 0; ; n++) {
+        if (n > 240) throw new Error('너무 오래 걸려서 멈췄어요');
+        await new Promise((res) => setTimeout(res, 2500));
         if (x.cancel) return;
         if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; break; }
-        const st = await gb.jobStatus(state.settings, jid);
+        let st;
+        try { st = await gb.jobStatus(state.settings, jid); miss = 0; } catch (e) { if (++miss > 4) throw e; continue; } // 잠깐 끊긴 건 넘어가요
         const it = (st.items || [])[0];
         if (x.stage !== '공방에서 그리는 중' && (st.state === 'running' || (it && it.state === 'running'))) illStage(x, 2, '공방에서 그리는 중');
         if (it && it.state === 'done') {
