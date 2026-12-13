@@ -407,6 +407,7 @@ export async function mountWorldMap(host, model) {
   const chips = el('div', { class: 'wm-chips' });
   const note = el('div', { class: 'wm-note', hidden: true });
   const whenChip = el('div', { class: 'wm-when', hidden: true });
+  const timeBar = el('div', { class: 'wm-time', hidden: true });
   const card = el('div', { class: 'wm-card', hidden: true });
   const pickBar = el('div', { class: 'wm-pick', hidden: true });
   const emptyBox = el('div', { class: 'wm-empty', hidden: true });
@@ -419,27 +420,39 @@ export async function mountWorldMap(host, model) {
     el('button', { title: '목록', 'aria-label': '목록', onclick: () => openList() }, '☰'));
   host.replaceChildren(box,
     topBar,
-    el('div', { class: 'wm-bl' }, worldPill, whenChip), ctrl, emptyBox, pickBar, card);
+    el('div', { class: 'wm-bl' }, timeBar, worldPill, whenChip), ctrl, emptyBox, pickBar, card);
 
   // --- 자료 ---
   let items = [];
   const markers = new Map(); // key → {marker, el}
   let selId = null, picking = null;
   const worldOfIt = (it) => (it.geo && it.geo.world) || 'earth';
-  const placed = () => items.filter((it) => hasGeo(it.geo) && worldOfIt(it) === cur && !filt.has(kindOf(it)));
+  // 🕰 시간 슬라이더: 날짜(day)가 있는 핀은 그 날이 되어야 나타나고, 균열은 날이 갈수록 번져요. null = 지금(맨 끝)
+  let scrub = null;
+  const fxOn = () => document.documentElement.dataset.fx !== 'off';
+  const dayNow = () => (model.today ? model.today() : null);
+  const scrubDay = () => (scrub == null ? dayNow() : scrub);
+  const visibleAt = (it) => { const d = scrubDay(); return it.day == null || d == null || it.day <= d; };
+  let opening = new Set();
+  const placed = () => items.filter((it) => hasGeo(it.geo) && worldOfIt(it) === cur && !filt.has(kindOf(it)) && visibleAt(it));
   const load = () => { items = (model.items() || []).filter((it) => it && it.id); };
 
-  const faceEl = (it, cls = 'wm-face') => {
+  const faceEl = (it, cls = 'wm-face', icon = '') => {
     const k = kindOf(it);
+    if (icon) return el('div', { class: cls + ' ico' }, icon);
     if (it.img) return el('div', { class: cls }, el('img', { src: it.img, alt: '', draggable: 'false' }));
     if (k === 'person') return el('div', { class: cls + ' noimg', style: { background: `hsl(${hue(it.name)} 45% 62%)` } }, String(it.name || '?').slice(0, 1));
     return el('div', { class: cls + ' ico' }, KINDS[k].icon);
   };
   const pinEl = (it) => {
     const k = kindOf(it);
-    const e = el('div', { class: `wm-pin k-${k}${it.state ? ' s-' + it.state : ''}${it.dim ? ' dim' : ''}${selId === it.id ? ' sel' : ''}${it.geo && it.geo.zoom && it.geo.zoom <= 6 ? ' rough' : ''}`, title: it.name },
+    const fx = it.fx && fxOn() ? it.fx : null, dd = scrubDay();
+    const age = it.day != null && dd != null ? Math.max(0, dd - it.day) : 0;
+    const broken = !!(it.fx && it.fx.seal && it.fx.brokenDay != null && dd != null && dd >= it.fx.brokenDay);
+    const e = el('div', { class: `${fx && fx.seal ? 'wm-seal' + (broken ? ' broken' : '') + ' ' : ''}${fx && fx.rift ? 'wm-riftpin ' : ''}${opening.has(it.id) ? 'opening ' : ''}wm-pin k-${k}${it.state ? ' s-' + it.state : ''}${it.dim ? ' dim' : ''}${selId === it.id ? ' sel' : ''}${it.geo && it.geo.zoom && it.geo.zoom <= 6 ? ' rough' : ''}`, title: it.name },
       k === 'portal' ? el('span', { class: 'wm-pulse' }) : '',
-      faceEl(it),
+      fx && fx.rift ? el('span', { class: 'wm-rift', style: { '--sp': Math.min(150, 64 + age * 9) + 'px' } }) : '',
+      faceEl(it, 'wm-face', fx && fx.seal ? (broken ? '💥' : '🪨') : ''),
       it.state === 'hurt' ? el('span', { class: 'wm-badge' }, '🩹') : it.state === 'dead' ? el('span', { class: 'wm-badge' }, '✝') : '',
       el('span', { class: 'wm-name' }, it.name));
     e.addEventListener('click', (ev) => { ev.stopPropagation(); select(it.id, true); });
@@ -750,8 +763,39 @@ export async function mountWorldMap(host, model) {
     }
   };
 
+  let playT = 0;
+  const stopPlay = () => { clearInterval(playT); playT = 0; };
+  const setScrub = (d, anim) => {
+    const prev = new Set(placed().map((x) => x.id));
+    scrub = d >= (dayNow() ?? 0) ? null : d;
+    const now = placed();
+    opening = anim ? new Set(now.filter((x) => !prev.has(x.id)).map((x) => x.id)) : new Set();
+    for (const [, m] of markers) m.marker.remove();
+    markers.clear();
+    layout();
+    drawTime();
+    if (opening.size) setTimeout(() => { opening = new Set(); }, 1800);
+  };
+  const drawTime = () => {
+    const end = dayNow();
+    const days = items.map((x) => x.day).filter((d) => d != null);
+    if (end == null || !days.length) { timeBar.hidden = true; return; }
+    const lo = Math.min(...days, end), cd = scrubDay();
+    timeBar.hidden = false;
+    const rng = el('input', { type: 'range', min: lo, max: end, step: 1, value: cd, 'aria-label': '날짜 고르기', oninput: (e) => { stopPlay(); setScrub(+e.target.value, true); } });
+    const playing = !!playT;
+    timeBar.replaceChildren(
+      el('button', { class: 'wm-tplay', title: playing ? '멈추기' : '처음부터 보기', 'aria-label': playing ? '멈추기' : '날짜 흐름 보기', onclick: () => {
+        if (playT) { stopPlay(); drawTime(); return; }
+        let d = lo; setScrub(d, true);
+        playT = setInterval(() => { d++; if (d >= end) { stopPlay(); setScrub(end, true); return; } setScrub(d, true); }, 900);
+        drawTime();
+      } }, playing ? '⏸' : '▶'),
+      rng, el('b', {}, 'D+' + cd + (scrub == null ? ' (지금)' : '')));
+  };
   function refresh() {
     load();
+    drawTime();
     drawChips();
     drawMeta();
     for (const [, m] of markers) m.marker.remove();
@@ -772,6 +816,7 @@ export async function mountWorldMap(host, model) {
 
   load();
   drawChips();
+  drawTime();
   drawMeta();
   drawWorldPill();
   if (cur !== 'earth') { map.setMinZoom(1.5); map.setMaxZoom(9.5); map.setMaxBounds([[-70, -48], [70, 48]]); }
@@ -787,6 +832,6 @@ export async function mountWorldMap(host, model) {
     refresh,
     focus(id) { const it = items.find((x) => x.id === id); if (it) switchWorld(worldOfIt(it), () => select(id, true)); },
     resolve: runResolve,
-    destroy() { themeObs.disconnect(); try { map.remove(); } catch {} host.replaceChildren(); },
+    destroy() { stopPlay(); themeObs.disconnect(); try { map.remove(); } catch {} host.replaceChildren(); },
   };
 }

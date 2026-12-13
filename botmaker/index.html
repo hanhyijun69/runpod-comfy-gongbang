@@ -16,6 +16,7 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#121118' : '#f6f5fa';
   }
+  try { document.documentElement.dataset.fx = localStorage.getItem('gbFx') === '0' ? 'off' : 'on'; } catch (e) {}
   window.gbApplyTheme = apply;
   apply();
   if (mq) { if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply); }
