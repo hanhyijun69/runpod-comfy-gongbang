@@ -933,3 +933,5 @@ button.vs-x { cursor: pointer; border: 1px dashed #8886; border-radius: 10px; }
 html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #3d2f6e); }
 @media (prefers-reduced-motion: reduce) { .wk-bar i, .wk-ac.g-s, #toast.ach { animation: none; } }
 .wk-hex { justify-self: center; }
+.dex-th { width: 56px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; background: var(--line); }
+.dex-card .row { flex-wrap: wrap; }
