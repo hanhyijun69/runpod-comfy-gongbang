@@ -4084,7 +4084,6 @@ async function playScreen(p, fresh) {
   const openBuzz = (idx, kind, title) => {
     const { f, isBoard, key } = buzzInfo(idx, kind, title);
     p.buzzViews ||= {};
-    const pic = (p.illust || []).find((x) => x.at === idx && x.state === 'done');
     const body = h('div', { class: 'bv-body' });
     if (view) view.remove();
     view = h('div', { class: 'buzzview ' + (isBoard ? 'board' : 'news') },
@@ -4099,7 +4098,8 @@ async function playScreen(p, fresh) {
         h('div', { class: 'bv-cmt' }, String(c.text || '')), h('div', { class: 'bv-cmf' }, isBoard ? `👍 ${num(c.up)}` : `공감 ${num(c.up)} · 비공감 ${num(c.down)}`, ' · 답글'));
       const cms = (d.comments || []).filter((c) => c && c.text);
       const paras = (Array.isArray(d.body) ? d.body : String(d.body || '').split(/\n{2,}/)).map((t) => String(t).trim()).filter(Boolean);
-      const picEl = pic && !isBoard ? h('figure', { class: 'bv-pic' }, h('img', { src: await illustUrl(pic) }), h('figcaption', {}, isBoard ? '' : `▲ ${d.photo || pic.caption || '현장 모습'}${d.outlet ? ` ⓒ${d.outlet}` : ''}`)) : '';
+      // 기사 표지: 그 답의 장면 삽화를 붙이면 기사 내용과 안 맞아서(예: 수능 기사에 노인 그림) 그림은 넣지 않아요
+      const picEl = '';
       const put = (...kids) => body.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null));
       if (isBoard) put(
         h('div', { class: 'bv-crumb' }, `${d.board || f[0] || '게시판'} › 전체글`),
