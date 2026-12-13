@@ -46,6 +46,7 @@ import * as ai from './ai.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
+import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM } from './worldmap.js';
 
 // ---------- 작은 도구 ----------
 function h(tag, props = {}, ...kids) {
@@ -365,10 +366,11 @@ async function openBot(id) {
 
 function renderBot() {
   const b = state.bot;
+  if (state.view === 'board') state.view = 'card'; // 💡 보드 화면은 뺐어요
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? mapView() : state.view === 'board' ? boardView() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : state.view === 'world' ? worldView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? worldMapTab() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : state.view === 'world' ? worldView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['board', '💡 보드'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -379,7 +381,7 @@ function renderBot() {
       h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, !['tier', 'items', 'world'].includes(state.view) && probe),
+    h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items', 'world'].includes(state.view) && probe),
     body,
     aiBar(),
   );
@@ -593,265 +595,11 @@ function nodeCard(l) {
   );
 }
 
-// ----- 지도 보기 -----
-const mapState = { x: 12, y: 12, z: innerWidth < 600 ? 0.6 : 0.85, tidy: localStorage.getItem('gbMapTidy') === '1' };
-const GKIND_ORDER = ['setting', 'region', 'aff', 'group'];
-const NKIND_ORDER = ['person', 'place'];
-function mapView() {
-  const b = state.bot;
-  const groups = groupsOf(b);
-  const nodes = b.lore.filter((l) => !groupIdOf(l));
-  const kids = new Map([[null, []], ...groups.map((g) => [g.id, []])]);
-  const subs = new Map(groups.map((g) => [g.id, []]));
-  for (const g of groups) if (g.parent && subs.has(g.parent)) subs.get(g.parent).push(g);
-  for (const l of nodes) { const p = parentOf(l); (kids.has(p) ? kids.get(p) : kids.get(null)).push(l); }
-  // ▦ 정렬: 묶음은 종류별(설정 → 지역 → 세력 → 그룹), 항목은 인물 → 장소 → 나머지 순 · 이름순. 봇 내용은 안 바꾸고 보는 순서만 바꿔요
-  const ord = (list, k) => { const i = list.indexOf(k); return i < 0 ? list.length : i; };
-  const tidyNodes = (ls) => (mapState.tidy ? [...ls].sort((x, y) => ord(NKIND_ORDER, kindOf(x)) - ord(NKIND_ORDER, kindOf(y)) || String(x.name).localeCompare(String(y.name), 'ko')) : ls);
-  const tidyGroups = (gs) => (mapState.tidy ? [...gs].sort((x, y) => ord(GKIND_ORDER, x.kind) - ord(GKIND_ORDER, y.kind)) : gs);
-  const box = (g) => h('div', { class: 'mbox', style: { borderColor: g.color, background: g.color + '1f' } },
-    h('div', { class: 'mbox-h row', onclick: g.l ? (e) => { e.stopPropagation(); groupSheet(g); } : null }, h('span', { class: 'gdot', style: { background: g.color } }), h('b', { class: 'grow' }, g.name), h('span', { class: 'tag' }, GKINDS[g.kind] || '그룹')),
-    h('div', { class: 'mgrid' }, tidyNodes(kids.get(g.id) || []).map((l) => nodeCard(l)), tidyGroups(subs.get(g.id) || []).map(box)),
-  );
-  const rootIds = new Set(groupTree(b).filter((t) => t.depth === 0).map((t) => t.g.id));
-  for (const g of groups) if (rootIds.has(g.id) && g.parent && subs.has(g.parent)) subs.set(g.parent, subs.get(g.parent).filter((x) => x.id !== g.id)); // 서로 물린 묶음은 맨 위로
-  const roots = groups.filter((g) => rootIds.has(g.id));
-  const plane = h('div', { class: 'plane' + (mapState.tidy ? ' tidy' : '') },
-    tidyGroups(roots).map(box),
-    kids.get(null).length && box({ id: null, name: '묶음 없음', color: '#b9b5c8', kind: 'group' }),
-  );
-  const vp = h('div', { class: 'viewport' }, plane);
-  const zl = h('span', { class: 'zl' });
-  const apply = () => { plane.style.transform = `translate(${mapState.x}px,${mapState.y}px) scale(${mapState.z})`; zl.textContent = Math.round(mapState.z * 100) + '%'; };
-  apply();
-  // 끌어서 옮기기 + 두 손가락 확대
-  const pts = new Map();
-  let start = null;
-  vp.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { ...mapState, pts: new Map(pts), moved: false }; });
-  vp.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId) || !start) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const arr = [...pts.values()], s0 = [...start.pts.values()];
-    if (arr.length === 1 && s0.length === 1) {
-      const dx = arr[0].x - s0[0].x, dy = arr[0].y - s0[0].y;
-      if (!start.moved && Math.abs(dx) + Math.abs(dy) > 6) { start.moved = true; try { vp.setPointerCapture(e.pointerId); } catch {} }
-      if (start.moved) { mapState.x = start.x + dx; mapState.y = start.y + dy; apply(); }
-    } else if (arr.length === 2 && s0.length === 2) {
-      start.moved = true;
-      const d = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
-      mapState.z = Math.min(2, Math.max(0.25, start.z * d(arr) / d(s0)));
-      apply();
-    }
-  });
-  let justMoved = false;
-  const end = (e) => { if (start && start.moved) { justMoved = true; setTimeout(() => (justMoved = false), 50); } pts.delete(e.pointerId); start = pts.size ? { ...mapState, pts: new Map(pts), moved: true } : null; };
-  vp.addEventListener('pointerup', end);
-  vp.addEventListener('pointercancel', end);
-  vp.addEventListener('click', (e) => { if (justMoved) { e.stopPropagation(); e.preventDefault(); } }, true);
-  vp.addEventListener('wheel', (e) => { e.preventDefault(); mapState.z = Math.min(2, Math.max(0.25, mapState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
-  const zoom = (f) => { mapState.z = Math.min(2, Math.max(0.25, mapState.z * f)); apply(); };
-  // 처음 열 때는 화면 너비에 맞춰 보여 줘요 (폰에서 왼쪽이 잘려 보이지 않게)
-  // 정렬 상태에서는 화면 너비에 맞는 줄 수로 차곡차곡 쌓아요 (폰 1줄, PC 2~4줄)
-  const cols = () => Math.max(1, Math.min(4, Math.floor((vp.clientWidth || innerWidth) / 380)));
-  if (mapState.tidy) { const n = cols(); plane.style.columnCount = n; plane.style.width = n * 500 + (n - 1) * 18 + 12 + 'px'; }
-  if (!mapState.fitted) requestAnimationFrame(() => {
-    if (!plane.isConnected || !plane.offsetWidth) return;
-    mapState.fitted = true;
-    if (mapState.tidy) { const n = cols(); plane.style.columnCount = n; plane.style.width = n * 500 + (n - 1) * 18 + 12 + 'px'; }
-    Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.45, Math.min(1, (vp.clientWidth - 16) / plane.offsetWidth)) });
-    apply();
-  });
-  return h('div', { class: 'mapwrap' }, vp,
-    h('div', { class: 'legend' }, h('span', { class: 'lg lit' }, '이번에 활성화'), h('span', { class: 'lg always' }, '언제나'), h('span', { class: 'lg idle' }, '키 대기'), h('span', { class: 'lg off' }, '꺼 둠')),
-    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+'), h('button', { onclick: () => { Object.assign(mapState, { x: 8, y: 8, z: Math.max(0.25, Math.min(1, (vp.clientWidth - 16) / Math.max(1, plane.offsetWidth))) }); apply(); } }, '너비 맞춤')),
-    h('div', { class: 'fab-row' }, h('button', { class: 'btn small' + (mapState.tidy ? ' on' : ''), title: '묶음과 항목을 가지런히 놓고 화면 너비에 맞춰요. 다시 누르면 원래대로', onclick: () => { mapState.tidy = !mapState.tidy; mapState.fitted = false; localStorage.setItem('gbMapTidy', mapState.tidy ? '1' : '0'); toast(mapState.tidy ? '가지런히 정렬했어요. 다시 누르면 원래대로 돌아가요' : '원래 배치로 돌아왔어요'); redraw(); } }, mapState.tidy ? '↩ 정렬 풀기' : '▦ 정렬'), h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small primary', onclick: () => loreSheet(null) }, '+ 로어북')),
-  );
-}
-
-// ----- 💡 보드: 아이디어 메모·인물/장소를 자유롭게 놓고 관계를 선으로 잇기 -----
+// ----- 💡 보드(예전 기능, 화면은 뺐어요): 저장된 관계 선은 "🔗 인물 관계" 로어북으로 계속 들어가요 -----
 // 저장: b.board = { notes:[{id,text,x,y,color}], pos:{[로어북 id]:{x,y}}, links:[{id,a,b,label}] }
 // 관계 선은 "🔗 인물 관계" 로어북으로 리스에도 들어가요(그 인물 이름이 나오면 켜짐).
-const NOTE_COLORS = ['#fff3b0', '#ffd8c2', '#d4f5dd', '#d6e8ff', '#eadcff'];
 const bidOf = (l) => (extOf(l).gongbang_bid ||= l.id);
 const boardOf = (b) => { const bd = (b.board ||= {}); bd.notes ||= []; bd.pos ||= {}; bd.links ||= []; return bd; };
-const boardState = { x: 16, y: 56, z: innerWidth < 600 ? 0.75 : 1, linking: null, linkMode: false, all: false };
-function boardItems(b) {
-  const bd = boardOf(b);
-  const lore = b.lore.filter((l) => !groupIdOf(l) && !extOf(l).gongbang_era_rule && !extOf(l).gongbang_place_rule && !extOf(l).gongbang_links_rule
-    && (boardState.all || ['person', 'place'].includes(kindOf(l))));
-  const people = peopleFor(b);
-  const img = (l) => (people.find((p) => p.key === l.id) || {}).img;
-  // 자리가 없는 카드는 다른 카드·메모와 겹치지 않는 첫 빈칸에 놓아요
-  const taken = [...Object.values(bd.pos), ...bd.notes];
-  const place = (id) => {
-    if (!bd.pos[id]) {
-      for (let n = 0; ; n++) {
-        const at = { x: 20 + (n % 4) * 190, y: 20 + Math.floor(n / 4) * 210 };
-        if (taken.some((q) => Math.abs((q.x || 0) - at.x) < 170 && Math.abs((q.y || 0) - at.y) < 190)) continue;
-        bd.pos[id] = at; taken.push(at); break;
-      }
-    }
-    return bd.pos[id];
-  };
-  const main = people[0];
-  const mainItem = { id: '@main', kind: 'main', img: main.img, pos: place('@main', 'person'), name: main.name };
-  const items = [mainItem, ...lore.map((l) => ({ id: bidOf(l), kind: kindOf(l), l, img: kindOf(l) === 'person' ? img(l) : null, pos: place(bidOf(l), kindOf(l)) }))];
-  for (const n of bd.notes) items.push({ id: n.id, kind: 'note', n, pos: n });
-  return items;
-}
-function boardView() {
-  const b = state.bot;
-  const bd = boardOf(b);
-  const items = boardItems(b);
-  const byId = new Map(items.map((it) => [it.id, it]));
-  const plane = h('div', { class: 'bplane' });
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'blinks'); svg.setAttribute('width', '4000'); svg.setAttribute('height', '4000');
-  const els = new Map();
-  const nameOf = (it) => it.kind === 'main' ? it.name : it.kind === 'note' ? clip(it.n.text, 20) : it.l.name || '(이름 없음)';
-  const center = (id) => { const el = els.get(id), it = byId.get(id); return el && it ? { x: it.pos.x + el.offsetWidth / 2, y: it.pos.y + el.offsetHeight / 2 } : null; };
-  const drawLinks = () => {
-    svg.replaceChildren();
-    for (const k of bd.links) {
-      const a = center(k.a), c = center(k.b);
-      if (!a || !c) continue;
-      const line = document.createElementNS(svg.namespaceURI, 'line');
-      Object.entries({ x1: a.x, y1: a.y, x2: c.x, y2: c.y, class: 'bline' }).forEach(([key, v]) => line.setAttribute(key, v));
-      svg.append(line);
-    }
-    plane.querySelectorAll('.blabel').forEach((x) => x.remove());
-    for (const k of bd.links) {
-      const a = center(k.a), c = center(k.b);
-      if (!a || !c) continue;
-      plane.append(h('button', { class: 'blabel', style: { left: (a.x + c.x) / 2 + 'px', top: (a.y + c.y) / 2 + 'px' }, onclick: (e) => { e.stopPropagation(); linkSheet(k); } }, k.label || '관계'));
-    }
-  };
-  const status = h('div', { class: 'bstatus' });
-  const setStatus = () => {
-    status.textContent = boardState.linkMode ? (boardState.linking ? `"${nameOf(byId.get(boardState.linking))}" 와 이을 것을 누르세요` : '🔗 이을 첫 번째를 누르세요') : '';
-    status.style.display = boardState.linkMode ? '' : 'none';
-    plane.querySelectorAll('.bitem').forEach((el) => el.classList.toggle('picked', el.dataset.id === boardState.linking));
-  };
-  const tapItem = (it) => {
-    if (boardState.linkMode) {
-      if (!boardState.linking) { boardState.linking = it.id; setStatus(); return; }
-      if (boardState.linking === it.id) { boardState.linking = null; setStatus(); return; }
-      const a = boardState.linking; boardState.linking = null;
-      if (bd.links.some((k) => (k.a === a && k.b === it.id) || (k.a === it.id && k.b === a))) { toast('이미 이어져 있어요'); setStatus(); return; }
-      const label = prompt(`"${nameOf(byId.get(a))}" ↔ "${nameOf(it)}" 관계 (예: 라이벌, 스승과 제자, 소속)`, '');
-      if (label !== null) { bd.links.push({ id: crypto.randomUUID(), a, b: it.id, label: label.trim() }); syncStoryRules(b); touch(); drawLinks(); }
-      setStatus();
-      return;
-    }
-    if (it.kind === 'note') noteSheet(it.n);
-    else if (it.kind === 'main') profileSheet(null);
-    else if (hasProfile(b, it.l)) profileSheet(it.l);
-    else loreSheet(it.l);
-  };
-  for (const it of items) {
-    const el = h('div', { class: `bitem b-${it.kind}`, 'data-id': it.id, style: { left: it.pos.x + 'px', top: it.pos.y + 'px', ...(it.kind === 'note' ? { background: it.n.color || NOTE_COLORS[0] } : {}) } },
-      it.kind === 'note'
-        ? h('div', { class: 'btext' }, it.n.text || '(빈 메모)')
-        : [
-          (it.kind === 'person' || it.kind === 'main') && (it.img ? h('img', { src: blobUrl(it.img), alt: '' }) : h('div', { class: 'bnoimg' }, '🎨')),
-          it.kind === 'place' && h('div', { class: 'bnoimg' }, '🏞'),
-          h('div', { class: 'bname' }, nameOf(it)),
-          h('div', { class: 'bkind' }, it.kind === 'main' ? '주인공' : KINDS[it.kind] || '설정'),
-        ]);
-    els.set(it.id, el);
-    // 끌어서 옮기기 / 눌러서 열기
-    let drag = null;
-    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); drag = { sx: e.clientX, sy: e.clientY, x: it.pos.x, y: it.pos.y, moved: false, id: e.pointerId }; });
-    el.addEventListener('pointermove', (e) => {
-      if (!drag || drag.id !== e.pointerId) return;
-      const dx = (e.clientX - drag.sx) / boardState.z, dy = (e.clientY - drag.sy) / boardState.z;
-      if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 6 / boardState.z) { drag.moved = true; try { el.setPointerCapture(e.pointerId); } catch {} }
-      if (drag.moved) { it.pos.x = Math.round(drag.x + dx); it.pos.y = Math.round(drag.y + dy); el.style.left = it.pos.x + 'px'; el.style.top = it.pos.y + 'px'; drawLinks(); }
-    });
-    const up = () => { if (!drag) return; const moved = drag.moved; drag = null; if (moved) touch(); else tapItem(it); };
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', () => { drag = null; });
-    plane.append(el);
-  }
-  plane.prepend(svg);
-  // 화면 끌기·두 손가락 확대
-  const vp = h('div', { class: 'viewport' }, plane);
-  const zl = h('span', { class: 'zl' });
-  const apply = () => { plane.style.transform = `translate(${boardState.x}px,${boardState.y}px) scale(${boardState.z})`; zl.textContent = Math.round(boardState.z * 100) + '%'; };
-  apply();
-  const pts = new Map();
-  let start = null;
-  vp.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start = { ...boardState, pts: new Map(pts) }; });
-  vp.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId) || !start) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const arr = [...pts.values()], s0 = [...start.pts.values()];
-    if (arr.length === 1 && s0.length === 1) { boardState.x = start.x + arr[0].x - s0[0].x; boardState.y = start.y + arr[0].y - s0[0].y; apply(); }
-    else if (arr.length === 2 && s0.length === 2) { const d = (q) => Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y); boardState.z = Math.min(2, Math.max(0.3, start.z * d(arr) / d(s0))); apply(); }
-  });
-  const end = (e) => { pts.delete(e.pointerId); start = pts.size ? { ...boardState, pts: new Map(pts) } : null; };
-  vp.addEventListener('pointerup', end);
-  vp.addEventListener('pointercancel', end);
-  vp.addEventListener('wheel', (e) => { e.preventDefault(); boardState.z = Math.min(2, Math.max(0.3, boardState.z * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
-  const zoom = (f) => { boardState.z = Math.min(2, Math.max(0.3, boardState.z * f)); apply(); };
-  const addNote = () => {
-    const r = vp.getBoundingClientRect();
-    const x = Math.round((r.width / 2 - boardState.x) / boardState.z - 85);
-    let y = Math.round((r.height / 3 - boardState.y) / boardState.z);
-    while (items.some((it) => Math.abs(it.pos.x - x) < 170 && Math.abs(it.pos.y - y) < 120)) y += 60;
-    const n = { id: crypto.randomUUID(), text: '', x, y, color: NOTE_COLORS[bd.notes.length % NOTE_COLORS.length] };
-    bd.notes.push(n); touch();
-    noteSheet(n, true);
-  };
-  const linkBtn = h('button', { class: 'btn small' + (boardState.linkMode ? ' primary' : ''), onclick: () => { boardState.linkMode = !boardState.linkMode; boardState.linking = null; linkBtn.classList.toggle('primary', boardState.linkMode); setStatus(); } }, '🔗 관계 잇기');
-  const wrap = h('div', { class: 'mapwrap' }, vp, status,
-    h('div', { class: 'zoom' }, h('button', { onclick: () => zoom(0.85) }, '−'), zl, h('button', { onclick: () => zoom(1.15) }, '+')),
-    h('div', { class: 'fab-row' },
-      h('button', { class: 'btn small', onclick: () => { boardState.all = !boardState.all; redraw(); } }, boardState.all ? '인물·장소만' : '설정도 보기'),
-      h('button', { class: 'btn small', title: '카드를 겹치지 않게 다시 줄 세워요 (메모는 그대로)', onclick: () => { if (!confirm('카드를 가지런히 다시 놓을까요? 지금 배치는 사라져요(메모는 그대로).')) return; bd.pos = {}; touch(); redraw(); } }, '▦ 정렬'),
-      linkBtn,
-      h('button', { class: 'btn small primary', onclick: addNote }, '+ 아이디어')),
-    !bd.notes.length && !bd.links.length && localStorage.getItem('gbBoardHelp') !== 'off' && h('div', { class: 'bhelp', title: '눌러서 닫기', onclick: (e) => { localStorage.setItem('gbBoardHelp', 'off'); e.currentTarget.remove(); } }, h('span', { class: 'bhelp-x' }, '✕'), '💡 떠오르는 걸 "+ 아이디어"로 붙이고, 인물·장소를 끌어서 배치하고, "🔗 관계 잇기"로 관계를 그어 보세요. 아이디어는 ✨로 로어북 항목으로 펼칠 수 있어요.'));
-  setStatus();
-  requestAnimationFrame(drawLinks);
-  return wrap;
-}
-function noteSheet(n, fresh = false) {
-  const b = state.bot;
-  const bd = boardOf(b);
-  const ta = h('textarea', { class: 'tall', value: n.text, placeholder: '아이디어 (예: 10년 후 도윤은 길드장이 된다. 연화는 그를 원망한다)', oninput: (e) => { n.text = e.target.value; touch(); } });
-  const chips = h('div', { class: 'row' });
-  const drawChips = () => chips.replaceChildren(...NOTE_COLORS.map((c) => h('button', { class: 'chip' + (n.color === c ? ' on' : ''), style: { background: c }, 'aria-label': '색 ' + c, onclick: () => { n.color = c; touch(); drawChips(); } })));
-  drawChips();
-  const remove = () => { bd.notes.splice(bd.notes.indexOf(n), 1); bd.links = bd.links.filter((k) => k.a !== n.id && k.b !== n.id); touch(); };
-  const close = sheet(fresh ? '💡 새 아이디어' : '💡 아이디어',
-    ta,
-    h('label', { class: 'f' }, '색'), chips,
-    h('div', { class: 'menu', style: { marginTop: '12px' } },
-      h('button', { onclick: () => { if (!n.text.trim()) return toast('아이디어를 먼저 적어 주세요'); close(); aiPrefill(`이 아이디어를 봇에 반영해 줘. 필요한 로어북 항목(인물·장소·설정)을 만들거나 고쳐 줘:\n${n.text.trim()}`); toast('아래 AI 칸에 넣었어요. ↑ 를 누르면 고칠 내용을 보여 줘요', 5000); } },
-        h('b', {}, '✨ AI로 펼치기'), h('small', {}, '이 아이디어로 로어북 항목을 만들거나 고쳐요 (적용 전에 보여 줘요)')),
-      h('button', { onclick: () => {
-        if (!n.text.trim()) return toast('아이디어를 먼저 적어 주세요');
-        const l = newLore(); const lines = n.text.trim().split('\n');
-        l.name = clip(lines[0], 30); l.content = n.text.trim(); l.ext.da_kind = 'setting';
-        b.lore.push(l); bd.pos[bidOf(l)] = { x: n.x, y: n.y };
-        for (const k of bd.links) { if (k.a === n.id) k.a = bidOf(l); if (k.b === n.id) k.b = bidOf(l); }
-        bd.notes.splice(bd.notes.indexOf(n), 1); touch(); close(); loreSheet(l);
-      } }, h('b', {}, '📘 로어북 항목으로 바꾸기'), h('small', {}, '메모를 그대로 로어북 "설정" 항목으로 옮겨요')),
-      h('button', { class: 'danger', onclick: () => { if (!n.text.trim() || confirm('이 메모를 지울까요?')) { remove(); close(); } } }, h('b', {}, '지우기'))));
-  setTimeout(() => ta.focus(), 50);
-  onClose(() => { if (fresh && !n.text.trim() && bd.notes.includes(n)) remove(); redraw(); });
-}
-function linkSheet(k) {
-  const b = state.bot;
-  const bd = boardOf(b);
-  const inp = h('input', { type: 'text', value: k.label, placeholder: '예: 라이벌, 스승과 제자, 첫사랑', oninput: (e) => { k.label = e.target.value; touch(); } });
-  const close = sheet('🔗 관계',
-    h('label', { class: 'f' }, '관계 이름'), inp,
-    h('p', { class: 'hint' }, '인물끼리의 관계는 "🔗 인물 관계" 로어북에 모여서, 리스 대화에 그 인물 이름이 나오면 AI가 참고해요.'),
-    h('button', { class: 'btn danger', style: { width: '100%', marginTop: '10px' }, onclick: () => { bd.links.splice(bd.links.indexOf(k), 1); touch(); close(); } }, '관계 지우기'));
-  onClose(() => { syncStoryRules(b); redraw(); });
-}
 // 보드의 관계 선 → "🔗 인물 관계" 로어북 (그 인물 이름·키가 나오면 켜져요)
 function syncLinksRule(b) {
   const bd = boardOf(b);
@@ -863,6 +611,184 @@ function syncLinksRule(b) {
   l.keys = [...new Set(rows.flatMap((r) => [r.a.name, r.b.name, ...(r.a.keys || []), ...(r.b.keys || [])]).filter(Boolean))];
   l.content = '[인물 관계]\n' + rows.map((r) => `- ${r.a.name} ↔ ${r.b.name}${r.label ? `: ${r.label}` : ''}`).join('\n');
   l.enabled = true;
+}
+
+// ----- 🗺 세계 지도 (실제 지구 땅 모양 위에 우리 앱 색으로) -----
+// 봇 설정(로어북)의 장소·균열·출몰지·인물 거점: b.geo.lore[로어북 bid] = {lat,lng,zoom,q,where,kind,src:'ai'|'ai2'|'osm'|'manual'} 또는 {none:true}
+// 이야기(플레이) 속 위치: p.mem.geo[장소 키] = {lat,lng,zoom,q,label,src} ← p.mem.cast[이름].where · p.mem.sites[이름].where · p.mem.trail[이름]
+const geoOf = (b) => { const g = (b.geo ||= {}); g.lore ||= {}; return g; };
+const mapLoreList = (b) => b.lore.filter((l) => !groupIdOf(l) && l.name && !Object.keys(extOf(l)).some((k) => /^gongbang_.*_rule$/.test(k)) && !/^(🔗|🎬|🧍|\[기록\]|공방 )/.test(l.name));
+const LORE_KIND_SUB = { person: '인물 · 설정상 거점', place: '장소', portal: '균열·관문', danger: '출몰 · 서식지', faction: '세력 본부', event: '사건 장소' };
+function mapImgOf(b, name) {
+  const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && x.blob && x.blob.size > 0);
+  return im ? blobUrl(im) : '';
+}
+function loreMapItems(b, { people = true } = {}) {
+  const g = geoOf(b); const out = [];
+  for (const l of mapLoreList(b)) {
+    const x = g.lore[bidOf(l)];
+    if (!x || x.none || (!people && x.kind === 'person')) continue;
+    out.push({ id: 'L:' + bidOf(l), kind: x.kind || 'place', name: l.name, img: mapImgOf(b, l.name), geo: hasGeo(x) ? x : null, where: x.where || '', sub: LORE_KIND_SUB[x.kind] || '',
+      lines: [['📘 설정', clip(plain(l.content), 160)]],
+      actions: [{ label: '📘 로어북 열기', fn: () => loreSheet(l) }] });
+  }
+  return out;
+}
+const lorePending = (b) => { const g = geoOf(b); return mapLoreList(b).filter((l) => !g.lore[bidOf(l)]).length; };
+// 거리·건물 수준으로 놓은 곳은 OpenStreetMap 검색으로 한 번 더 맞춰요 (한 번만)
+async function refineGeo(store, note) {
+  const fine = Object.entries(store).filter(([, x]) => x && x.src === 'ai' && (x.zoom || 0) >= 13 && x.q);
+  let n = 0;
+  for (const [k, x] of fine) { note(`📍 위치를 거리 수준으로 맞추는 중… ${++n}/${fine.length}`); const r = await osmRefine(x); store[k] = { ...x, ...r, src: r.src === 'osm' ? 'osm' : 'ai2' }; }
+  return fine.length;
+}
+async function resolveLore(b, note = () => {}, update = () => {}) {
+  const g = geoOf(b);
+  const todo = mapLoreList(b).filter((l) => !g.lore[bidOf(l)]);
+  for (let i = 0; i < todo.length; i += 50) {
+    const part = todo.slice(i, i + 50);
+    note(`📍 로어북에서 지도 위치 찾는 중… ${Math.min(i + 50, todo.length)}/${todo.length}`);
+    const prompt = `봇: ${b.name || ''}\n봇 설정 요약: ${clip(b.scenario || b.description, 800)}\n\n로어북 항목:\n${part.map((l, k) => `${k}. [${KINDS[kindOf(l)] || '설정'}] ${l.name}: ${clip(plain(l.content), 260)}`).join('\n')}`;
+    const j = await ai.chatJson(state.settings, GEO_LORE_SYSTEM, prompt, { maxTokens: 6000 });
+    if (j.world === 'fictional' || j.world === 'earth') g.world = j.world;
+    const got = new Map((Array.isArray(j.items) ? j.items : []).map((x) => [+x.i, x]));
+    part.forEach((l, k) => {
+      const x = got.get(k);
+      g.lore[bidOf(l)] = x && x.real !== false && hasGeo(x)
+        ? { lat: +x.lat, lng: +x.lng, zoom: +x.zoom || 10, q: String(x.q || '').slice(0, 80), where: String(x.where || '').slice(0, 40), kind: ['person', 'place', 'portal', 'danger', 'faction', 'event'].includes(x.kind) ? x.kind : 'place', src: 'ai' }
+        : { none: true };
+    });
+    touch();
+    update();
+  }
+  if (await refineGeo(g.lore, note)) { touch(); update(); }
+}
+const HURT_RE = /부상|다침|다쳤|골절|출혈|피투성|피범벅|기절|의식\s*(불명|없)|위독|중상|화상|상처|쓰러|탈진|혼수|중태/;
+const DEAD_RE = /사망|죽었|죽음|숨졌|숨짐|전사|시신|유해/;
+const SITE_KINDS = ['portal', 'danger', 'battle', 'event'];
+const SITE_SUB = { portal: '균열·관문', danger: '출몰', battle: '전투', event: '사건' };
+// 아직 좌표가 없는 이야기 속 장소: [{where, who:[...]}]
+function playGeoMissing(m) {
+  m.geo ||= {};
+  const ks = new Map();
+  const add = (where, who) => { const k = geoKey(where); if (!k || m.geo[k]) return; if (!ks.has(k)) ks.set(k, { where, who: [] }); if (who) ks.get(k).who.push(who); };
+  for (const [n, c] of Object.entries(m.cast || {})) add(c.where, n);
+  for (const [n, s] of Object.entries(m.sites || {})) add(s.where, `${n}(${SITE_SUB[s.kind] || '사건'})`);
+  for (const [n, t] of Object.entries(m.trail || {})) for (const x of t || []) add(x.where, n + '(전에)');
+  return [...ks.values()];
+}
+async function resolvePlayPlaces(b, p, note = () => {}, update = async () => {}) {
+  const m = p.mem; m.geo ||= {};
+  const list = playGeoMissing(m);
+  const known = Object.values(m.geo).filter(hasGeo).slice(-15).map((x) => `${x.label || x.q}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`);
+  for (let i = 0; i < list.length; i += 40) {
+    const part = list.slice(i, i + 40);
+    note(`📍 이야기 속 장소를 지도에서 찾는 중… ${Math.min(i + 40, list.length)}/${list.length}곳`);
+    const prompt = [`봇: ${b.name || ''}`, `봇 설정 요약: ${clip(b.scenario || b.description, 800)}`, m.now && `지금 상황: ${clip(m.now, 500)}`,
+      known.length && `이미 지도에 놓은 곳(같은 이야기 안이니 서로 맞게): ${known.join(', ')}`,
+      `장소:\n${part.map((x, k) => `${k}. ${x.where}${x.who.length ? ` — 여기 있는 것: ${x.who.slice(0, 5).join(', ')}` : ''}`).join('\n')}`].filter(Boolean).join('\n\n');
+    const j = await ai.chatJson(state.settings, GEO_PLACES_SYSTEM, prompt, { maxTokens: 5000 });
+    if (j.world === 'fictional' || j.world === 'earth') m.geoWorld = j.world;
+    const got = new Map((Array.isArray(j.places) ? j.places : []).map((x) => [+x.i, x]));
+    part.forEach((x, k) => {
+      const r = got.get(k);
+      m.geo[geoKey(x.where)] = r && r.real !== false && hasGeo(r)
+        ? { lat: +r.lat, lng: +r.lng, zoom: +r.zoom || 10, q: String(r.q || '').slice(0, 80), label: String(r.label || x.where).slice(0, 30), src: 'ai' }
+        : { none: true, label: x.where };
+    });
+    known.push(...part.map((x) => m.geo[geoKey(x.where)]).filter(hasGeo).map((x) => `${x.label}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`));
+  }
+  await update();
+  if (await refineGeo(m.geo, note)) await update();
+}
+// 이야기 한 개를 지도에 올리는 방법 (봇 작업판 탭과 ▶ 플레이 화면이 같이 써요)
+function playMapModel(b, p, { save, onCast, head } = {}) {
+  const m = p.mem; m.geo ||= {};
+  const gAt = (where, name) => { const x = (where && m.geo[geoKey(where)]) || (name && m.geo['@' + name]) || null; return x && hasGeo(x) ? x : null; };
+  const items = () => {
+    const out = [];
+    for (const [name, c] of Object.entries(m.cast || {})) {
+      const lk = (m.looks || {})[name] || {};
+      const trail = [];
+      for (const t of (m.trail || {})[name] || []) { const x = gAt(t.where); if (x && !(trail.length && trail[trail.length - 1].lat === x.lat && trail[trail.length - 1].lng === x.lng)) trail.push({ lat: x.lat, lng: x.lng, where: t.where, when: t.when }); }
+      out.push({ id: 'P:' + name, kind: 'person', name, img: mapImgOf(b, name), geo: gAt(c.where, name), where: c.where || '', sub: c.depth || '',
+        state: DEAD_RE.test(c.state || '') ? 'dead' : HURT_RE.test(c.state || '') ? 'hurt' : '', trail,
+        lines: [['🎯 하는 일', c.doing], ['🩹 상태', c.state], ['👕 옷차림', lk.outfit && lk.outfit.ko], ['⚡ 변신·전투', lk.form && lk.form.ko], ['🕰 마지막', c.when]],
+        actions: onCast ? [{ label: '👥 근황 전체', fn: () => onCast(name) }] : [] });
+    }
+    for (const [name, s] of Object.entries(m.sites || {})) {
+      const kind = SITE_KINDS.includes(s.kind) ? s.kind : 'event';
+      out.push({ id: 'S:' + name, kind, name, img: kind === 'danger' ? mapImgOf(b, name) : '', geo: gAt(s.where), where: s.where || '', sub: [SITE_SUB[kind], s.state].filter(Boolean).join(' · '),
+        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', s.when]] });
+    }
+    // 봇 설정에 있는 장소·균열·출몰지도 같이 (인물 거점은 빼요: 이야기 속 지금 위치가 따로 있어요)
+    const names = new Set(out.map((x) => x.name));
+    for (const it of loreMapItems(b, { people: false })) if (!names.has(it.name)) out.push({ ...it, sub: [it.sub, '봇 설정'].filter(Boolean).join(' · ') });
+    return out;
+  };
+  return {
+    items, head,
+    when: () => m.when || '',
+    pending: () => playGeoMissing(m).length + lorePending(b),
+    fictional: () => (m.geoWorld || geoOf(b).world) === 'fictional',
+    empty: () => '두 번 주고받을 때마다 기록하면서 인물이 있는 곳도 같이 적어요. 이야기가 진행되면 여기에 얼굴 핀이 나타나고, 움직이면 핀도 따라 움직여요.',
+    resolve: async (note, update = () => {}) => { if (playGeoMissing(m).length) await resolvePlayPlaces(b, p, note, async () => { await save(); update(); }); if (lorePending(b)) await resolveLore(b, note, update); },
+    setPin: async (it, g) => {
+      if (it.id.startsWith('L:')) { const k = it.id.slice(2); geoOf(b).lore[k] = { ...(geoOf(b).lore[k] || {}), ...g, src: 'manual' }; touch(); return; }
+      const key = it.where ? geoKey(it.where) : '@' + it.name;
+      m.geo[key] = { ...(m.geo[key] || {}), ...g, none: false, label: it.where || it.name, src: 'manual' };
+      await save();
+    },
+  };
+}
+// 봇 작업판의 🗺 지도 탭: 보기 = 📘 봇 설정(로어북) 또는 ▶ 이야기 하나
+const wmTab = { botId: null, el: null, handle: null, view: '' };
+function worldMapTab() {
+  const b = state.bot;
+  if (wmTab.botId !== b.id) {
+    if (wmTab.handle) wmTab.handle.destroy();
+    Object.assign(wmTab, { botId: b.id, el: null, handle: null, view: localStorage.getItem('gbWmView:' + b.id) || '' });
+  }
+  if (wmTab.el) { // 다시 그릴 때는 지도를 새로 만들지 않고 그대로 붙여요
+    requestAnimationFrame(() => { const hd = wmTab.handle; if (hd && hd.map) { hd.map.resize(); hd.refresh(); } });
+    return wmTab.el;
+  }
+  const host = h('div', { class: 'wm-intab' });
+  wmTab.el = host;
+  mountMapTab(b, host);
+  return host;
+}
+async function mountMapTab(b, host) {
+  const plays = (await playList(b.id).catch(() => [])).filter((x) => !x.deleted);
+  if (wmTab.view && !plays.some((x) => x.id === wmTab.view)) wmTab.view = '';
+  const remount = () => { if (wmTab.handle) wmTab.handle.destroy(); wmTab.handle = null; mountMapTab(b, host); };
+  const sel = h('select', { 'aria-label': '지도에 올릴 것', onchange: (e) => { wmTab.view = e.target.value; localStorage.setItem('gbWmView:' + b.id, wmTab.view); remount(); } },
+    h('option', { value: '' }, '📘 봇 설정 (로어북)'),
+    plays.map((x) => h('option', { value: x.id, selected: x.id === wmTab.view }, '▶ ' + x.title)));
+  const redo = h('button', { class: 'btn small', title: '로어북에서 지도 위치를 다시 찾아요 (직접 옮긴 핀은 그대로)', onclick: () => {
+    if (!confirm('로어북 항목들의 지도 위치를 다시 찾을까요? 직접 옮긴 핀은 그대로 둬요.')) return;
+    const g = geoOf(b); for (const [k, x] of Object.entries(g.lore)) if (x.src !== 'manual') delete g.lore[k]; delete g.world; touch();
+    if (wmTab.handle) { wmTab.handle.refresh(); wmTab.handle.resolve(); }
+  } }, '↻ 다시 찾기');
+  const head = h('div', { class: 'wm-view' }, '보기', sel, !wmTab.view ? redo : '');
+  let model;
+  if (wmTab.view) {
+    const p = await playLoad(plays.find((x) => x.id === wmTab.view)).catch(() => null);
+    if (!p) { toast('이야기를 열지 못했어요. 봇 설정 지도로 보여 드릴게요', 5000); wmTab.view = ''; return remount(); }
+    p.mem ||= newMem();
+    model = playMapModel(b, p, { save: () => playSave(p), head });
+  } else {
+    model = {
+      items: () => loreMapItems(b), head,
+      pending: () => lorePending(b), resolve: (note, update) => resolveLore(b, note, update),
+      fictional: () => geoOf(b).world === 'fictional',
+      empty: () => '로어북에 지구 위의 장소·인물·균열이 생기면 여기에 핀으로 나타나요.',
+      setPin: async (it, g) => { const k = it.id.slice(2); geoOf(b).lore[k] = { ...(geoOf(b).lore[k] || {}), ...g, src: 'manual' }; touch(); },
+    };
+  }
+  if (!host.isConnected && wmTab.el !== host) return;
+  wmTab.handle = await mountWorldMap(host, model);
+  if (wmTab.el !== host) { wmTab.handle.destroy(); wmTab.handle = null; }
 }
 
 // ---------- 시트 ----------
@@ -2324,7 +2250,31 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const wk = mem.wiki.find((y) => y.name === name || (y.keys || []).includes(name));
     name = (lo && lo.name) || (wk && wk.name) || name;
     const line = (v) => String(v || '').trim().slice(0, 80);
+    const prevWhere = (mem.cast[name] || {}).where || '';
     mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), at: to, when: when || mem.when || '' };
+    // 🗺 지나온 길: 있는 곳이 바뀌면 한 칸씩 쌓아요
+    const nowWhere = mem.cast[name].where;
+    if (nowWhere && geoKey(nowWhere) !== geoKey(prevWhere)) {
+      const t = ((mem.trail ||= {})[name] ||= []);
+      if (!t.length && prevWhere) t.push({ where: prevWhere, at: from, when: '' });
+      t.push({ where: nowWhere, at: to, when: when || mem.when || '' });
+      if (t.length > 30) t.splice(0, t.length - 30);
+    }
+  }
+  // 🗺 지도에 올릴 곳(균열·출몰·전투·사건)과 그 좌표
+  mem.sites ||= {};
+  for (const x of Array.isArray(j.sites) ? j.sites : []) {
+    const name = String((x && x.name) || '').trim().slice(0, 40);
+    if (!name || !String(x.where || '').trim()) continue;
+    const old = mem.sites[name] || {};
+    mem.sites[name] = { kind: ['portal', 'danger', 'battle', 'event'].includes(x.kind) ? x.kind : (old.kind || 'event'), where: String(x.where).trim().slice(0, 80), note: String(x.note || old.note || '').trim().slice(0, 120), state: String(x.state || '').trim().slice(0, 30), at: to, first: old.first || to, when: when || mem.when || '' };
+  }
+  { const ks = Object.keys(mem.sites); if (ks.length > 300) ks.sort((x, y) => (mem.sites[x].at || 0) - (mem.sites[y].at || 0)).slice(0, ks.length - 300).forEach((k) => delete mem.sites[k]); }
+  mem.geo ||= {};
+  for (const x of Array.isArray(j.places) ? j.places : []) {
+    const k = geoKey(x && x.where);
+    if (!k || (mem.geo[k] && !mem.geo[k].none) || (mem.geo[k] && mem.geo[k].src === 'manual')) continue;
+    mem.geo[k] = x.real !== false && hasGeo(x) ? { lat: +x.lat, lng: +x.lng, zoom: +x.zoom || 10, q: String(x.q || '').slice(0, 80), label: String(x.where).slice(0, 30), src: 'ai' } : { none: true, label: String(x.where).slice(0, 30) };
   }
   // 📦 도감: 이야기에 처음 나온 아이템·장비·스킬을 모아 둬요 (기록이 끝나면 봇 도감에 넣어요)
   if (p.opts.autoItems !== false) {
@@ -2508,6 +2458,7 @@ async function playScreen(p, fresh) {
   const send = h('button', { class: 'btn primary' }, '보내기');
   let promptName = '';
   let shown = 30, busyNow = false, recQ = Promise.resolve(), recording = 0;
+  let mapOpen = null; // 🗺 열린 세계 지도
   const greeting = () => { const i = p.snap.fmIndex ?? -1; return i < 0 ? b.first_mes : b.alternate_greetings[i]; };
   const applyMem = () => E.setAppLore(PLAY_TAG, memLore(p.mem));
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
@@ -2547,6 +2498,7 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
         h('button', { class: 'btn small', onclick: () => timelineSheet() }, '🗓 연표'),
         h('button', { class: 'btn small', onclick: () => castSheet() }, '👥 인물 근황'),
+        h('button', { class: 'btn small', onclick: () => mapPage() }, '🗺 세계 지도'),
         h('button', { class: 'btn small', onclick: () => playItemsSheet() }, '📦 도감'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
         h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
@@ -2666,7 +2618,7 @@ async function playScreen(p, fresh) {
         agesAfterRecord();
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
-      finally { recording--; status(); }
+      finally { recording--; status(); if (mapOpen) mapOpen.refresh(); }
     });
     return recQ;
   };
@@ -3074,6 +3026,8 @@ async function playScreen(p, fresh) {
     const ea = p.mem.eventAt || [];
     if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); if (p.mem.eventWhen) p.mem.eventWhen = p.mem.eventWhen.slice(0, keepN); }
     for (const [k, c] of Object.entries(p.mem.cast || {})) if ((c.at || 0) > n) delete p.mem.cast[k];
+    for (const [k, s] of Object.entries(p.mem.sites || {})) if ((s.first || s.at || 0) > n) delete p.mem.sites[k];
+    for (const t of Object.values(p.mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
     p.mem.recordedTo = n; p.mem.chapteredTo = Math.min(p.mem.chapteredTo || 0, p.mem.events.length);
     plog('📖 오래전 대화라 기억을 완전히 되돌리지 못했어요', 'error');
     toast('아주 오래전 대화를 바꿔서 기억을 다 되돌리지는 못했어요. ☰ 더보기 → 📖 이야기 기록에서 확인해 주세요', 9000);
@@ -3233,6 +3187,7 @@ async function playScreen(p, fresh) {
   const closeMe = (fromPop) => {
     if (!page.isConnected) return;
     page.remove(); if (view) { view.remove(); view = null; }
+    if (mapOpen) mapOpen.close();
     clearInterval(ticker);
     if (!document.querySelector('.playpage')) document.body.classList.remove('inplay');
     playBack.leave(onPop, fromPop);
@@ -3242,6 +3197,7 @@ async function playScreen(p, fresh) {
     if (view) { view.remove(); view = null; return true; }
     const sheets = [...document.querySelectorAll('.sheet-bg')];
     if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
+    if (mapOpen) { mapOpen.close(); return true; }
     closeMe(true); return false;
   };
   playBack.enter(onPop, `#play/${b.id}/${p.id}`); // 주소가 따로 있어서 새로고침해도 이 이야기로 돌아와요
@@ -3414,6 +3370,23 @@ async function playScreen(p, fresh) {
     faceUrls.set(name, u);
     return u;
   };
+  // 🗺 세계 지도 (전체 화면): 인물 근황의 '있는 곳'이 얼굴 핀으로, 균열·출몰·전투가 표시로 올라와요
+  const mapPage = (focusName) => {
+    if (mapOpen) { if (focusName) mapOpen.focus(focusName); return; }
+    const host = h('div', {});
+    const pg = h('div', { class: 'wmpage' },
+      h('div', { class: 'wmpage-h' }, h('button', { class: 'btn ghost', onclick: () => close() }, '‹ 이야기로'), h('b', {}, `🗺 세계 지도 · ${p.title}`)),
+      host);
+    document.body.append(pg);
+    let handle = null, want = focusName;
+    const close = () => { if (!mapOpen) return; pg.remove(); if (handle) handle.destroy(); mapOpen = null; };
+    mapOpen = { close, focus: (n) => (handle ? handle.focus('P:' + n) : (want = n)), refresh: () => handle && handle.refresh() };
+    mountWorldMap(host, playMapModel(b, p, { save: persist, onCast: () => castSheet() })).then((hd) => {
+      handle = hd;
+      if (!pg.isConnected) return hd.destroy();
+      if (want) setTimeout(() => hd.focus('P:' + want), 300);
+    });
+  };
   const castSheet = () => {
     const m = p.mem; const total = E.messages().length;
     const names = [...new Set([...Object.keys(m.cast || {}), ...Object.keys(m.looks || {})])];
@@ -3442,7 +3415,7 @@ async function playScreen(p, fresh) {
           })(),
             h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
               h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? c.when + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
-          row('📍 있는 곳', c.where), row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          c.where ? h('div', { class: 'cast-row' }, h('span', {}, '📍 있는 곳'), h('span', {}, c.where, ' ', h('button', { class: 'btn small', style: { padding: '1px 8px', marginLeft: '4px' }, onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(n); } }, '🗺 지도'))) : '', row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
           row('🌱 시기', lk.age && lk.age.ko && `${lk.age.label ? `[${lk.age.label}] ` : ''}${lk.age.ko}`),
           row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
           row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
@@ -3450,7 +3423,8 @@ async function playScreen(p, fresh) {
       }) : [h('p', { class: 'hint' }, qq ? '찾는 인물이 없어요.' : '아직 적힌 인물이 없어요. 두 번 주고받을 때마다 나온 인물의 근황이 여기에 적혀요.')]));
     };
     sheet('👥 인물 근황',
-      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${names.length}명 · 최근에 나온 순서예요. 오래 안 나온 인물은 마지막 근황이 그대로 남아요.`),
+      h('div', { class: 'row', style: { margin: '2px 0 8px', flexWrap: 'nowrap', alignItems: 'flex-start' } }, h('p', { class: 'hint grow', style: { margin: 0 } }, `${names.length}명 · 최근에 나온 순서예요. 오래 안 나온 인물은 마지막 근황이 그대로 남아요.`),
+        h('button', { class: 'btn small', onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(); } }, '🗺 지도로 보기')),
       names.length > 6 ? h('input', { style: { width: '100%', marginBottom: '8px' }, placeholder: '인물·장소 찾기', oninput: (e) => { q = e.target.value; paint(); } }) : '',
       list);
     paint();
@@ -3555,6 +3529,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
