@@ -641,7 +641,9 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "그릴 장수"가 2장 이상이면 그 수만큼 서로 다른 그림을 골라: 장면 속 다른 순간(처음·절정·끝), 다른 인물, 다른 구도(얼굴 가까이·전신·멀리서 본 풍경). 같은 그림을 되풀이하지 마. 장면에 나오는 인물이 여럿이면 중심 인물을 바꿔 가며 골라. 본문 순서대로 놓아.
 - 인물 목록에 사람이 있으면 모든 그림에 중심 인물을 한 명 정해("who"를 비우지 마). 풍경을 보여 주고 싶으면 인물을 작게 넣은 넓은 구도(wide shot, from behind, small figure)로 써. 사람 없는 풍경만 그리면 엉뚱한 얼굴이 끼어들어(실제 시험).
 - "anchor": 그 그림이 들어갈 자리. 그 순간이 나오는 본문 문장에서 10~20자를 글자 그대로 베껴 써(고치거나 줄이지 마). 그림은 그 문단 바로 아래에 놓여.
-JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":"","anchor":""}]}`;
+- "others": 인물 목록의 사람 둘이나 셋이 한 화면에서 서로 맞서거나 함께 무언가를 하는 순간(대결, 마주 보고 대화, 부축, 나란히 싸움)을 그릴 때만, 중심 인물 말고 함께 그릴 사람을 최대 2명 적어. 각자 {"who","appearance","outfit","form"}를 중심 인물과 같은 규칙으로 써. 한 사람이 중심인 그림이면 빈 배열. 여러 장을 그릴 때 이런 순간이 있으면 한 장은 여럿이 나오는 그림으로 해.
+- "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰.
+JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":""}]}`;
 
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요

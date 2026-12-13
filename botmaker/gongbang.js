@@ -124,6 +124,26 @@ export async function startScene(s, { character, appearance, outfitTags, prompt,
   });
 }
 
+// ---- 여러 인물 장면 (공방 삽화 파이프라인: 인물마다 영역·대표 그림 참조) ----
+const sceneSupport = new Map();
+export async function supportsMulti(s) {
+  const key = String(s.podUrl || '');
+  if (!sceneSupport.has(key)) {
+    try { const hh = await health(s); if (!hh.scene) { sceneSupport.set(key, false); return false; } await json(s, '/api/dusk/scene/bots'); sceneSupport.set(key, true); } catch { return false; }
+  }
+  return sceneSupport.get(key);
+}
+export async function sceneBots(s) { return (await json(s, '/api/dusk/scene/bots')).bots || []; }
+// 인물 등록·갱신: {bot, name(영문), tags, outfit, negative, image:{b64, ext}}
+export async function sceneCharacter(s, body) { return json(s, '/api/dusk/scene/character', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+// {bot, scene, composition, supplement, negative, characters:[{name, prompt, negative?, ref?}]} → {id}
+export async function startMulti(s, body) { return json(s, '/api/dusk/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+export async function multiStatus(s, id) { return json(s, '/api/dusk/scene/' + encodeURIComponent(id)); }
+export async function multiImage(s, id) {
+  const res = await request(s, '/api/dusk/scene/' + encodeURIComponent(id) + '/image');
+  if (!res.ok) throw new Error(`그림을 받지 못했어요 (${res.status})`);
+  return res.blob();
+}
 export async function jobStatus(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id)); }
 export async function cancelJob(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); }
 

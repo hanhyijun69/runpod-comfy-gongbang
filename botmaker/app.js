@@ -2625,6 +2625,7 @@ async function playScreen(p, fresh) {
       h('label', { class: 'chk', style: { margin: '4px 0 12px' } }, auto, ' 답이 올 때마다 자동으로 그리기'),
       h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', marginBottom: '4px' } }, h('span', { class: 'grow' }, '한 번에 그릴 장수'),
         h('button', { class: 'btn ill-step', 'aria-label': '줄이기', onclick: step(-1) }, '−'), num, h('button', { class: 'btn ill-step', 'aria-label': '늘리기', onclick: step(1) }, '+')),
+      h('label', { class: 'chk', style: { margin: '8px 0 4px' } }, h('input', { type: 'checkbox', checked: p.opts.illustMulti !== false, onchange: async (e) => { p.opts.illustMulti = e.target.checked; await playSave(p); } }), ' 두세 명이 함께 나오는 장면은 한 그림에 같이 그리기'),
       h('p', { class: 'hint' }, '1장부터 6장까지예요. 장수가 많을수록 장면의 서로 다른 순간이 더 담기고, 그만큼 시간과 공방 비용이 더 들어요.'),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { c(); illustrate(); } }, '지금 장면 그리기'));
   };
@@ -2737,8 +2738,84 @@ async function playScreen(p, fresh) {
     plog('🎨 삽화 취소' + (x.caption ? ` — ${x.caption}` : ''));
     if (!many) { await playSave(p); await draw(); status(); }
   };
+  // ---- 여러 인물이 함께 나오는 그림: 공방 '삽화' 통로로 인물마다 영역과 대표 그림을 따로 써요 (얼굴·옷이 안 섞이게) ----
+  const sceneId = (t) => { let hh = 2166136261; for (const ch of String(t)) { hh ^= ch.codePointAt(0); hh = Math.imul(hh, 16777619) >>> 0; } return hh.toString(36); };
+  const sceneBot = 'GB_' + String(b.id || 'bot').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+  const formRefOf = (who, form) => {
+    const formName = normName(String(form || '').replace(/^\[|\]$/g, ''));
+    const imgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+    return imgs.find((im) => im.shot === 'face') || imgs[0] || null;
+  };
+  // 그 인물(그 모습)을 공방에 등록해요. 대표 그림이나 태그가 바뀌었을 때만 다시 올려요.
+  const sceneRegister = async (who, form, tags, outfit) => {
+    const fr = formRefOf(who, form);
+    const img = fr || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
+    const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : '');
+    const sig = [img ? img.id : '', tags, outfit].join('|');
+    const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot;
+    const done = (await db.getKv(key)) || {};
+    if (done[name] !== sig) {
+      const body = { bot: sceneBot, name, tags, outfit, aliases: [who.name] };
+      if (img) { const small = await ib.shrinkImage(img.blob, 1024); body.image = { b64: b64u8(new Uint8Array(await small.blob.arrayBuffer())), ext: small.ext }; }
+      await gb.sceneCharacter(state.settings, body);
+      done[name] = sig; await db.setKv(key, done);
+    }
+    return { name, hasRef: !!img, form: fr ? fr.outfit : '' };
+  };
+  const SKETCH_TAGS = 'anime style, (sketchy lineart:1.1), loose lines, thin lines, (painterly:1.3), (soft painted shading:1.2), visible brush strokes, (muted colors:1.1), matte colors';
+  const drawMulti = async (x, sh, cast, quiet) => {
+    const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => ({ o, who: cast.find((c) => c.name === String((o && o.who) || '').trim()) })).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who === y.who) === i).slice(0, 3);
+    if (people.length < 2 || !(await gb.supportsMulti(state.settings))) return false;
+    x.who = people.map((y) => y.who.name).join(', '); x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60); x.multi = people.length;
+    illStage(x, 1, `인물 ${people.length}명을 공방에 알려 주는 중`);
+    const chars = [];
+    for (const { o, who } of people) {
+      const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
+      const app = String(o.appearance || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
+      const reg = await sceneRegister(who, o.form, String(lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
+      chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
+      if (reg.form) x.form = reg.form;
+    }
+    if (x.cancel) return true;
+    const style = String(p.opts.illustStyle || artStyleOf(b, 'scene') || '');
+    const n = people.length;
+    const boys = chars.filter((c) => /\b1?boy\b|\bmale\b/.test(c.prompt) && !/\b1?girl\b/.test(c.prompt)).length; const girls = chars.filter((c) => /\b1?girl\b|\bfemale\b/.test(c.prompt)).length;
+    const headTag = boys + girls === n ? [boys && (boys > 1 ? `${boys}boys` : '1boy'), girls && (girls > 1 ? `${girls}girls` : '1girl')].filter(Boolean).join(', ') : (n === 2 ? '2people' : '3people');
+    const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.scene || ''), 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
+    const composition = [String(sh.composition || '').trim(), n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
+    x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies', characters: chars });
+    x.mid = r.id;
+    illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
+    for (let k = 0; ; k++) {
+      if (k > 150) throw new Error('너무 오래 걸려서 멈췄어요');
+      await new Promise((res) => setTimeout(res, 4000));
+      if (x.cancel) return true;
+      if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; return true; }
+      const st = await gb.multiStatus(state.settings, r.id);
+      if (st.state === 'completed') {
+        illStage(x, 3, '다 그렸어요. 그림을 받는 중');
+        let blob = await gb.multiImage(state.settings, r.id);
+        try { const small = await ib.shrinkImage(blob, 1600); if (small.blob && small.blob.size && small.blob.size < blob.size) blob = small.blob; } catch {}
+        await db.setKv(illKey(x), blob);
+        x.state = 'done';
+        plog(`🎨 삽화 완성(인물 ${n}명) · ${Math.round((Date.now() - x.t0) / 1000)}초${x.caption ? ` — ${x.caption}` : ''}`);
+        if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + x.id, blob).catch((e) => console.warn('삽화 올리기 실패', e));
+        return true;
+      }
+      if (['error', 'gone', 'failed', 'cancelled'].includes(st.state)) throw new Error(st.error || '공방에서 그리지 못했어요');
+      if (x.stage !== '공방에서 그리는 중' && !['queued', 'pending', 'waiting'].includes(st.state)) illStage(x, 2, '공방에서 그리는 중');
+    }
+  };
   const drawShot = async (x, sh, cast, quiet) => {
     try {
+      // 두세 명이 함께 나오는 그림이면 여러 인물 통로로. 통로가 없거나 실패하면 아래 한 사람 그림으로 이어 가요
+      if (Array.isArray(sh.others) && sh.others.length && p.opts.illustMulti !== false) {
+        let handled = false;
+        try { handled = await drawMulti(x, sh, cast, quiet); }
+        catch (e) { if (x.cancel) return; plog('🎨 여러 인물 그림 실패 → 한 사람 그림으로 다시: ' + (e.message || e), 'error'); x.multi = 0; x.state = 'wait'; }
+        if (handled) { if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); } return; }
+      }
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
@@ -2755,9 +2832,9 @@ async function playScreen(p, fresh) {
         const refImg = formRef || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
         if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
-          const u8 = new Uint8Array(await small.arrayBuffer());
+          const u8 = new Uint8Array(await small.blob.arrayBuffer());
           // 장면 삽화는 참조를 조금 약하게(0.5): 얼굴·그림체는 대표 그림을 따르되, 대표 그림의 흰 배경·옷이 장면을 덮지 않게 (실제 팟 시험)
-          reference = { b64: b64u8(u8), ext: /jpe?g/.test(small.type) ? 'jpg' : /webp/.test(small.type) ? 'webp' : 'png', strength: 0.5 };
+          reference = { b64: b64u8(u8), ext: small.ext, strength: 0.5 };
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
