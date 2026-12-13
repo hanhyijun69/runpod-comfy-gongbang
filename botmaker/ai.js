@@ -82,14 +82,41 @@ const providerName = (settings) => (settings.provider === 'sub'
   : `버텍스 ${(settings.model || '').trim()}`);
 const kchars = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + '천' : String(n)) + '자';
 
-export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
+// ---------- 일의 무게에 맞는 모델 ----------
+// main = 본 이야기·봇 글쓰기(품질이 제일 중요), side = 보조 작업(기록·장면 분석·기사·정리), light = 짧고 가벼운 일(태그 몇 줄, 연결 시험)
+export const ROLES = {
+  main: { name: '본 이야기 · 글쓰기', what: '플레이 답, 봇 초안·고치기·다듬기, 첫 메시지, 말투, 시험 채팅' },
+  side: { name: '보조 작업', what: '이야기 기록(장기 기억)·장 요약, 삽화 장면 분석, 뉴스·게시판 펼쳐 보기, 봇에 합치기, 관계·티어·도감·세력·연표·장소·지도 정리, 외형 태그' },
+  light: { name: '가벼운 일', what: '아이템·장소 그림 태그, 시험 채팅의 사용자 말, 연결 시험' },
+};
+export const SUB_MODEL_DEFAULT = { main: '', side: 'sonnet', light: 'haiku' };
+const roleTable = [];
+export function setRole(role, ...systems) { for (const x of systems) if (x) roleTable.push([String(x).slice(0, 60), role]); }
+export function roleOf(system) { const t = String(system || ''); for (const [pre, r] of roleTable) if (t.startsWith(pre)) return r; return 'main'; }
+// 그 역할에 쓸 모델 이름. 빈 문자열 = 기본 모델(구독) / 본 이야기 모델(Vertex)
+export function modelFor(settings, role = 'main') {
+  if ((settings.provider || 'vertex') === 'sub') {
+    const main = (settings.subModel || '').trim();
+    if (settings.subEngine === 'codex' || role === 'main') return main;
+    const m = (settings.subModels || {})[role];
+    return (m === undefined ? SUB_MODEL_DEFAULT[role] : m === 'same' ? main : String(m)).trim();
+  }
+  const main = (settings.model || '').trim();
+  return role === 'main' ? main : String((settings.models || {})[role] || '').trim() || main;
+}
+
+export async function chat(settings, system, user, { maxTokens = 8000, role } = {}) {
   const p = settings.provider || 'vertex';
+  role = role || roleOf(system);
+  const mainModel = modelFor(settings, 'main');
+  const model = modelFor(settings, role);
+  if (model !== modelFor(settings, 'main')) settings = p === 'sub' ? { ...settings, subModel: model } : { ...settings, model };
   const size = String(system || '').length + (Array.isArray(user) ? user.reduce((a, t) => a + String(t.text || '').length, 0) : String(user || '').length);
   const t0 = Date.now();
   if (!activity.running && activity.ctrl.signal.aborted) activity.ctrl = new AbortController();
   checkStop();
   activity.running++;
-  note(`📤 ${providerName(settings)}에 보냄 (${kchars(size)})`);
+  note(`📤 ${providerName(settings)}${p === 'sub' && settings.subModel ? ' ' + settings.subModel : ''}에 보냄 (${kchars(size)})`);
   try {
     let out;
     if (p === 'vertex') out = await vertexChat(settings, system, user, maxTokens);
@@ -98,6 +125,8 @@ export async function chat(settings, system, user, { maxTokens = 8000 } = {}) {
       for (let tries = 0; ; tries++) {
         try { out = await subChat(settings, system, user); break; }
         catch (e) {
+          // 가벼운 모델 이름을 연결 프로그램·Claude Code가 못 알아들으면 본 이야기 모델로 한 번 더 해요
+          if (role !== 'main' && !signal().aborted && /model|모델/i.test(e.message || '') && settings.subModel !== modelFor({ ...settings, subModel: mainModel }, 'main')) { note(`↩️ ${settings.subModel} 모델을 못 써서 기본 모델로 다시 해요`); settings = { ...settings, subModel: mainModel }; continue; }
           if (!/이미 AI가 일하는 중/.test(e.message || '') || tries >= 80 || signal().aborted) throw e;
           progress('⏳ 다른 AI 작업이 끝나길 기다리는 중');
           await new Promise((r) => setTimeout(r, 3000));
@@ -680,3 +709,8 @@ export const PLAY_MERGE_SYSTEM = `너는 롤플레이 봇 편집자야. 한 이�
 - "items": 봇 도감에 없는 새 아이템·장비·스킬. type은 "아이템"|"장비"|"스킬", grade는 주어진 등급에서. 이미 있으면 빼.
 - 이야기에 실제로 나온 것만. 지어내지 마. 그 이야기에서만 통하는 일시적인 일(오늘 다친 것, 지금 입은 옷)은 빼고, 영구적인 변화는 넣어.
 JSON만 답해: {"lore":[{"name":"","update":"","kind":"person","keys":[""],"content":"","why":""}],"relations":[{"a":"","b":"","label":""}],"items":[{"type":"장비","name":"","grade":"","owner":"","effect":"","desc":""}]}`;
+
+// 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
+setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM,
+  RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
+setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
