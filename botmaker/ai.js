@@ -105,9 +105,13 @@ export function modelFor(settings, role = 'main') {
   return role === 'main' ? main : String((settings.models || {})[role] || '').trim() || main;
 }
 
+// 📊 AI 호출 횟수: 호출할 때마다 역할(main 본 이야기 · side 보조 · light 가벼움)을 알려 줘요. 플레이 화면이 이야기별로 세요
+let onCall = null;
+export function setOnCall(fn) { onCall = typeof fn === 'function' ? fn : null; }
 export async function chat(settings, system, user, { maxTokens = 8000, role } = {}) {
   const p = settings.provider || 'vertex';
   role = role || roleOf(system);
+  try { if (onCall) onCall(role); } catch {}
   const mainModel = modelFor(settings, 'main');
   const model = modelFor(settings, role);
   if (model !== modelFor(settings, 'main')) settings = p === 'sub' ? { ...settings, subModel: model } : { ...settings, model };
@@ -616,7 +620,7 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - "temp": 곧 사라질 상태. 피범벅, 흙투성이, 젖음, 붕대, 찢어진 옷, 땀, 멍. 씻거나 치료받거나 시간이 지나면 빈 문자열로.
 - 각 칸은 {"ko":"한국어 한 줄","tags":"영어 Danbooru 태그, 쉼표로"}. tags 예: "missing left arm, mechanical right arm, prosthetic arm", "scar across face, eyepatch", "cybernetic eye, glowing left eye", "blood on face, blood on clothes, torn clothes", "black combat suit, katana".
 5) "when": 이번 대화가 일어난 이야기 속 시점 한 줄(예: "D+3 밤", "둘째 날 아침", "1998년 봄 저녁"). 이야기가 쓰는 날짜 표기를 그대로 따르고, 날짜가 넘어갔으면 마지막 시점을 적어. 알 수 없으면 빈 문자열.
-6) "cast": 이번 대화에 직접 나왔거나 소식이 전해진 인물의 근황. 인물마다 "where"(지금 있는 곳), "doing"(지금 하는 일·처지), "state"(부상·몸 상태. 죽었으면 "사망", 멀쩡하면 빈 문자열), "depth"(각성·경지·등급처럼 성장 단계가 있는 이야기일 때만, 없으면 빈 문자열)를 각각 40자 안쪽 한 줄로. 예전 근황이 주어지면 이어서 "지금 기준 전체"로 다시 써. 대화에 나온 것만.
+6) "cast": 이번 대화에 직접 나왔거나 소식이 전해진 인물의 근황. 인물마다 "where"(지금 있는 곳), "doing"(지금 하는 일·처지), "state"(부상·몸 상태. 죽었으면 "사망", 멀쩡하면 빈 문자열), "depth"(각성·경지·등급처럼 성장 단계가 있는 이야기일 때만, 없으면 빈 문자열)를 각각 40자 안쪽 한 줄로. "state"에는 다침·지침·변신·각성 같은 몸 상태를, "mood"에는 지금 표정·기분(예: "이를 악문 굳은 얼굴", "지쳐 멍한 눈", "안도한 옅은 웃음")을 20자 안쪽으로 적어(삽화에 쓰여). 평범하면 mood는 비워. 예전 근황이 주어지면 이어서 "지금 기준 전체"로 다시 써. 대화에 나온 것만.
 7) "items": 이번 대화에 처음 나온, 이름이 붙은 특별한 아이템·장비·스킬(기술·능력)만. 평범한 물건(휴대폰, 물병, 이름 없는 칼)과 "봇 도감에 이미 있는 것"은 넣지 마. 없으면 빈 배열. type은 "아이템"|"장비"|"스킬", grade는 주어진 등급 중 하나(애매하면 낮게), owner는 지금 가진(익힌) 인물 이름, effect는 효과 한 줄, desc는 생김새·내력 한두 줄. 대화에 나온 만큼만 적어.
 8) "sites": 지도에 표시할 곳. 이번 대화에 나온 균열·게이트·던전·관문(kind "portal"), 몬스터·괴물·적의 출몰(kind "danger"), 큰 전투(kind "battle"), 재난·사건 현장(kind "event")만. name은 짧은 이름(예: "강남 균열", "재떼 출몰"), where는 어디인지(cast의 where처럼 구체적으로), note는 무슨 일인지 한 줄, state는 지금 상태(예: "열려 있음", "닫힘", "토벌됨", 모르면 빈 문자열). 예전에 나온 곳이 바뀌었으면 같은 name으로 다시 적어. 없으면 빈 배열.
 9) "places": 이번에 적은 cast의 where와 sites의 where마다 실제 지구 지도 위 위치. {"where": 적은 글자 그대로, "real": 실제 지구 위에 놓을 수 있으면 true, "lat": 위도, "lng": 경도, "zoom": 3=나라만·6=지방·10=도시·13=동네·16=건물·거리, "q": 실제 지도 검색용 정식 지명}. 실제 있는 곳은 정확히, 지어낸 곳이라도 실제 도시 안이면 그 도시 안 그럴듯한 지점에. 실제 지구가 아닌 세계면 real false.
@@ -625,7 +629,7 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 12) "threads": 앞으로 풀려야 할 복선·떡밥·미해결 질문이 이번에 새로 생겼을 때만 한 줄씩(누가 무엇을 숨기거나 찾는 중인지, 아직 설명 안 된 이상한 일, 지켜지지 않은 약속). 이미 "열린 떡밥" 목록에 있는 것은 다시 적지 마. 소소한 궁금증은 빼고 이야기의 큰 줄기와 닿는 것만. "threadsDone": "열린 떡밥" 목록의 번호 중 이번 대화에서 풀린 것(답이 나왔거나 약속이 지켜졌거나 더는 의미가 없어진 것)의 번호 배열. 없으면 빈 배열.
 13) cast의 "voice": 그 인물의 말투를 가장 잘 보여 주는 한 줄(예: "투박한 반말, 혼잣말 많음. '…먹어.'"). 봇 로어북에 말투가 이미 적힌 인물은 비우고, 이야기에서 새로 나온 인물이거나 말투가 달라진 인물만 적어. 대화에 실제로 나온 말투만(지어내지 마).
 - 사용자 줄이 🎬 로 시작하면 사용자의 말이 아니라 작가가 세계에 던진 사건이야. 실제로 일어난 만큼만 사건으로 적어.
-JSON만 답해: {"facts":[{"kind":"death","text":"","who":[""]}],"threads":[""],"threadsDone":[],"rels":[{"a":"","b":"","label":"","why":""}],"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","depth":"","voice":""}],"items":[{"name":"","type":"장비","grade":"","owner":"","effect":"","desc":""}],"sites":[{"kind":"portal","name":"","where":"","note":"","state":""}],"places":[{"where":"","real":true,"lat":0,"lng":0,"zoom":13,"q":""}],"looks":[{"name":"한도윤","age":{"ko":"","tags":""},"ageName":"","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
+JSON만 답해: {"facts":[{"kind":"death","text":"","who":[""]}],"threads":[""],"threadsDone":[],"rels":[{"a":"","b":"","label":"","why":""}],"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","mood":"","depth":"","voice":""}],"items":[{"name":"","type":"장비","grade":"","owner":"","effect":"","desc":""}],"sites":[{"kind":"portal","name":"","where":"","note":"","state":""}],"places":[{"where":"","real":true,"lat":0,"lng":0,"zoom":13,"q":""}],"looks":[{"name":"한도윤","age":{"ko":"","tags":""},"ageName":"","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
@@ -669,6 +673,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 기계 팔·의수·기계 눈 같은 몸의 변화는 한 단어로 끝내지 말고 구체적으로 써: 어느 쪽인지(mechanical left arm), 한쪽만이면 single mechanical arm, 그리고 재질·디테일 태그 3~5개(prosthetic arm, cyborg, exposed metal joints, steel plating, hydraulic pistons, glowing lines 등 이야기 묘사에 맞는 것). 반대쪽 팔·눈은 멀쩡하다는 것이 드러나게 써.
 - "outfit": 지금 입은 옷·장비 태그(지금 모습의 outfit이 있으면 그것, 없으면 기본 옷차림) + 일시 상태(temp) 태그.
 - 인물에 "전투·변신 모습"이 적혀 있고 장면에서 그 인물이 싸우거나 변신한 상태면, 평소 옷차림 대신 그 전투·변신 모습 태그를 outfit(몸이 바뀌는 변신이면 appearance에도)에 써. 싸움이 끝난 평소 장면이면 쓰지 마.
+- 인물에 "이야기 속 지금 몸 상태·표정(기록)"이 있으면 그 인물이 그림에 나올 때 반드시 반영해. 다침·상처는 태그로(bandaged arm, bruise on cheek, blood on lip, limping 등 구체적으로), 지침·숨참은 tired, exhausted, heavy breathing, sweat; 변신·각성은 form 규칙대로. 표정·기분은 scene이나 outfit 태그의 표정(clenched teeth, worried, relieved smile, blank stare 등)으로 쓰되, 본문 장면의 표정이 다르면 본문을 따라. 이미 나은 상처·풀린 상태는 넣지 마. 기록이 비어 있으면 무시해.
 - 직업복·특수 피부는 그림 AI가 엉뚱하게 읽지 않는 구체 태그로 써. 간호복은 "nurse uniform"이 아니라 "navy scrubs, V-neck scrub top, stethoscope"(cardigan 등과 같이 쓰면 교복처럼 나오니 scrubs를 꼭 넣어), 돌처럼 굳은 피부는 "stone skin, rocky patterns"가 아니라 "(cracked grey stone skin on cheek and neck:1.2), grey rocky patches on forearms"처럼 어느 부위가 어떤 색·질감인지(문신 무늬처럼 나오는 것 방지, 실제 시험).
 - "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
 - 배경은 꼭 구체적으로: 실내/실외(indoors, outdoors), 장소, 시간(night, dusk 등), 밝기(dark, dim light 등)를 넣고 끝에 detailed background, scenery 를 붙여. 흰 배경·단색 배경으로 두지 마.
