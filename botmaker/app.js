@@ -415,7 +415,6 @@ function renderBot() {
     ),
     h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items', 'world'].includes(state.view) && probe),
     body,
-    aiBar(),
   );
 }
 function redraw() { if (state.bot && document.querySelector('.board')) renderBot(); }
@@ -1800,16 +1799,16 @@ function botContext(b) {
   ].join('\n');
 }
 
-function aiBar() {
-  const inp = h('textarea', { rows: 1, placeholder: innerWidth < 600 ? 'AI에게 시키기 (예: 학교 설정 넣어 줘)' : 'AI에게 말로 시키기 — "츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘"', oninput: () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; } });
-  const send = h('button', { class: 'send', 'aria-label': '보내기' }, '↑');
-  send.onclick = () => aiEdit(inp.value, send, inp);
+// ✨ AI에게 시키기 팝업 (예전 아래 입력줄 자리): 버튼이 문장을 채워 주고, 고쳐서 보내요
+function aiPrefill(text = '') {
+  const inp = h('textarea', { rows: 4, class: 'ai-ask', placeholder: '예) 츤데레 소꿉친구로 바꾸고 학교 설정도 만들어 줘', style: { width: '100%' } });
+  inp.value = text;
+  const send = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' } }, '✨ AI에게 시키기');
+  let close = () => {};
+  send.onclick = async () => { await aiEdit(inp.value, send, inp); if (!inp.value) close(); else send.textContent = '✨ AI에게 시키기'; };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
-  return h('div', { class: 'aibar' }, h('span', { class: 'chip' }, '전체'), inp, send);
-}
-function aiPrefill(text) {
-  const inp = document.querySelector('.aibar textarea');
-  if (inp) { inp.value = text; inp.focus(); inp.setSelectionRange(text.length, text.length); }
+  close = sheet('✨ AI에게 시키기', h('p', { class: 'hint' }, '말로 적으면 AI가 봇을 고칠 안을 만들어요. 적용 전에 미리 볼 수 있고 되돌릴 수 있어요.'), inp, send);
+  inp.focus(); inp.setSelectionRange(text.length, text.length);
 }
 
 async function aiCreate(text, btn, opts = {}) {

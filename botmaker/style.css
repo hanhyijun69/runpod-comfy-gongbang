@@ -110,10 +110,6 @@ main.home { padding: 14px; max-width: 760px; margin: 0 auto; }
 .fab-row { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; }
 
 /* 아래 AI 입력줄 */
-.aibar { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 15; max-width: 760px; margin: 0 auto; display: flex; gap: 6px; align-items: flex-end; background: var(--paper); border: 1px solid var(--line2); border-radius: 18px; padding: 6px 6px 6px 8px; box-shadow: 0 6px 24px #3a2a7a22; }
-.aibar textarea { border: 0; min-height: 36px; padding: 7px 4px; resize: none; background: none; }
-.aibar .chip { flex: none; background: var(--accent-weak); color: #5a3fe0; font-size: 12px; font-weight: 700; padding: 5px 9px; border-radius: 9px; margin-bottom: 4px; }
-.aibar .send { flex: none; width: 36px; height: 36px; border-radius: 11px; border: 0; background: var(--accent); color: #fff; font-size: 18px; font-weight: 700; }
 
 /* 아래에서 올라오는 창 */
 .sheet-bg { position: fixed; inset: 0; background: #1a142e55; z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
@@ -492,8 +488,6 @@ button.cue-x { border: 1px solid #8885; background: transparent; color: inherit;
 @media (max-width: 480px) { .pp-acts { gap: 4px !important; } .pp-acts .btn.small { padding-left: 7px; padding-right: 7px; font-size: 12.5px; } .pp-acts .grow { display: none; } .pp-acts .btn { flex: 1 1 auto; } }
 /* ===== 다듬기 (전체 점검) ===== */
 /* 아래 AI 입력줄의 "전체" 표시가 보드 색 동그라미(.chip)와 이름이 겹쳐 세로로 깨지던 것 */
-.aibar .chip { width: auto; height: auto; border: 0; border-radius: 9px; white-space: nowrap; cursor: default; }
-.aibar textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 💡 보드 안내문: 누르면 닫혀요 */
 .bhelp { cursor: pointer; padding-right: 30px; }
 .bhelp-x { position: absolute; right: 10px; top: 8px; color: var(--faint); }
@@ -520,7 +514,7 @@ html[data-theme=dark] {
 html[data-theme=dark] header.top { background: rgba(23,22,30,.92); }
 html[data-theme=dark] .seg { background: #24222e; }
 html[data-theme=dark] .seg button.on { background: #3a3550; color: #fff; box-shadow: none; }
-html[data-theme=dark] .btn.ai, html[data-theme=dark] .aibar .chip { color: #c9bdff; border-color: #463d78; }
+html[data-theme=dark] .btn.ai { color: #c9bdff; border-color: #463d78; }
 html[data-theme=dark] .btn.primary { color: #fff; background: #7b61ff; border-color: #7b61ff; }
 html[data-theme=dark] .hero { background: linear-gradient(135deg, #2a1f22, #221d36); }
 html[data-theme=dark] .hero-t { background: linear-gradient(90deg, #ff9f7a, #b493ff); -webkit-background-clip: text; background-clip: text; }
@@ -542,7 +536,6 @@ html[data-theme=dark] .mapwrap { background-image: radial-gradient(#2e2c3b 1px, 
 html[data-theme=dark] .mgrid > .mbox { background: #1d1c25a0 !important; }
 html[data-theme=dark] .legend { background: #1d1c25e6; }
 html[data-theme=dark] .lg.off::before { background: #444; }
-html[data-theme=dark] .aibar { box-shadow: 0 6px 24px #0008; }
 html[data-theme=dark] .sheet-bg { background: #000a; }
 html[data-theme=dark] .swatch { border-color: var(--paper); }
 html[data-theme=dark] .diff pre.del { background: #3a1d22; color: #ffb3b3; }
@@ -604,7 +597,6 @@ html[data-theme=dark] .bv-meta, html[data-theme=dark] .bv-cmtitle, html[data-the
 html[data-theme=dark] .bv-cm.re { background: #1c1c24; border-left-color: #44444f; }
 html[data-theme=dark] .bv-react span, html[data-theme=dark] .bv-vote span { border-color: #44444f; }
 html[data-theme=dark] header.top .btn.play { color: #b9abff; }
-html[data-theme=dark] .aibar .send, html[data-theme=dark] .bstatus { background: #7b61ff; }
 .inew { font-size: 11.5px; color: var(--accent, #7c5cff); margin: 2px 0; }
 .tl-day li.go { cursor: pointer; } .tl-day li.go:active { background: #7c5cff22; }
 .ill-step { width: 40px; height: 40px; padding: 0; font-size: 20px; } .ill-n { min-width: 44px; text-align: center; font-size: 17px; }
