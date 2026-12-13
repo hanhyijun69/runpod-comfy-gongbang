@@ -244,6 +244,18 @@ def register(server) -> None:
         return "워크플로우 준비 실패" in err or "워크플로우 소스 경로가 비어" in err
 
     async def generate(body: dict) -> dict:
+        # 공방 '에셋 설정'의 모델 프리셋(터보 모델·스텝 등)을 이 통로로 그리는 그림에도 적용한다.
+        # (공방 화면에서 만든 일감은 프리셋을 쓰는데, 이 통로는 예전 핸들러라 워크플로우 기본값(26스텝)으로 그려졌다)
+        if not body.get("no_model_preset") and "_gongbang_model_preset" not in body:
+            try:
+                from asset_model_presets import AssetModelPresets
+                snap = AssetModelPresets(server.CONFIG_FILE).snapshot(server.app_config)
+                kind = str(((snap or {}).get("config") or {}).get("asset_workflow_type") or "")
+                if kind and kind in ((snap.get("workflows") or {})):
+                    body = {**body, "_gongbang_model_preset": snap,
+                            "asset_workflow_type": body.get("asset_workflow_type") or kind}
+            except Exception:
+                traceback.print_exc()
         if body.get("asset_workflow_type"):
             return await generate_once(body)
         if working_type.get("type"):
