@@ -332,8 +332,7 @@ header.top .btn.play { color: #5b46d6; font-weight: 700; }
 .pf-more { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; }
 .pf-more img { height: 72px; border-radius: 8px; flex: none; cursor: zoom-in; }
 /* 가로로 넓은 그림(용을 탄 전신 등)은 한 줄을 다 써서 크게 */
-.pf-cell.wide { grid-column: 1 / -1; }
-.pf-cell.wide img { aspect-ratio: auto; height: auto; }
+.pf-cell.wide { grid-column: auto; } /* 가로 그림도 같은 크기 칸에 (얼굴·전신이 늘 같은 크기) */
 
 /* 🕸 관계도: 인물을 고르면 그 사람 관계만 */
 .rel-gh { font-size: 12px; font-weight: 800; color: var(--dim); margin: 10px 2px 4px; }
@@ -577,7 +576,9 @@ html[data-theme=dark] .relg .rdot { fill: #2e2a40; }
 html[data-theme=dark] .relg .rdot.on { fill: #7a67f0; }
 html[data-theme=dark] .relg text { fill: var(--text); }
 /* 👤 프로필 · 🕸 관계도 */
-html[data-theme=dark] .pf-none, html[data-theme=dark] .pf-noimg, html[data-theme=dark] .pf-cell img, html[data-theme=dark] .pf-cell.empty div, html[data-theme=dark] .rel-face { background: #24222e; }
+html[data-theme=dark] .pf-none, html[data-theme=dark] .pf-noimg, html[data-theme=dark] .pf-cell.empty div, html[data-theme=dark] .rel-face { background: #24222e; }
+/* 그림 칸은 어두운 화면에서도 흰 바탕 (그림 바탕이 흰색이라 칸 아래가 어둡게 남지 않게) */
+html[data-theme=dark] .pf-cell img { background: #fff; }
 html[data-theme=dark] .pf-cell.empty div { background: transparent; }
 html[data-theme=dark] .pf-row.form { background: #35191d; }
 html[data-theme=dark] .pf-row.form b, html[data-theme=dark] .pf-fit.form .pf-fit-h { color: #ff9b9b; }
