@@ -254,6 +254,19 @@ def register(server) -> None:
                 if kind and kind in ((snap.get("workflows") or {})):
                     body = {**body, "_gongbang_model_preset": snap,
                             "asset_workflow_type": body.get("asset_workflow_type") or kind}
+                    # 프리셋의 공통 LoRA(Turbo 등)는 공방 화면이 일감을 만들 때 합쳐 주는데 이 통로엔 그 단계가 없어서 직접 합친다.
+                    common = [dict(i) for i in (((snap["workflows"][kind].get("fields") or {}).get("STYLE_LORA_DATA") or {}).get("list") or [])
+                              if isinstance(i, dict) and i.get("lora_path") and i.get("enabled", True) is not False]
+                    if common:
+                        try:
+                            mine = json.loads(body.get("lora_data") or "{}").get("list") or []
+                        except Exception:
+                            mine = []
+                        have = {str(i.get("lora_path")) for i in mine if isinstance(i, dict)}
+                        merged = common + [i for i in mine if isinstance(i, dict)]
+                        merged = [i for n, i in enumerate(merged) if str(i.get("lora_path")) not in {str(j.get("lora_path")) for j in merged[:n]}]
+                        body["lora_activate"] = True
+                        body["lora_data"] = json.dumps({"list": merged}, ensure_ascii=False)
             except Exception:
                 traceback.print_exc()
         if body.get("asset_workflow_type"):
