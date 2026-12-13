@@ -180,3 +180,9 @@ begin
   return jsonb_build_object('url', u, 'updated', t);
 end $$;
 revoke all on function public.bm_gongbang_url_set(text) from public, anon, authenticated;
+
+-- 🎨 공방(런팟) 켜기·자동 교체: 런팟 API 키는 Edge Function `gongbang-pod` 만 읽어요 (앱·anon 은 못 읽음)
+create table if not exists public.botmaker_runpod (id int primary key default 1, api_key text, lock_at timestamptz, last jsonb);
+alter table public.botmaker_runpod enable row level security;
+revoke all on public.botmaker_runpod from anon, authenticated;
+insert into public.botmaker_runpod (id) values (1) on conflict do nothing;

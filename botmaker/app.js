@@ -2477,8 +2477,98 @@ function podSheet(onDone) {
         c(); toast(ok ? '🎨 공방에 연결했어요' : '저장했어요. 공방을 켠 뒤 다시 해 보세요', 4000);
         if (ok && onDone) onDone();
       } }, '연결 확인하고 저장'),
+      hasCloud ? h('button', { class: 'btn', onclick: () => { c(); podPower(onDone); } }, '⚡ 공방 켜기') : '',
       h('button', { class: 'btn', onclick: () => c() }, '취소')));
 }
+// ⚡ 공방 켜기·끄기: 앱에서 바로 런팟을 켜요. 지금 팟에 GPU 자리가 없으면 예전 팟 → 새 팟 순으로 알아서 바꾸고,
+// 바뀐 주소는 클라우드 'gongbangUrl' 에 적혀서 모든 기기가 따라가요 (수파베이스 함수 gongbang-pod).
+let podWaitTimer = null;
+function podPower(onReady) {
+  const s = state.settings;
+  if (!cloud.configured(s)) { toast('☁️ 클라우드를 먼저 연결해야 앱에서 공방을 켤 수 있어요', 6000); return; }
+  const info = h('div', { class: 'hint', style: { whiteSpace: 'pre-line' } }, '공방 상태를 보는 중…');
+  const note = h('div', { class: 'hint', style: { whiteSpace: 'pre-line', fontWeight: '600' } }, '');
+  const wait = h('div', { class: 'hint', style: { whiteSpace: 'pre-line' } }, '');
+  const keyBox = h('div', { style: { display: 'none' } });
+  const btns = h('div', { class: 'row', style: { marginTop: '10px', gap: '6px', flexWrap: 'wrap' } });
+  const c = sheet('⚡ 공방 켜기·끄기',
+    h('p', { class: 'hint' }, '켜는 동안 시간당 요금이 나가요(4090 약 $0.89). 지금 팟에 빈 GPU 가 없으면 같은 저장공간으로 다른 팟을 알아서 켜거나 새로 만들어요. 그림·설정은 저장공간에 있어서 그대로예요. 60분 동안 안 쓰면 알아서 꺼져요.'),
+    info, note, wait, keyBox, btns);
+  const fmtPod = (p) => p ? `${p.name || p.id} · ${String(p.gpu || '').replace('NVIDIA ', '').replace('GeForce ', '')}${p.cost != null ? ` · 시간당 $${p.cost}` : ''}` : '';
+  const say = (t) => { info.textContent = t; };
+  const waitReady = async () => {
+    clearInterval(podWaitTimer);
+    await podPull(true);
+    const t0 = Date.now();
+    const tick = async () => {
+      const min = Math.floor((Date.now() - t0) / 60000);
+      try {
+        await gb.health(state.settings);
+        clearInterval(podWaitTimer); podWaitTimer = null;
+        if (wait.isConnected) wait.textContent = '✅ 공방이 준비됐어요. 이제 그림을 그릴 수 있어요.';
+        toast('🎨 공방이 준비됐어요', 5000);
+        if (onReady) onReady();
+      } catch (e) {
+        if (min >= 30) { clearInterval(podWaitTimer); podWaitTimer = null; if (wait.isConnected) wait.textContent = '30분이 지나도 공방이 답하지 않아요. 런팟 화면에서 팟 기록(로그)을 봐 주세요.'; return; }
+        if (wait.isConnected) wait.textContent = (`⏳ 공방이 켜지는 중이에요 (${min}분 지남). 보통 3~5분, 새 팟이면 15~20분 걸려요. 이 창을 닫아도 계속 확인해요.`);
+      }
+    };
+    podWaitTimer = setInterval(tick, 15000); tick();
+  };
+  const askKey = (why) => {
+    const inp = h('input', { type: 'password', placeholder: 'rpa_… 로 시작하는 런팟 API 키', autocomplete: 'off' });
+    keyBox.style.display = '';
+    keyBox.replaceChildren(
+      h('p', { class: 'hint' }, why || '처음 한 번만: 런팟 API 키가 있어야 앱에서 켤 수 있어요. 런팟 사이트 → Settings → API Keys → Create API Key (권한 All) 로 만든 키를 붙여 넣어 주세요. 키는 내 클라우드의 잠긴 칸에만 저장되고 앱·다른 기기에는 다시 보이지 않아요.'),
+      h('a', { href: 'https://console.runpod.io/user/settings', target: '_blank', rel: 'noopener', class: 'hint' }, '런팟 API 키 만들러 가기 ↗'),
+      inp,
+      h('button', { class: 'btn primary', style: { marginTop: '8px' }, onclick: async (e) => {
+        const btn = e.currentTarget; btn.disabled = true; say('키를 확인하는 중…');
+        try { const r = await cloud.pod(s, 'setKey', { key: inp.value }); toast(r.message || '저장했어요'); keyBox.style.display = 'none'; await load(); }
+        catch (err) { say('⚠️ ' + err.message); }
+        btn.disabled = false;
+      } }, '키 저장'));
+  };
+  const act = async (action, btn) => {
+    if (action === 'stop' && !confirm('공방(런팟)을 끌까요? 그리는 중인 그림이 있으면 멈춰요.')) return;
+    btns.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    note.textContent = action === 'start' ? '⚡ 켜는 중… 자리가 없으면 다른 팟을 찾아요 (최대 1분)' : '끄는 중…';
+    try {
+      const r = await cloud.pod(s, action);
+      if (r.needKey) { askKey(); return; }
+      if (r.busy) { note.textContent = r.message; return; }
+      if (action === 'start') {
+        if (!r.ok) { note.textContent = ('😥 ' + (r.message || '켜지 못했어요') + (r.tried && r.tried.length ? `\n(시도: ${r.tried.map((x) => x.name || x.gpu).join(', ')})` : '')); return; }
+        if (r.replaced) toast('🔁 ' + r.message, 7000); else toast(r.message, 4000);
+        note.textContent = (r.replaced ? '🔁 ' : '') + r.message;
+        await waitReady();
+        await load();
+      } else {
+        clearInterval(podWaitTimer); podWaitTimer = null;
+        note.textContent = r.message || '껐어요'; wait.textContent = ''; toast(r.message || '껐어요');
+        await load();
+      }
+    } catch (err) { note.textContent = '⚠️ ' + err.message; }
+    finally { btns.querySelectorAll('button').forEach((b) => { b.disabled = false; }); }
+  };
+  const load = async () => {
+    try {
+      const r = await cloud.pod(s, 'status');
+      if (r.needKey) { say('런팟 키가 아직 없어요.'); askKey(); btns.replaceChildren(); return; }
+      const run = r.running;
+      say(run ? `🟢 켜져 있어요: ${fmtPod(run)}${run.status !== 'RUNNING' ? ` (${run.status})` : ''}` : `⚪ 꺼져 있어요${r.current ? ` · 마지막 팟 ${(r.pods.find((p) => p.id === r.current) || {}).name || r.current}` : ''}`);
+      btns.replaceChildren(
+        run ? '' : h('button', { class: 'btn primary', onclick: (e) => act('start', e.currentTarget) }, '⚡ 공방 켜기'),
+        run ? h('button', { class: 'btn', onclick: (e) => act('stop', e.currentTarget) }, '⏹ 공방 끄기') : '',
+        run && !podWaitTimer ? h('button', { class: 'btn', onclick: () => waitReady() }, '준비됐는지 확인') : '',
+        h('button', { class: 'btn small', onclick: () => askKey('런팟 API 키를 바꿀 때만 새로 넣어 주세요.') }, '🔑 키 바꾸기'),
+        h('button', { class: 'btn small', onclick: () => c() }, '닫기'));
+      if (run && run.id !== podIdOf(s.podUrl)) await podPull(true);
+    } catch (err) { say('⚠️ ' + err.message); btns.replaceChildren(h('button', { class: 'btn', onclick: () => load() }, '다시 보기')); }
+  };
+  load();
+}
+const podIdOf = (u) => (String(u || '').match(/https?:\/\/([a-z0-9]+)-8080\.proxy\.runpod\.net/i) || [])[1] || '';
 // 📜 옛 기억 찾기: 지금 말·직전 답과 글자(두 글자 묶음)가 많이 겹치는 오래된 사건 줄과 옛 대화 원문을 골라요.
 // 요약으로 뭉개진 아주 오래전 일도, 이름·물건·장소가 다시 나오면 그때의 원래 기록을 꺼내 와요.
 const bigrams = (t) => { const s = String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' '); const out = new Set(); for (const w of s.split(' ')) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); return out; };
@@ -3208,6 +3298,7 @@ async function playScreen(p, fresh) {
       h('h3', {}, '🎨 삽화'),
       good.length ? h('img', { class: 'ps-big', src: good[0][1], title: good[0][0].caption || '', onclick: () => illustSheet(good[0][0]) }) : h('p', { class: 'ps-dim' }, state.settings.podUrl ? '아직 삽화가 없어요. 아래 🎨 삽화를 누르면 방금 장면을 그려요.' : '삽화는 런팟 공방이 켜져 있을 때 그릴 수 있어요.'),
       !state.settings.podUrl ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podSheet(() => status()) }, '🎨 공방 연결하기')) : '',
+      state.settings.podUrl && cloud.configured(state.settings) ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podPower(() => status()) }, '⚡ 공방 켜기·끄기')) : '',
       good.length && good[0][0].caption ? h('p', { class: 'ps-cap' }, good[0][0].caption) : '',
       good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => h('img', { src: u, title: x.caption || '', onclick: () => illustSheet(x) }))) : '',
       h('h3', {}, '📍 지금 상황'),
@@ -6996,6 +7087,7 @@ function settingsSheet() {
         catch (err) { toast(err.message, 7000); }
         busy(btn, false, '공방 연결 시험');
       } }, '공방 연결 시험'),
+      cloud.configured(s) && h('button', { class: 'btn primary', style: { marginTop: '8px', marginLeft: '6px' }, onclick: () => podPower() }, '⚡ 공방 켜기·끄기'),
       h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoDraw, onchange: (e) => { s.autoDraw = e.target.checked; saveSettings(); } }), ' 🎨 새 인물·아이템이 생기면 그림 자동'),
       h('p', { class: 'hint' }, 'AI로 새 인물이 생기거나 도감에 로어북 기준 등급 이상 아이템이 들어오면, 공방에 대표 그림을 바로 맡겨요. 공방이 꺼져 있으면 건너뛰어요.')),
     h('div', { class: 'card' },

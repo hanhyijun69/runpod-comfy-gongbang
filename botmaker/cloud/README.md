@@ -43,3 +43,19 @@ select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
 ```
 
 앱 설정에서 주소를 직접 바꿔도 같은 곳에 적혀요. 비밀번호는 여기에 넣지 않아요.
+
+## ⚡ 앱에서 공방 켜기·끄기 + 자동 교체
+
+수파베이스 Edge Function `gongbang-pod` (소스: `cloud/pod/index.ts`, verify_jwt 끔, 몸통의 `k` = 연결 코드로 확인).
+런팟 API 키는 앱의 "⚡ 공방 켜기·끄기 → 키 저장"으로 한 번 넣으면 `botmaker_runpod` 표(앱·anon 은 못 읽음)에 들어가요.
+
+켜기를 누르면:
+1. 같은 볼륨(`8m12ykcgut`)을 쓰는 팟이 이미 켜져 있으면 그 주소로 맞추기만 해요.
+2. 지금 팟(`gongbangUrl`) → 예전 팟(최근 3개) 순서로 `start` 를 시도해요.
+3. 다 자리가 없으면 가장 최근 팟 모양 그대로 새 팟 `comfy-gongbang-N` 을 만들어요 (4090 → RTX PRO 4500 Blackwell, 시간당 $1 넘으면 취소).
+   `dataCenterId` 는 넣지 않고(볼륨이 정해요), 비밀번호는 늘 런팟 비밀 `{{ RUNPOD_SECRET_gongbang_password }}`.
+4. 켠 팟 주소를 `bm_gongbang_url_set` 으로 적어요 → 모든 기기가 따라가요.
+두 기기에서 동시에 눌러도 팟이 두 개 생기지 않게 2분 잠금(`lock_at`)이 있어요. 끄기는 `stop`(지우지 않음).
+
+Claude 가 직접 쓸 때(앱 대신): 이 함수에 `{"k":"<코드>","action":"start"}` 를 POST 하면 같은 일이 일어나요.
+고친 뒤 다시 올리기: 같은 이름으로 `deploy_edge_function` (verify_jwt=false). 시험: `/tmp` 에 index.ts 를 .mjs 로 복사해 fetch 를 흉내 내서 돌려요.
