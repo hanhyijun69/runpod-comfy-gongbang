@@ -154,8 +154,14 @@ main.home { padding: 14px; max-width: 760px; margin: 0 auto; }
 @keyframes s { to { transform: rotate(360deg); } }
 
 @media (min-width: 900px) {
-  .cards { max-width: 1100px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-  .cards .sec { margin: 0; }
+  .cards { max-width: 1000px; }
+  .cards.etc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .cards.etc .sec, .cards.etc .wk-gallery { margin: 0; }
+  .cards.etc > .cnav, .cards.etc > .csearch-wrap, .cards.etc > details, .cards.etc > div[style] { grid-column: 1 / -1; }
+  .csearch-wrap { max-width: 520px; }
+  .ptiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
+  .ptile img, .ptile .ph { max-width: 128px; }
+  .ptile .pn { font-size: 13.5px; }
 }
 
 .gbpill { pointer-events: none; position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); z-index: 25; background: #fff; border: 1px solid var(--line2); border-radius: 999px; padding: 5px 12px; font-size: 13px; box-shadow: 0 4px 14px #0001; }
@@ -876,3 +882,8 @@ button.vs-x { cursor: pointer; border: 1px dashed #8886; border-radius: 10px; }
 .ptiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
 .ptile img, .ptile .ph { width: 100%; max-width: 96px; height: auto; aspect-ratio: 3 / 4; object-position: top; }
 .etc-lore { margin: 10px 0; }
+/* PC: 위쪽 탭·시험 문장 줄도 본문과 같은 폭으로 가운데에 */
+@media (min-width: 900px) {
+  .subbar { padding-left: max(10px, calc((100vw - 1000px) / 2 + 12px)); padding-right: max(10px, calc((100vw - 1000px) / 2 + 12px)); }
+  .subbar input { max-width: 460px; }
+}
