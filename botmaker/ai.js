@@ -733,6 +733,14 @@ export const PLAY_QUIZ_GRADE_SYSTEM = `너는 긴 롤플레이 이야기의 '기
 - note: 무엇이 빠졌거나 달랐는지 한국어 한 줄(맞았으면 빈 문자열).
 - fix: ok가 "part"나 "no"일 때만. 기억에 채워 넣을 내용이야. name은 그 사실을 적어 둘 위키 문서 이름(주어진 "위키 문서 이름" 중에 알맞은 인물·물건·장소가 있으면 그 이름 그대로, 없으면 짧은 새 이름), keys는 대화에서 그 일을 부를 때 쓸 말 2~4개(이름·물건·장소), line은 정답의 사실을 한 문장으로(누가·무엇을·결과).
 JSON만 답해: {"grades":[{"i":0,"ok":"yes","note":"","fix":{"name":"","keys":[],"line":""}}]}`;
+// 🔍 설정 모순 검사: 이야기 기록과 봇 설정이 서로 어긋난 곳 찾기
+export const PLAY_CONTRADICT_SYSTEM = `너는 긴 롤플레이 이야기의 '설정 모순 검사' 담당이야. 봇 설정과, 이야기가 진행되며 쌓인 기록(지금 상황·인물 근황·사건 연표·위키·인물 사이 관계·몸의 변화)이 주어져. 서로 앞뒤가 안 맞는 곳만 찾아.
+찾을 것: 이미 죽었거나 사라진 인물이 나중에 멀쩡히 나옴, 나이·나이 차이가 시간 흐름과 안 맞음, 사건 순서·날짜가 뒤바뀜, 같은 인물의 능력·소속·관계가 문서마다 다름, 잃은 팔·눈 같은 영구 변화가 사라짐, 같은 사건이 서로 다르게 적힘, 있을 수 없는 장소 이동.
+- 확실한 것만. 취향·문체·열린 떡밥은 모순이 아니야. 없으면 빈 배열. 최대 8개, 중요한 순서로.
+- problem: 무엇과 무엇이 어긋나는지 쉬운 말 한두 문장(근거가 된 두 곳을 같이 말해).
+- fix: 어떻게 맞추면 되는지 한 문장.
+- name·keys·line: 기록(위키)에 "정정"으로 적어 넣을 사실. name은 알맞은 위키 문서 이름(주어진 이름 그대로, 없으면 짧은 새 이름), keys는 그 일을 부를 말 2~3개, line은 맞춘 사실 한 문장. 어느 쪽이 맞는지 알 수 없으면 line을 빈 문자열로 둬.
+JSON만 답해: {"issues":[{"problem":"","fix":"","name":"","keys":[],"line":""}]}`;
 export const PLAY_POV_SYSTEM = `너는 롤플레이 소설의 '시점 바꿔 쓰기' 작가야. 이미 쓰인 장면을, 정해 준 인물 한 명의 눈과 머릿속으로 다시 써.
 [지킬 것]
 - 일어난 일은 바꾸지 마. 누가 무엇을 했고 무슨 말을 했는지, 순서와 결과는 원래 장면 그대로. 그 인물이 들은 대사는 글자 그대로 옮겨.
@@ -763,6 +771,6 @@ export const PLAY_DUEL_SYSTEM = `너는 액션 소설가이자 냉정한 전투 
 JSON만 답해: {"title":"짧은 대결 제목","place":"싸운 곳","analysis":{"A이름":"싸우기 전 강점·약점·노릴 수 한두 문장","B이름":"..."},"text":"전투 장면 본문","winner":"이긴 사람 이름 또는 무승부","result":"어떻게 끝났는지 한 줄","aftermath":{"A이름":"싸운 뒤 상태 한 줄","B이름":"..."}}`;
 
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
-setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM,
+setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
