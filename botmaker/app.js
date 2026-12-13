@@ -870,9 +870,9 @@ const aiPanel = (() => {
       const bad = last && last.kind === 'error';
       const stop = last && last.kind === 'stop';
       el.className = 'aipanel ' + (bad ? 'bad' : stop ? '' : 'ok');
-      el.replaceChildren(h('span', {}, bad ? '⚠️' : stop ? '⏹' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : stop ? '멈춤' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')));
+      el.replaceChildren(h('span', {}, bad ? '⚠️' : stop ? '⏹' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : stop ? '멈춤' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')), h('button', { class: 'aip-x', title: '닫기', 'aria-label': '닫기', onclick: (e) => { e.stopPropagation(); clearTimeout(hideT); el.hidden = true; } }, '✕'));
       el.hidden = false;
-      hideT = setTimeout(() => { el.hidden = true; }, bad ? 12000 : 4000);
+      if (!bad) hideT = setTimeout(() => { el.hidden = true; }, 4000); // 실패는 ✕로 닫을 때까지 남겨요
     }
   };
   ai.activity.listeners.add(draw);
