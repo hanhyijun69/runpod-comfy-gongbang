@@ -22,6 +22,30 @@
   if (mq) { if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply); }
 })();
 </script>
+<script>
+// 🛟 까만 화면 방지: 파일이 덜 올라온 순간(배포 중)에 열려 모듈이 어긋나면, 빈 화면 대신 안내와 새로고침 버튼을 보여요.
+(function () {
+  var shown = false;
+  function show(msg) {
+    if (shown) return;
+    var app = document.getElementById('app');
+    if (!app || app.children.length) return;
+    shown = true;
+    var d = document.createElement('div');
+    d.style.cssText = 'padding:28px 20px;font:16px/1.6 system-ui,sans-serif;color:#ddd;background:#121118;min-height:100vh';
+    d.innerHTML = '<h2 style="margin:0 0 8px">앱이 아직 못 켜졌어요 🛠</h2><p>새 버전이 올라오는 중이면 1~2분 뒤엔 나아져요. 아래 버튼으로 새로 받아 보세요.</p><button id="gbr" style="font-size:17px;padding:12px 18px;border-radius:10px;border:0;background:#8f7bff;color:#fff">🔄 새로 받아서 다시 열기</button><pre style="white-space:pre-wrap;font-size:12px;color:#999;margin-top:16px"></pre>';
+    d.querySelector('pre').textContent = msg || '';
+    app.appendChild(d);
+    d.querySelector('#gbr').onclick = function () {
+      var go = function () { location.replace(location.pathname + '?r=' + Date.now() + location.hash); };
+      if (window.caches && caches.keys) caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).then(go, go); else go();
+    };
+  }
+  window.addEventListener('error', function (e) { setTimeout(function () { show(String(e.message || e)); }, 800); });
+  window.addEventListener('unhandledrejection', function (e) { setTimeout(function () { show(String(e.reason && e.reason.message || e.reason)); }, 800); });
+  setTimeout(function () { show('6초가 지나도 화면이 안 그려졌어요'); }, 6000);
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
