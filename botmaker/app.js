@@ -488,11 +488,11 @@ async function home() {
           h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
           h('button', { class: 'btn', onclick: doImport }, '파일 가져오기'),
           h('button', { class: 'btn', onclick: startFromTemplate }, '📋 템플릿')),
-        !state.settings.sa && state.settings.provider !== 'sub' && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 Vertex AI JSON을 넣거나 내 구독(PC)을 고르세요.'),
+        !state.settings.sa && state.settings.provider !== 'sub' && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 내 구독(PC 또는 폰 Termux 연결)을 고르거나 Vertex AI JSON을 넣으세요.'),
       ),
       h('div', { class: 'row sec-h' }, h('b', { class: 'grow' }, '내 작품'), h('input', { type: 'search', class: 'mini', placeholder: '찾기', value: homeFilter, oninput: (e) => { homeFilter = e.target.value; draw(); } })),
       list,
-      h('p', { class: 'hint', style: 'margin-top:24px' }, '봇은 이 브라우저에 자동 저장돼요. 다른 기기에서 이어 하려면 작업판의 💾 저장으로 파일을 보내고, 그 기기에서 "파일 가져오기"로 여세요.'),
+      h('p', { class: 'hint', style: 'margin-top:24px' }, cloud.configured(state.settings) ? '봇은 이 브라우저와 ☁️ 클라우드에 자동 저장돼요. 다른 기기에서도 같은 클라우드 링크로 한 번 열면 이어서 할 수 있어요.' : '봇은 이 브라우저에 자동 저장돼요. 다른 기기에서 이어 하려면 ⚙︎ 설정 → ☁️ 클라우드 저장을 켜거나, 작업판의 💾 저장으로 파일을 보내 그 기기에서 "파일 가져오기"로 여세요.'),
     ),
   );
 }
@@ -716,7 +716,7 @@ function profileBody(text) {
 }
 // 복장별 그림 나누기: 기본 / 전투·변신 / 그 밖의 복장. 그림에 outfit(복장 이름)이 적혀 있으면 그대로, 없으면 이름으로 짐작해요.
 const isBattleName = (n) => /^(전투|변신)/.test(String(n || '').trim());
-const shotOf = (im) => im.shot || (/전신/.test(im.name) ? 'full' : 'face');
+const shotOf = (im) => (im.shot === 'body' ? 'full' : im.shot) || (/전신/.test(im.name) ? 'full' : 'face'); // 'body' = 예전 도감→메인 봇 넣기가 쓰던 이름
 function outfitSlots(b, l) {
   const pics = picsOf(b, l).filter((im) => !/\(이전/.test(im.name));
   const outfits = (lookOf(l).outfits || []).filter((o) => o && o.name);
@@ -1010,7 +1010,9 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
     const add = (r, label) => { const im = r.full || r.face; if (im) forms.push({ label, im }); };
     add(slots.base, /^(평소|기본)$/.test(slots.base.name) ? '평소' : slots.base.name);
     if (slots.battle) add(slots.battle, '⚔ ' + (slots.battle.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '') || '전투'));
-    slots.extra.forEach((r) => add(r, (isBattleName(r.name) ? '⚔ ' : '') + r.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '')));
+    // ⏳ 시기로 옮겨 간 '성장: …' 복장은 시기 칩에서만 보여요 (작가 전용 시기가 복장 칩으로 새지 않게)
+    const stageOut = new Set(l ? stagesOf(l).map((st) => st.fromOutfit).filter(Boolean) : []);
+    slots.extra.filter((r) => !stageOut.has(r.name)).forEach((r) => add(r, (isBattleName(r.name) ? '⚔ ' : '') + r.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '')));
   } else pics.slice(0, 6).forEach((im, i) => forms.push({ label: i ? `그림 ${i + 1}` : '대표', im }));
   const zoomList = slots ? slots.pics : pics;
   const photo = h('div', { class: 'wk-photo' });
@@ -4192,7 +4194,7 @@ async function playScreen(p, fresh) {
             extOf(l).da_kind = e.kind === 'person' ? 'person' : e.kind === 'place' ? 'place' : 'setting';
             if (d && d.appearance) extOf(l).gongbang_look = { appearance: d.appearance, outfits: [{ name: '평소', tags: d.outfit || '' }], ...(Number.isInteger(d.seed) ? { seed: d.seed } : {}) };
             b.lore.push(l);
-            for (const [k, id, nm, shot] of [['face', d && d.face, `${e.name}_대표`, 'face'], ['body', d && d.body, `${e.name}_전신`, 'body']]) {
+            for (const [k, id, nm, shot] of [['face', d && d.face, `${e.name}_대표`, 'face'], ['body', d && d.body, `${e.name}_전신`, 'full']]) {
               if (!id) continue;
               const bl = await ageBlob(id); if (!bl) continue;
               const ext = (bl.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
@@ -4204,7 +4206,8 @@ async function playScreen(p, fresh) {
           p.dex.sent.push(...names);
           for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (er) { console.warn('auto sync', er); } }
           touch(); await saveNow(); await playSave(p); redraw(); close();
-          toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
+          const newPeople = ok.filter((x) => x.on && x.e.kind === 'person').length;
+          toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록${newPeople ? ' · 새 인물의 ⏳ 시기(어린 시절·노년)는 카드의 ⏳ 시기 + 만들기로 채워요' : ''}`, newPeople ? 9000 : 6000);
           if (dexRefresh) dexRefresh(); if (host.isConnected) status();
           } catch (er) { fail(er); }
         } }, '메인 봇에 넣기'),
@@ -8109,7 +8112,7 @@ function settingsSheet() {
     h('button', { class: (s.subEngine || 'claude') === k ? 'on' : '', onclick: () => { s.subEngine = k; saveSettings(); drawEng(); } }, t)));
   drawEng();
   const subBox = h('div', {},
-    h('p', { class: 'hint' }, '내 PC에 깔린 공식 Claude Code나 Codex가 내 구독으로 글을 써요. 그 PC에서 연결 프로그램을 켜 둔 동안, 그 PC의 브라우저에서만 돼요. 폰에서는 Vertex를 쓰세요.'),
+    h('p', { class: 'hint' }, '내 PC나 폰(Termux)에 깔린 공식 Claude Code나 Codex가 내 구독으로 글을 써요. 연결 프로그램을 켜 둔 동안 돼요. 폰만 쓸 때: Termux에서 gongbang 실행 (주소 http://127.0.0.1:8790 그대로). PC를 거쳐 폰에서 쓸 때: PC의 폰연결.bat (아래 "처음 한 번만").'),
     engSeg,
     h('label', { class: 'f' }, '본 이야기 모델', h('small', {}, ' · 비워 두면 기본 모델. 예) opus, sonnet / gpt-5.5')),
     h('input', { type: 'text', value: s.subModel || '', placeholder: '비워 두면 기본 (Claude Code가 고른 가장 좋은 모델)', oninput: (e) => { s.subModel = e.target.value; saveSettings(); } }),
