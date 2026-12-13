@@ -3368,7 +3368,7 @@ img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8
 mark{background:none;color:#ffd866} .wait{color:#a9a3c9;display:flex;align-items:center;gap:8px;flex-wrap:wrap} button.gsw{border:1px solid #444;background:#2a2a34;color:#ddd;border-radius:6px;padding:0 6px;cursor:pointer}
 @media (min-width:900px){.body{font-size:17px;line-height:1.9;padding:14px 20px} .who{font-size:13px} .m{margin-bottom:18px}}
 .sp{display:inline-block;width:14px;height:14px;border:2px solid #8f7bff;border-right-color:transparent;border-radius:50%;animation:gbs .8s linear infinite;flex:none} @keyframes gbs{to{transform:rotate(360deg)}}
-button.gsw.more{margin-left:auto;padding:0 9px;font-size:15px;line-height:20px;opacity:.75} .alts{font-weight:400;color:#c9c4e6} .alts button.gsw{padding:0 8px}
+button.gsw.illmore{font-size:12px;padding:0 8px;margin-left:6px;opacity:.9} button.gsw.more{margin-left:auto;padding:0 9px;font-size:15px;line-height:20px;opacity:.75} .alts{font-weight:400;color:#c9c4e6} .alts button.gsw{padding:0 8px}
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
@@ -3797,6 +3797,12 @@ async function playScreen(p, fresh) {
   let stuck = true, lastCount = -1, wasPending = false;
   const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
   host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
+  // 이 답에 아직 모자란 삽화 장수 (실패한 건 안 센다). 삽화를 끈 이야기·오프닝 인사는 버튼을 안 보여요
+  const illMissing = (idx) => {
+    if (idx < 0 || p.opts.illust === 'off') return 0;
+    const have = p.illust.filter((y) => y.at === idx && y.state !== 'error' && !(y.redoOf)).length;
+    return Math.max(0, Math.min(6, Math.max(1, Number(p.opts.illustCount || state.settings.illustCount) || 3)) - have);
+  };
   const draw = async (pending) => {
     const msgs = E.messages();
     const st = styleOf(b);
@@ -3812,6 +3818,10 @@ async function playScreen(p, fresh) {
         const al = p.alts;
         if (al && al.at === idx && idx === msgs.length - 1 && al.list.length > 1) who.append(h('span', { class: 'alts' }, h('button', { class: 'gsw', title: '앞의 답', onclick: () => pickAlt(al.cur - 1) }, '‹'), ` ${al.cur + 1}/${al.list.length} `, h('button', { class: 'gsw', title: '다음 답', onclick: () => pickAlt(al.cur + 1) }, '›')));
         who.append(h('button', { class: 'gsw more', title: '지우기·고치기·다시 쓰기', onclick: () => msgMenu(idx) }, '⋯'));
+        if (role !== 'user' && !p.illust.some((y) => y.at === idx && y.state === 'wait')) {
+          const need = illMissing(idx);
+          if (need > 0) who.append(h('button', { class: 'gsw illmore', title: '이 답의 삽화를 그려요', onclick: () => illustrate(idx, false, need) }, p.illust.some((y) => y.at === idx && y.state === 'error') ? '🎨 다시 그리기' : (p.illust.some((y) => y.at === idx && y.state === 'done') ? `🎨 ${need}장 더` : '🎨 그리기')));
+        }
       }
       if (idx < 0 && !msgs.length && greets.filter(Boolean).length > 1) {
         const go = (d) => async () => { let gi = (p.snap.fmIndex ?? -1) + 1; do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); p.snap.fmIndex = gi - 1; draw(); };
@@ -4350,7 +4360,8 @@ async function playScreen(p, fresh) {
     if (!scene.trim()) return;
     // 같은 장면을 두 번 맡기지 않아요
     if (p.illust.some((y) => y.at === idx && y.state === 'wait')) { if (!quiet) toast('이 장면은 이미 그리는 중이에요'); return; }
-    const want = single ? 1 : illN();
+    p.illust = p.illust.filter((y) => !(y.at === idx && y.state === 'error')); // 실패 카드는 새로 그리면 치워요
+    const want = typeof single === 'number' ? single : single ? 1 : illN();
     const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 장면을 그릴지 고르는 중' }));
     p.illust.push(...xs);
     plog(`🎨 삽화 ${want}장 시작: 어떤 순간을 그릴지 고르는 중`);
@@ -4378,6 +4389,69 @@ async function playScreen(p, fresh) {
     }));
     if (host.isConnected) { await playSave(p); await draw(); status(); }
   };
+  // ---- 🔁 이어 그리기: 화면을 나갔다 오거나 연결이 끊겨도, 공방에 맡긴 그림은 번호로 다시 받아요 ----
+  const driving = new Set(); // 이번 화면에서 지금 지켜보고 있는 그림
+  const attach = async (x) => {
+    if (x.attached || x.cancel || x.state !== 'wait') return;
+    x.attached = true; x.beat = Date.now(); driving.add(x.id);
+    illStage(x, 2, '삽화 이어서 그리는 중');
+    if (host.isConnected) draw();
+    try {
+      for (let n = 0, miss = 0; ; n++) {
+        if (n > 240) throw new Error('너무 오래 걸려서 멈췄어요');
+        if (n) await new Promise((res) => setTimeout(res, 2500));
+        if (x.cancel) return;
+        if (!host.isConnected) { x.attached = false; return; } // 또 나갔어요: 다음에 다시 이어받아요
+        x.beat = Date.now();
+        let blob = null;
+        try {
+          if (x.mid) {
+            const st = await gb.multiStatus(state.settings, x.mid); miss = 0;
+            if (st.state === 'completed') { blob = await gb.multiImage(state.settings, x.mid); try { const small = await ib.shrinkImage(blob, 1600); if (small.blob && small.blob.size && small.blob.size < blob.size) blob = small.blob; } catch {} }
+            else if (['error', 'gone', 'failed', 'cancelled'].includes(st.state)) throw Object.assign(new Error(st.error || '공방에서 그리지 못했어요 (공방이 바뀌었거나 작업이 사라졌어요)'), { final: true });
+          } else {
+            const st = await gb.jobStatus(state.settings, x.jid); miss = 0;
+            const it = (st.items || [])[0];
+            if (it && it.state === 'done') blob = await gb.fetchImage(state.settings, st.character || x.who || '장면', it);
+            else if ((it && it.state === 'error') || ['error', 'cancelled'].includes(st.state)) throw Object.assign(new Error((it && it.error) || '공방에서 그리지 못했어요'), { final: true });
+          }
+        } catch (e) { if (e.final || ++miss > 4) throw e; continue; }
+        if (blob) {
+          await db.setKv(illKey(x), blob);
+          x.state = 'done';
+          plog(`🎨 삽화 이어받아 완성${x.caption ? ` — ${x.caption}` : ''}`);
+          if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + x.id, blob).catch((e) => console.warn('삽화 올리기 실패', e));
+          break;
+        }
+      }
+    } catch (e) {
+      if (x.cancel) return;
+      x.state = 'error'; x.error = e.message || String(e);
+      plog('🎨 삽화 이어받기 실패: ' + x.error, 'error');
+    }
+    x.attached = false;
+    if (host.isConnected) { await playSave(p); await draw(); status(); }
+  };
+  // 화면을 열 때(한 번)와 다시 보일 때: 멈춘 그림을 찾아 이어요. 번호가 없는 건(장면 고르는 중에 끊김) 같은 장면을 처음부터 다시 맡겨요
+  let resumedOnce = false;
+  const resumeIllust = (opening) => {
+    if (!state.settings.podUrl && opening) { /* 공방 주소는 podPull 뒤에 확인해요 */ }
+    const stale = (x) => x.state === 'wait' && !x.cancel && !x.attached && (opening ? !driving.has(x.id) : (Date.now() - (x.beat || 0) > 30000));
+    for (const x of p.illust.filter((y) => stale(y) && (y.jid || y.mid))) attach(x);
+    if (!opening) return;
+    const lost = p.illust.filter((y) => y.state === 'wait' && !y.cancel && !y.jid && !y.mid && !driving.has(y.id));
+    const ats = [...new Set(lost.filter((y) => !y.redoOf).map((y) => y.at))];
+    p.illust = p.illust.filter((y) => !lost.includes(y));
+    for (const at of ats) {
+      const n = lost.filter((y) => y.at === at && !y.redoOf).length;
+      plog(`🎨 끊겼던 삽화 ${n}장을 이어서 다시 시작해요`);
+      illustrate(at, true, n);
+    }
+    if (lost.length) { playSave(p); draw(); }
+  };
+  const onShow = () => { if (!host.isConnected) { document.removeEventListener('visibilitychange', onShow); return; } if (document.visibilityState === 'visible') resumeIllust(false); };
+  document.addEventListener('visibilitychange', onShow);
+  window.addEventListener('online', () => { if (host.isConnected) resumeIllust(false); });
   // ✕ 취소: 그리던 것을 멈추고(공방에 맡긴 뒤면 공방 작업도 취소) 카드를 치워요
   const cancelIll = async (x, many) => {
     x.cancel = true;
@@ -4515,13 +4589,16 @@ async function playScreen(p, fresh) {
     const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
     const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
-    x.mid = r.id;
+    x.mid = r.id; x.beat = Date.now(); driving.add(x.id);
+    await playSave(p);
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
     for (let k = 0, miss = 0; ; k++) {
       if (k > 240) throw new Error('너무 오래 걸려서 멈췄어요');
       await new Promise((res) => setTimeout(res, 2500));
       if (x.cancel) return true;
-      if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; return true; }
+      if (x.attached) return true;
+      if (!host.isConnected) return true;
+      x.beat = Date.now();
       let st;
       try { st = await gb.multiStatus(state.settings, r.id); miss = 0; } catch (e) { if (++miss > 4) throw e; continue; } // 잠깐 끊긴 건 넘어가요
       if (st.state === 'completed') {
@@ -4574,7 +4651,8 @@ async function playScreen(p, fresh) {
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
       const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative, autoNeg(x.tags.appearance, x.tags.outfit, x.tags.scene)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
-      x.jid = jid;
+      x.jid = jid; x.beat = Date.now(); driving.add(x.id);
+      await playSave(p); // 나갔다 와도 이어받을 수 있게 작업 번호를 저장해 둬요
       if (x.cancel) { gb.cancelJob(state.settings, jid).catch(() => {}); return; }
       if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
       const character = who ? who.name : '장면';
@@ -4583,7 +4661,9 @@ async function playScreen(p, fresh) {
         if (n > 240) throw new Error('너무 오래 걸려서 멈췄어요');
         await new Promise((res) => setTimeout(res, 2500));
         if (x.cancel) return;
-        if (!host.isConnected) { x.state = 'error'; x.error = '화면을 닫아서 멈췄어요'; break; }
+        if (x.attached) return; // 이어받기가 마무리해요
+        if (!host.isConnected) return; // 나갔다 와도 이어받아요 (작업 번호는 저장돼 있어요)
+        x.beat = Date.now();
         let st;
         try { st = await gb.jobStatus(state.settings, jid); miss = 0; } catch (e) { if (++miss > 4) throw e; continue; } // 잠깐 끊긴 건 넘어가요
         const it = (st.items || [])[0];
@@ -4901,6 +4981,7 @@ async function playScreen(p, fresh) {
       isUser && h('button', { onclick: () => { c(); editBox('✏️ 고쳐서 다시 보내기', tail > 1 ? `이 말을 고쳐서 다시 보내요. 이 뒤의 대화 ${tail - 1}개는 지워지고 새 답을 받아요.` : '이 말을 고쳐서 다시 보내요.', '다시 보내기', async (t) => { await cutTo(idx); await run(t); }); } }, h('b', {}, '✏️ 고쳐서 다시 보내기'), h('small', {}, '잘못 보낸 말을 고치고 새 답을 받아요')),
       !isUser && last && h('button', { onclick: () => { c(); reroll(); } }, h('b', {}, '↻ 답 다시 쓰기'), h('small', {}, '새 답을 받아요. 앞의 답은 남아서 ‹ › 로 고를 수 있어요')),
       !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
+      !isUser && h('button', { onclick: () => { c(); illustrate(idx, false, Math.max(1, illMissing(idx) || 1)); } }, h('b', {}, '🎨 이 답의 삽화 그리기'), h('small', {}, p.illust.some((y) => y.at === idx && y.state === 'done') ? '이미 있는 그림 말고 한 장 더 그려요' : '이 장면의 삽화를 지금 그려요')),
       !isUser && h('button', { onclick: () => { c(); povSheet(idx); } }, h('b', {}, '👁 인물 시점으로 보기'), h('small', {}, '이 장면을 한 인물의 눈과 속마음으로 다시 써요')),
       !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
       h('button', { onclick: () => { c(); forkAt(isUser ? idx : idx + 1, isUser ? String(me.data || '') : ''); } }, h('b', {}, '🔀 여기서 갈라 보기'), h('small', {}, isUser ? '이 말을 하기 직전까지를 새 이야기로 복사해요. 다른 선택을 해 보세요. 원래 이야기는 그대로예요' : '이 답까지를 새 이야기로 복사해요. 원래 이야기는 그대로예요')),
@@ -5016,7 +5097,7 @@ async function playScreen(p, fresh) {
     closeMe(true); return false;
   };
   playBack.enter(onPop, `#play/${b.id}/${p.id}`); // 주소가 따로 있어서 새로고침해도 이 이야기로 돌아와요
-  for (const x of p.illust) if (x.state === 'wait') { x.state = 'error'; x.error = '그리다가 화면이 닫혔어요'; }
+  resumeIllust(true); // 🔁 나갔다 와도 그리던 삽화를 이어서
   // ---------- 📰 세상 반응 카드를 누르면: 진짜 기사·게시글처럼 펼쳐 보기 ----------
   root.addEventListener('click', (e) => {
     const card = e.target.closest && e.target.closest('[data-gb]');
