@@ -3394,7 +3394,7 @@ async function playScreen(p, fresh) {
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
-    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던/;
+    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서/;
     const hits = [];
     for (const [name, c] of Object.entries(p.mem.cast || {})) {
       if (!/사망|죽음|숨졌|전사|실종/.test(String(c.state || '')) || name.length < 2) continue;
