@@ -720,3 +720,29 @@ html[data-theme=dark] .wm-pin.k-portal .wm-face { background: radial-gradient(ci
 .wm [hidden] { display: none !important; }
 .wm-top .wm-note { position: static; transform: none; align-self: center; }
 .wm-sbox { z-index: 2; }
+/* 🏆 티어: 기준 고르기 · 무리 탭 · 줄 이름이 늘 보이게 */
+.tcrits { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 8px; }
+.tcrit { flex: none; border: 1px solid var(--line, #e3e0ec); background: var(--paper, #fff); color: var(--text, #2b2838); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
+.tcrit.on { background: var(--accent, #6b4cd6); border-color: var(--accent, #6b4cd6); color: #fff; }
+.tcrit.add { border-style: dashed; color: var(--dim, #666); font-weight: 500; }
+.seg.tgroups { display: flex; width: 100%; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+.seg.tgroups button { flex: 1 0 auto; white-space: nowrap; padding: 7px 10px; font-size: 14px; }
+.seg.tgroups small { opacity: .7; font-weight: 500; }
+.ttitle { font-size: 18px; font-weight: 800; margin-bottom: 6px; }
+.tlabel { align-items: flex-start; padding-top: 14px; }
+.tl-in { position: sticky; top: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tsub { display: block; font-size: 11px; font-weight: 700; opacity: .75; line-height: 1; }
+.btn.tierbtn .tsub { margin-top: 2px; }
+.tother { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
+.tpick { display: grid; gap: 4px; max-height: 40vh; overflow: auto; padding: 4px 0; }
+html[data-theme=dark] .tcrit { background: var(--soft); border-color: var(--line2); color: var(--text); }
+html[data-theme=dark] .tcrit.on { background: var(--accent); color: #fff; }
+.trow.tempty { min-height: 46px; }
+.trow.tempty .tzone { min-height: 40px; }
+.trow.tempty .tlabel { padding-top: 8px; }
+/* 🏆 티어: 지금 기준 이름과 설명이 늘 보이게 */
+.thead { position: sticky; top: 0; z-index: 5; background: var(--bg, #f6f5fa); padding: 6px 0 8px; margin-bottom: 6px; }
+.ttitle { margin-bottom: 4px; }
+.tdesc { font-size: 14px; line-height: 1.45; color: var(--text, #2b2838); background: var(--soft, #f1eefb); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.tdesc.none { color: var(--dim, #777); font-size: 13px; border: 1px dashed var(--line2, #cfcadf); background: none; }
+html[data-theme=dark] .thead { background: var(--bg); }

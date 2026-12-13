@@ -162,3 +162,18 @@ revoke all on function public.bm_play_list(text, text), public.bm_play_get(text,
   public.bm_play_delete(text, text, bigint), public.bm_kv_get(text, text), public.bm_kv_put(text, text, bigint, jsonb) from public;
 grant execute on function public.bm_play_list(text, text), public.bm_play_get(text, text), public.bm_play_put(text, text, text, text, int, bigint, jsonb),
   public.bm_play_delete(text, text, bigint), public.bm_kv_get(text, text), public.bm_kv_put(text, text, bigint, jsonb) to anon;
+
+-- 지금 켜져 있는 공방(런팟) 주소를 적어 두는 곳. 앱이 열릴 때·돌아올 때·그림 그리기 전에 읽어서 알아서 따라가요.
+-- 팟을 새로 만들면(Claude 가 SQL 로): select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
+create or replace function public.bm_gongbang_url_set(p_url text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint; u text := regexp_replace(trim(p_url), '/+$', '');
+begin
+  if u !~ '^https?://' then raise exception 'bad url'; end if;
+  insert into botmaker_kv (key, updated, data) values ('gongbangUrl', t, jsonb_build_object('url', u))
+  on conflict (key) do update set updated = excluded.updated, data = excluded.data;
+  -- 주소와 비밀번호를 같이 맡겨 둔 기기가 있으면 그쪽 주소도 바꿔요 (비밀번호는 그대로)
+  update botmaker_kv set updated = t, data = jsonb_set(data, '{url}', to_jsonb(u)) where key = 'pod';
+  return jsonb_build_object('url', u, 'updated', t);
+end $$;
+revoke all on function public.bm_gongbang_url_set(text) from public, anon, authenticated;

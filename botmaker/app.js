@@ -1985,23 +1985,42 @@ async function playPromptPull() {
     await saveSettings();
   } catch (e) { console.warn('프롬프트 설정 받기 실패', e); }
 }
-// 🎨 공방 주소·비밀번호: 한 기기에서 넣으면 다른 기기에서도 쓰이게 내 클라우드에 같이 둬요 (podSync 를 켠 경우만)
-async function podPush() {
+// 🎨 공방 주소: 팟을 새로 만들 때마다 주소가 바뀌어요. 지금 주소는 내 클라우드 'gongbangUrl' 에 적혀 있고(비밀번호 없음),
+// 앱이 열릴 때·돌아올 때·그림 그리기 전에 읽어서 알아서 따라가요. 비밀번호는 podSync 를 켠 경우만 'pod' 에 같이 둬요.
+const podClean = (u) => String(u || '').trim().replace(/\/+$/, '');
+async function podPush(urlToo = true) {
   const s = state.settings;
-  s.podAt = Date.now(); await saveSettings();
-  if (!s.podSync || !cloud.configured(s)) return;
-  try { await cloud.kvPut(s, 'pod', s.podAt, { url: s.podUrl || '', password: s.podPassword || '' }); } catch (e) { cloudMark('bad', e.message); }
+  s.podAt = Date.now(); if (urlToo) s.podUrlAt = s.podAt; await saveSettings();
+  if (!cloud.configured(s)) return;
+  try {
+    if (urlToo && podClean(s.podUrl)) await cloud.kvPut(s, 'gongbangUrl', s.podUrlAt, { url: podClean(s.podUrl) });
+    if (s.podSync) await cloud.kvPut(s, 'pod', s.podAt, { url: s.podUrl || '', password: s.podPassword || '' });
+  } catch (e) { cloudMark('bad', e.message); }
 }
-async function podPull() {
+let podPullAt = 0, podPulling = null;
+async function podPull(force = true) {
   const s = state.settings;
   if (!cloud.configured(s)) return false;
-  try {
-    const g = await cloud.kvGet(s, 'pod');
-    if (!g || !g.data || !g.data.url || g.updated <= (s.podAt || 0)) return false;
-    Object.assign(s, { podUrl: g.data.url, podPassword: g.data.password || '', podAt: g.updated, podSync: true });
-    await saveSettings();
-    return true;
-  } catch (e) { console.warn('공방 주소 받기 실패', e.message); return false; }
+  if (podPulling) return podPulling;
+  if (!force && Date.now() - podPullAt < 30000) return false;
+  podPulling = (async () => {
+    try {
+      const [g, u] = await Promise.all([cloud.kvGet(s, 'pod').catch(() => null), cloud.kvGet(s, 'gongbangUrl').catch(() => null)]);
+      podPullAt = Date.now();
+      const before = podClean(s.podUrl); let got = false;
+      if (g && g.data && g.data.url && g.updated > (s.podAt || 0)) {
+        if (g.updated > (s.podUrlAt || 0)) { s.podUrl = g.data.url; s.podUrlAt = g.updated; }
+        Object.assign(s, { podPassword: g.data.password || '', podAt: g.updated, podSync: true }); got = true;
+      }
+      if (u && u.data && u.data.url && u.updated > (s.podUrlAt || 0)) { s.podUrl = u.data.url; s.podUrlAt = u.updated; got = true; }
+      if (!got) return false;
+      await saveSettings();
+      if (before && podClean(s.podUrl) !== before) toast('🎨 공방 주소가 새 팟으로 바뀌어서 알아서 맞췄어요', 5000);
+      return true;
+    } catch (e) { console.warn('공방 주소 받기 실패', e.message); return false; }
+    finally { podPulling = null; }
+  })();
+  return podPulling;
 }
 // 공방 연결 창: 플레이 화면 등에서 바로 열어요. 저장하기 전에 연결을 확인해요.
 function podSheet(onDone) {
@@ -2068,8 +2087,8 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '') {
     raw.length && '그때 실제로 오간 말(원문 일부):\n' + raw.sort((a, c) => a.d.at - c.d.at).map((x) => `(#${x.d.at + 1}) ${cut(x.d.text, 700)}`).join('\n\n')].filter(Boolean).join('\n\n');
 }
 // 🧍 인물의 지금 모습: perm(영구 변화) · form(변신) · outfit(지금 옷) · temp(일시 상태). 칸마다 {ko, tags(영어 그림 태그)}
-const LOOK_PARTS = [['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
-const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
+const LOOK_PARTS = [['age', '시기(자라거나 늙은 지금 모습)'], ['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷·장비'], ['temp', '지금 상태(곧 사라짐)']];
+const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${k === 'age' && lk[k].label ? `[${lk[k].label}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
   + (lk && (lk.wardrobe || []).length > 1 ? `\n- 이 이야기에서 입었던 다른 옷차림: ${lk.wardrobe.filter((o) => !lk.outfit || o.name !== lk.outfit.name).slice(-8).map((o) => o.name).join(', ')}` : '');
 // 기억 → 채팅 로어북 항목
 function memLore(mem, recall = '') {
@@ -2130,7 +2149,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && battleOutfits(extOf(l).gongbang_look).length).map((l) => `- ${l.name}: ${battleOutfits(extOf(l).gongbang_look).map((o) => `[${o.name}] ${o.tags}`).join(' / ')}`); return f.length ? `전투·변신 때 모습이 정해진 인물 (그 인물이 전투·변신 중이면 looks의 form에 이 모습을 적고, 끝나면 form을 비워):\n${f.join('\n')}` : ''; })(),
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
-    Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
+    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔):\n${f.join('\n')}` : ''; })(),
+    Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
@@ -2165,6 +2185,17 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       const nv = part(x[k]);
       // 영구 변화는 AI가 빠뜨려도 지워지지 않게: 비어 오면 예전 것을 지켜요 (없애려면 📖 기록에서 직접)
       if (k === 'perm' && !nv.ko && !nv.tags && cur.perm && (cur.perm.ko || cur.perm.tags)) continue;
+      // 🌱 시기(자람·늙음)도 한번 적히면 AI가 빠뜨려도 남아요. 시기 이름이 바뀌면 새 시기의 얼굴을 새로 그려요(예전 시기는 ages 에 남김)
+      if (k === 'age') {
+        const old = cur.age;
+        if (!nv.ko && !nv.tags) { if (old && (old.ko || old.tags)) continue; }
+        else {
+          nv.label = String(x.ageName || '').trim().slice(0, 20) || (old && old.label) || '';
+          if (old && old.img && normName(old.label) === normName(nv.label)) nv.img = old.img;
+          else if (old && (old.ko || old.tags)) { (cur.ages ||= []).push(old); if (cur.ages.length > 8) cur.ages.shift(); }
+          nv.at = to; nv.when = String(j.when || mem.when || '').trim().slice(0, 30);
+        }
+      }
       cur[k] = nv;
     }
     // 👕 옷장: 새 옷차림은 쌓고, 전에 입던 옷차림을 다시 입으면 저장해 둔 태그를 그대로 써요(삽화가 같아지게)
@@ -2422,7 +2453,7 @@ async function playScreen(p, fresh) {
     const urls = [];
     for (const x of pics) urls.push([x, await illustUrl(x)]);
     if (my !== sideN) return;
-    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
+    const looks = Object.entries(m.looks || {}).filter(([, v]) => v && ((v.age && v.age.ko) || (v.outfit && v.outfit.ko) || (v.perm && v.perm.ko) || (v.form && v.form.ko) || (v.temp && v.temp.ko)));
     const good = urls.filter(([, u]) => u);
     const put = (...kids) => sideEl.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null && k !== false));
     put(
@@ -2435,7 +2466,7 @@ async function playScreen(p, fresh) {
       h('p', { class: m.now ? '' : 'ps-dim' }, m.now || '두 번 주고받으면 여기에 지금 상황이 적혀요.'),
       looks.length ? h('h3', {}, '🧍 인물 모습') : '',
       looks.map(([name, v]) => h('div', { class: 'ps-look' }, h('b', {}, name),
-        [v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
+        [v.age && v.age.ko && `시기: ${v.age.label ? `[${v.age.label}] ` : ''}${v.age.ko}`, v.form && v.form.ko && `변신·전투: ${v.form.ko}`, v.outfit && v.outfit.ko && `옷: ${v.outfit.name ? `[${v.outfit.name}] ` : ''}${v.outfit.ko}`, v.perm && v.perm.ko && `몸: ${v.perm.ko}`, v.temp && v.temp.ko && `상태: ${v.temp.ko}`].filter(Boolean).map((t) => h('span', {}, t)))),
       h('h3', {}, `📖 기억 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}`),
       h('div', { class: 'ps-btns' },
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
@@ -2558,6 +2589,7 @@ async function playScreen(p, fresh) {
           applyMem(); await playSave(p); status();
         }
         await itemsToBot();
+        agesAfterRecord();
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
       finally { recording--; status(); if (mapOpen) mapOpen.refresh(); }
@@ -2641,7 +2673,7 @@ async function playScreen(p, fresh) {
     return (hit.length ? hit : all).slice(0, 8);
   };
   const illustrate = async (idx, quiet, single) => {
-    if (!state.settings.podUrl) await podPull(); // 다른 기기에서 넣어 둔 공방 주소가 있으면 받아 와요
+    await podPull(!state.settings.podUrl); // 팟이 바뀌었으면 새 공방 주소를 받아 와요 (30초에 한 번만)
     if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
     const msgs = E.messages();
     if (idx == null) idx = msgs.length - 1;
@@ -2662,7 +2694,8 @@ async function playScreen(p, fresh) {
       const castText = cast.map((c) => {
         const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
         const st = (p.mem.looks || {})[c.name];
-        return `## ${c.name}\n기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+        const ag = st && st.age && st.age.tags ? st.age : null;
+        return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
       }).join('\n\n');
       const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
       shots = (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
@@ -2690,6 +2723,65 @@ async function playScreen(p, fresh) {
     plog('🎨 삽화 취소' + (x.caption ? ` — ${x.caption}` : ''));
     if (!many) { await playSave(p); await draw(); status(); }
   };
+  // ---- 🌱 시기별 모습: 이야기 속 시간이 흘러 자라거나 늙은 인물은, 그때 그 시기의 얼굴을 공방으로 한 장 그려 두고 이후 삽화의 기준으로 써요 ----
+  const ageOf = (who) => { const a = who && ((p.mem.looks || {})[who.name] || {}).age; return a && a.tags ? a : {}; };
+  const ageBlob = async (id) => {
+    let blob = await db.getKv('playimg:' + id);
+    if (!blob && cloud.configured(state.settings)) { try { blob = await cloud.playBlobGet(state.settings, p.id, 'ill:' + id); if (blob) await db.setKv('playimg:' + id, blob); } catch {} }
+    return blob || null;
+  };
+  const agePending = new Map(), ageFail = new Map();
+  // 그 인물의 지금 시기 얼굴({id, blob})을 돌려줘요. 없으면 그려요(공방이 켜져 있을 때만). 못 그리면 null → 원래 대표 그림을 써요
+  const ensureAge = (who) => {
+    const a = ageOf(who);
+    if (!a.tags) return Promise.resolve(null);
+    if (a.img) return ageBlob(a.img).then((blob) => (blob ? { id: a.img, blob } : null));
+    const key = who.name + '|' + (a.label || '') + '|' + a.tags;
+    if (agePending.has(key)) return agePending.get(key);
+    if (!state.settings.podUrl || Date.now() - (ageFail.get(key) || 0) < 120000) return Promise.resolve(null);
+    const job = (async () => {
+      try {
+        plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습을 그리는 중`); status();
+        const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
+        const st = (p.mem.looks || {})[who.name] || {};
+        // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
+        // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
+        const aged = a.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
+        const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
+        const jid = r.id || (r.job && r.job.id);
+        if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
+        for (let n = 0; ; n++) {
+          if (n > 100) throw new Error('너무 오래 걸려요');
+          await new Promise((res) => setTimeout(res, 4000));
+          const js = await gb.jobStatus(state.settings, jid); const it = (js.items || [])[0];
+          if (it && it.state === 'done') {
+            const blob = await gb.fetchImage(state.settings, js.character || who.name, it);
+            const id = 'age-' + crypto.randomUUID();
+            await db.setKv('playimg:' + id, blob);
+            if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + id, blob).catch((e) => console.warn('시기 그림 올리기 실패', e));
+            const cur = ageOf(who);
+            if (cur.tags === a.tags) { cur.img = id; await playSave(p); }
+            plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습 완성. 이제 삽화가 이 모습을 따라가요`);
+            if (host.isConnected) status();
+            return { id, blob };
+          }
+          if (js.state === 'failed' || js.state === 'error' || js.state === 'cancelled' || (it && (it.state === 'failed' || it.state === 'error'))) throw new Error((it && it.error) || js.error || '공방에서 그리지 못했어요');
+        }
+      } catch (e) { ageFail.set(key, Date.now()); plog(`🌱 ${who.name}의 새 모습을 못 그렸어요: ${e.message || e}`, 'error'); return null; }
+      finally { agePending.delete(key); }
+    })();
+    agePending.set(key, job);
+    return job;
+  };
+  // 기록이 끝난 뒤: 새 시기가 생긴 인물이 있으면 미리 그려 둬요 (삽화를 꺼 뒀으면 안 그려요)
+  const agesAfterRecord = () => {
+    if (p.opts.illust === 'off' || !state.settings.podUrl) return;
+    for (const [name, lk] of Object.entries(p.mem.looks || {})) {
+      if (!lk || !lk.age || !lk.age.tags || lk.age.img) continue;
+      const t = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
+      if (t || name === b.name) ensureAge({ name, t: t || null });
+    }
+  };
   // ---- 여러 인물이 함께 나오는 그림: 공방 '삽화' 통로로 인물마다 영역과 대표 그림을 따로 써요 (얼굴·옷이 안 섞이게) ----
   const sceneId = (t) => { let hh = 2166136261; for (const ch of String(t)) { hh ^= ch.codePointAt(0); hh = Math.imul(hh, 16777619) >>> 0; } return hh.toString(36); };
   const sceneBot = 'GB_' + String(b.id || 'bot').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
@@ -2701,8 +2793,9 @@ async function playScreen(p, fresh) {
   // 그 인물(그 모습)을 공방에 등록해요. 대표 그림이나 태그가 바뀌었을 때만 다시 올려요.
   const sceneRegister = async (who, form, tags, outfit) => {
     const fr = formRefOf(who, form);
-    const img = fr || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
-    const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : '');
+    const ar = fr ? null : await ensureAge(who);
+    const img = fr || ar || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
+    const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : ar ? '_a' + sceneId(ar.id) : '');
     const sig = [img ? img.id : '', tags, outfit].join('|');
     const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot;
     const done = (await db.getKv(key)) || {};
@@ -2723,8 +2816,8 @@ async function playScreen(p, fresh) {
     const chars = [];
     for (const { o, who } of people) {
       const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
-      const app = String(o.appearance || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
-      const reg = await sceneRegister(who, o.form, String(lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
+      const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
+      const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
       chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
       if (reg.form) x.form = reg.form;
     }
@@ -2771,7 +2864,7 @@ async function playScreen(p, fresh) {
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
-      x.tags = { appearance: String(sh.appearance || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
+      x.tags = { appearance: String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: String(sh.scene || '') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
@@ -2781,7 +2874,7 @@ async function playScreen(p, fresh) {
         const formImgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
-        const refImg = formRef || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
+        const refImg = formRef || (who && await ensureAge(who)) || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
         if (refImg && refImg.blob && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
@@ -3288,10 +3381,16 @@ async function playScreen(p, fresh) {
         const dead = /사망|죽/.test(c.state || '');
         const face = faceOf(n);
         return h('div', { class: 'cast-card' + (dead ? ' dead' : '') },
-          h('div', { class: 'cast-top' }, face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1)),
+          h('div', { class: 'cast-top' }, (() => {
+            const el = face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1));
+            // 🌱 자라거나 늙은 인물은 그 시기에 새로 그린 얼굴을 보여 줘요
+            if (lk.age && lk.age.img) ageBlob(lk.age.img).then((blob) => { if (!blob || !el.isConnected) return; const im = h('img', { src: URL.createObjectURL(blob), alt: n }); el.replaceWith(im); });
+            return el;
+          })(),
             h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
               h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? c.when + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
           c.where ? h('div', { class: 'cast-row' }, h('span', {}, '📍 있는 곳'), h('span', {}, c.where, ' ', h('button', { class: 'btn small', style: { padding: '1px 8px', marginLeft: '4px' }, onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(n); } }, '🗺 지도'))) : '', row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          row('🌱 시기', lk.age && lk.age.ko && `${lk.age.label ? `[${lk.age.label}] ` : ''}${lk.age.ko}`),
           row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
           row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
           wk ? h('details', {}, h('summary', {}, '이야기 기록 보기'), h('p', { class: 'cast-wiki' }, wk.text)) : '');
@@ -4196,16 +4295,60 @@ async function sendToRisu() {
 }
 
 // ---------- 🏆 티어표 ----------
+// b.tiers = { title, rows, items, toLore,   ← 첫 기준 (카드·로어북·리스 모듈이 이걸 봐요)
+//   more: [{ title, rows, items }],          ← 기준 더 (전투력·위험도 …). 기준마다 순위가 따로예요
+//   groups: [{ name, folder }],              ← 무리 탭 (사람 / 사람 밖의 이들 / 몬스터 …). folder = 로어북 묶음 id, 없으면 "나머지"
+//   groupOf: { 이름: 무리 이름 },             ← 손으로 옮긴 사람
+//   extra: [로어북 이름] }                    ← 인물이 아닌 항목(몬스터 등)도 티어에 올림
+// rows: [{ name, color, sub }]  sub = 줄 이름 옆 작은 글자 (예: S, A …)
 const TIER_COLORS = ['#ff7f7f', '#ffbf7f', '#ffdf7f', '#bfff7f', '#7fbfff', '#c9b6ff'];
+const TIER_MORE_COLORS = ['#ff5f8f', '#ff7f7f', '#ffa07a', '#ffc97f', '#ffe27f', '#d9f27f', '#9fe6a0', '#7fd6ff', '#a9b8ff', '#c9b6ff', '#d6d2e0'];
+const tierRowsOf = (names) => names.map((name, i) => ({ name, color: TIER_COLORS[i % TIER_COLORS.length] }));
+const tierCrit = (c) => { c.title ||= '강함'; c.rows ||= tierRowsOf(['S', 'A', 'B', 'C', 'D']); c.items ||= {}; return c; };
 const tiersOf = (b) => {
-  const t = (b.tiers ||= {});
-  t.title ||= '강함';
-  t.rows ||= ['S', 'A', 'B', 'C', 'D'].map((name, i) => ({ name, color: TIER_COLORS[i] }));
-  t.items ||= {};
+  const t = tierCrit(b.tiers ||= {});
+  t.more ||= [];
+  t.more.forEach(tierCrit);
+  t.groups ||= [];
+  t.groupOf ||= {};
+  t.extra ||= [];
   return t;
 };
+const tierCrits = (t) => [t, ...t.more];
+const tierShort = (c) => String(c.title || '').replace(/\s*\([^)]*\)\s*$/, '') || c.title;
+const tierRowLabel = (r) => (r.sub ? `${r.name}(${r.sub})` : r.name);
+// 티어에 오를 이름들: 로어북 인물 + 손으로 올린 다른 항목(몬스터 등)
+function tierCast(b) {
+  const t = tiersOf(b);
+  const base = castOf(b);
+  const have = new Set(b.lore.filter((l) => !groupIdOf(l) && l.name).map((l) => l.name));
+  return [...base, ...t.extra.filter((n) => have.has(n) && !base.includes(n))];
+}
+// 그 이름이 들어 있는 로어북 묶음들 (바로 위 묶음부터 맨 위까지)
+function tierFolders(b, n) {
+  const l = b.lore.find((x) => !groupIdOf(x) && x.name === n);
+  const out = [];
+  let id = l && parentOf(l);
+  for (let k = 0; id && k < 20; k++) {
+    out.push(id);
+    const g = b.lore.find((x) => groupIdOf(x) === id);
+    id = g && parentOf(g);
+  }
+  return out;
+}
+function tierGroupOf(b, n) {
+  const t = tiersOf(b);
+  if (!t.groups.length) return null;
+  const hand = t.groupOf[n];
+  if (hand && t.groups.some((g) => g.name === hand)) return hand;
+  const fs = tierFolders(b, n);
+  const byFolder = t.groups.find((g) => g.folder && fs.includes(g.folder));
+  if (byFolder) return byFolder.name;
+  const rest = t.groups.find((g) => !g.folder);
+  return rest ? rest.name : t.groups[0].name;
+}
 const TIER_LINE_RE = /\n*^\[티어·자동\].*$/m;
-// 티어표 → 각 인물 로어북 항목에 한 줄 "[티어·자동] 강함 A (동급: … / 바로 위: … / 바로 아래: …)"
+// 티어표 → 각 인물 로어북 항목에 한 줄 "[티어·자동] 강함 A (동급: … / 바로 위: … / 바로 아래: …) · 전투력 도시(C)"
 // [관계·자동] 칸이 있으면 그 위에 넣어요. 그 밖의 본문은 건드리지 않아요.
 function syncTierLore(b) {
   const t = tiersOf(b);
@@ -4213,37 +4356,56 @@ function syncTierLore(b) {
   const nm = (n) => (n === main ? '{{char}}' : n);
   const old = b.lore.findIndex((x) => extOf(x).gongbang_tier);
   if (old >= 0) b.lore.splice(old, 1);
+  const cast = tierCast(b);
   const tierIdx = (n) => t.items[n] ? t.rows.findIndex((r) => r.name === t.items[n].tier) : -1;
-  const ranked = castOf(b).filter((n) => tierIdx(n) >= 0);
+  const ranked = cast.filter((n) => tierIdx(n) >= 0);
   const at = (i) => ranked.filter((n) => tierIdx(n) === i);
   const nearest = (i, dir) => { for (let k = i + dir; k >= 0 && k < t.rows.length; k += dir) { const xs = at(k); if (xs.length) return xs; } return []; };
   for (const l of b.lore) {
-    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    if (groupIdOf(l) || !l.name || (kindOf(l) !== 'person' && !t.extra.includes(l.name))) continue;
     let body = String(l.content || '').replace(TIER_LINE_RE, '');
     const i = tierIdx(l.name);
-    if (t.toLore && i >= 0) {
-      const same = at(i).filter((n) => n !== l.name), up = nearest(i, -1), down = nearest(i, 1);
-      const parts = [same.length && `동급: ${same.map(nm).join(', ')}`, up.length && `바로 위: ${up.map(nm).join(', ')}`, down.length && `바로 아래: ${down.map(nm).join(', ')}`].filter(Boolean);
-      const line = `[티어·자동] ${t.title} ${t.rows[i].name}티어${t.items[l.name].note ? ` · ${t.items[l.name].note}` : ''}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+    const others = t.more.map((c) => { const v = c.items[l.name]; const r = v && c.rows.find((x) => x.name === v.tier); return r && `${tierShort(c)} ${tierRowLabel(r)}`; }).filter(Boolean);
+    if (t.toLore && (i >= 0 || others.length)) {
+      let line = '[티어·자동]';
+      if (i >= 0) {
+        const same = at(i).filter((n) => n !== l.name), up = nearest(i, -1), down = nearest(i, 1);
+        const parts = [same.length && `동급: ${same.map(nm).join(', ')}`, up.length && `바로 위: ${up.map(nm).join(', ')}`, down.length && `바로 아래: ${down.map(nm).join(', ')}`].filter(Boolean);
+        line += ` ${t.title} ${t.rows[i].name}티어${t.items[l.name].note ? ` · ${t.items[l.name].note}` : ''}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+      }
+      if (others.length) line += `${i >= 0 ? ' ·' : ''} ${others.join(' · ')}`;
       const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
       body = m ? body.slice(0, m.index) + `\n\n${line}` + m[0] : `${body}\n\n${line}`;
     }
     l.content = body;
   }
 }
+const tierUi = { crit: 0, group: '*' };
+// 내려도 지금 기준 이름·설명이 위 탭줄 바로 밑에 붙어 있게
+function stickUnderBar(el) {
+  requestAnimationFrame(() => { const sb = document.querySelector('.subbar'); if (sb) el.style.top = Math.round(sb.getBoundingClientRect().bottom) + 'px'; });
+  return el;
+}
 function tierView() {
   const b = state.bot;
   const t = tiersOf(b);
-  const cast = castOf(b);
+  const crits = tierCrits(t);
+  if (tierUi.bot !== b.id) Object.assign(tierUi, { bot: b.id, crit: 0, group: '*' });
+  if (tierUi.crit >= crits.length) tierUi.crit = 0;
+  if (tierUi.group !== '*' && !t.groups.some((g) => g.name === tierUi.group)) tierUi.group = '*';
+  const c = crits[tierUi.crit];
+  const allCast = tierCast(b);
+  const cast = tierUi.group === '*' ? allCast : allCast.filter((n) => tierGroupOf(b, n) === tierUi.group);
   const faceOf = (n) => {
     const im = n === (b.name || '주인공') ? (b.images.find((i) => i.kind === 'icon') || b.images.find((i) => i.main && i.face))
       : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n));
     return im ? h('img', { src: blobUrl(im), alt: '' }) : h('span', { class: 'ph' }, n.slice(0, 1));
   };
   const save = () => { syncTierLore(b); touch(); };
+  const rowOk = (n) => c.items[n] && c.rows.some((r) => r.name === c.items[n].tier);
   let dragName = null;
   const chip = (n) => {
-    const v = t.items[n];
+    const v = c.items[n];
     const el = h('div', { class: 'tchip', draggable: 'true', title: v && v.note || '', onclick: () => chipSheet(n) }, faceOf(n), h('span', { class: 'tn' }, n));
     el.addEventListener('dragstart', () => { dragName = n; });
     return el;
@@ -4251,7 +4413,7 @@ function tierView() {
   const dropTo = (tier) => (e) => {
     e.preventDefault();
     if (!dragName) return;
-    if (tier) t.items[dragName] = { ...(t.items[dragName] || {}), tier }; else delete t.items[dragName];
+    if (tier) c.items[dragName] = { ...(c.items[dragName] || {}), tier }; else delete c.items[dragName];
     dragName = null; save(); redraw();
   };
   const zone = (tier, kids) => {
@@ -4261,68 +4423,129 @@ function tierView() {
     return z;
   };
   const chipSheet = (n) => {
-    const v = t.items[n] || {};
+    const v = c.items[n] || {};
     const note = h('input', { type: 'text', value: v.note || '', placeholder: '한 줄 이유 (예: 검술로 왕국 최강)' });
+    const grp = tierGroupOf(b, n);
     const close = sheet(`🏆 ${n}`,
-      h('label', { class: 'f' }, '티어'),
-      h('div', { class: 'row' }, t.rows.map((r) => h('button', { class: 'btn tierbtn' + (v.tier === r.name ? ' on' : ''), style: { background: r.color }, onclick: () => { t.items[n] = { tier: r.name, note: note.value.trim() }; save(); close(); } }, r.name)),
-        h('button', { class: 'btn small', onclick: () => { delete t.items[n]; save(); close(); } }, '미정으로')),
+      h('label', { class: 'f' }, `${tierShort(c)}`),
+      h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, c.rows.map((r) => h('button', { class: 'btn tierbtn' + (v.tier === r.name ? ' on' : ''), style: { background: r.color }, onclick: () => { c.items[n] = { tier: r.name, note: note.value.trim() }; save(); close(); } }, r.name, r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
+        h('button', { class: 'btn small', onclick: () => { delete c.items[n]; save(); close(); } }, '미정으로')),
       h('label', { class: 'f' }, '이유'), note,
-      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (t.items[n]) t.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('티어를 먼저 골라 주세요'); save(); close(); } }, '저장'));
+      t.groups.length > 1 && h('label', { class: 'f' }, '무리'),
+      t.groups.length > 1 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, t.groups.map((g) => h('button', { class: 'btn small' + (grp === g.name ? ' on' : ''), onclick: () => { t.groupOf[n] = g.name; save(); close(); } }, g.name))),
+      crits.length > 1 && h('div', { class: 'tother' }, crits.filter((x) => x !== c).map((x) => { const r = x.items[n] && x.rows.find((y) => y.name === x.items[n].tier); return h('div', {}, h('span', { class: 'hint' }, tierShort(x) + ' '), r ? h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)) : h('span', { class: 'hint' }, '미정')); })),
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (c.items[n]) c.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('줄을 먼저 골라 주세요'); save(); close(); } }, '저장'));
     onClose(redraw);
   };
+  // 지금 기준의 이름·줄 고치기 (+ 기준 지우기)
   const rowSheet = () => {
     const list = h('div', {});
-    const draw = () => list.replaceChildren(...t.rows.map((r, i) => h('div', { class: 'row', style: { marginBottom: '6px' } },
+    const draw = () => list.replaceChildren(...c.rows.map((r, i) => h('div', { class: 'row', style: { marginBottom: '6px', gap: '4px' } },
       h('input', { type: 'color', value: r.color, oninput: (e) => { r.color = e.target.value; touch(); } }),
-      h('input', { type: 'text', value: r.name, style: { flex: 1 }, onchange: (e) => {
-        const nv = e.target.value.trim(); if (!nv || t.rows.some((x) => x !== r && x.name === nv)) { e.target.value = r.name; return toast('비었거나 겹치는 이름이에요'); }
-        for (const v of Object.values(t.items)) if (v.tier === r.name) v.tier = nv;
+      h('input', { type: 'text', value: r.name, style: { flex: 1, minWidth: 0 }, onchange: (e) => {
+        const nv = e.target.value.trim(); if (!nv || c.rows.some((x) => x !== r && x.name === nv)) { e.target.value = r.name; return toast('비었거나 겹치는 이름이에요'); }
+        for (const v of Object.values(c.items)) if (v.tier === r.name) v.tier = nv;
         r.name = nv; save();
       } }),
-      h('button', { class: 'btn small', onclick: () => { if (i) { [t.rows[i - 1], t.rows[i]] = [t.rows[i], t.rows[i - 1]]; save(); draw(); } } }, '↑'),
-      h('button', { class: 'btn small danger', onclick: () => { for (const [k, v] of Object.entries(t.items)) if (v.tier === r.name) delete t.items[k]; t.rows.splice(i, 1); save(); draw(); } }, '✕'))));
+      h('input', { type: 'text', value: r.sub || '', placeholder: '작은 글자', title: '줄 이름 옆에 작게 붙는 글자 (예: S, A)', style: { width: '70px' }, onchange: (e) => { const v = e.target.value.trim(); if (v) r.sub = v; else delete r.sub; save(); } }),
+      h('button', { class: 'btn small', onclick: () => { if (i) { [c.rows[i - 1], c.rows[i]] = [c.rows[i], c.rows[i - 1]]; save(); draw(); } } }, '↑'),
+      h('button', { class: 'btn small danger', onclick: () => { for (const [k, v] of Object.entries(c.items)) if (v.tier === r.name) delete c.items[k]; c.rows.splice(i, 1); save(); draw(); } }, '✕'))));
     draw();
-    sheet('티어 줄 고치기',
+    const close = sheet('기준·줄 고치기',
       h('label', { class: 'f' }, '무엇으로 나눌까요'),
-      h('input', { type: 'text', value: t.title, placeholder: '강함 / 인기 / 위험도 / 매력 …', oninput: (e) => { t.title = e.target.value.trim() || '강함'; save(); } }),
-      h('label', { class: 'f' }, '줄'), list,
-      h('button', { class: 'btn small', onclick: () => { t.rows.push({ name: `${t.rows.length + 1}`, color: TIER_COLORS[t.rows.length % TIER_COLORS.length] }); save(); draw(); } }, '+ 줄'));
+      h('input', { type: 'text', value: c.title, placeholder: '강함 / 전투력 / 위험도 / 인기 …', oninput: (e) => { c.title = e.target.value.trim() || '강함'; save(); } }),
+      h('label', { class: 'f' }, '무엇을 재나요 (한 줄 설명)'),
+      h('textarea', { rows: 2, placeholder: '예: 마음먹고 싸우면 피해가 어디까지 번지나', oninput: (e) => { const v = e.target.value.trim(); if (v) c.desc = v; else delete c.desc; save(); } }, c.desc || ''),
+      h('label', { class: 'f' }, '줄 (위가 높음)'), list,
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn small', onclick: () => { c.rows.push({ name: `${c.rows.length + 1}`, color: TIER_MORE_COLORS[c.rows.length % TIER_MORE_COLORS.length] }); save(); draw(); } }, '+ 줄'),
+        h('button', { class: 'btn small', title: '줄 옆 작은 글자를 위에서부터 S, A, B … 로 채워요', onclick: () => { const L = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']; c.rows.forEach((r, i) => { r.sub = L[i] || ''; }); save(); draw(); } }, '작은 글자 S~F 채우기'),
+        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기')),
+      c !== t && h('button', { class: 'btn small danger', style: { marginTop: '14px' }, onclick: () => { if (!confirm(`"${tierShort(c)}" 기준을 지울까요? 이 기준의 순위도 같이 지워져요`)) return; snapshot(); t.more.splice(t.more.indexOf(c), 1); tierUi.crit = 0; save(); close(); } }, '이 기준 지우기'));
+    onClose(redraw);
+  };
+  const addCrit = () => {
+    const name = h('input', { type: 'text', placeholder: '예: 전투력 / 위험도 / 영향력 / 인기' });
+    const close = sheet('새 기준',
+      h('p', { class: 'hint' }, '같은 인물을 다른 잣대로 줄 세워요. 기준마다 순위가 따로예요.'),
+      h('label', { class: 'f' }, '기준 이름'), name,
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => {
+        const v = name.value.trim(); if (!v) return toast('이름을 적어 주세요');
+        t.more.push({ title: v, rows: tierRowsOf(['S', 'A', 'B', 'C', 'D']), items: {} });
+        tierUi.crit = t.more.length; save(); close();
+      } }, '만들기'));
+    onClose(redraw);
+  };
+  // 무리(탭) 나누기 + 인물 아닌 항목 올리기
+  const groupSheet = () => {
+    const folders = b.lore.filter((l) => groupIdOf(l)).map((l) => ({ id: groupIdOf(l), name: l.name }));
+    const list = h('div', {});
+    const draw = () => list.replaceChildren(...t.groups.map((g, i) => h('div', { class: 'row', style: { marginBottom: '6px', gap: '4px' } },
+      h('input', { type: 'text', value: g.name, style: { flex: 1, minWidth: 0 }, onchange: (e) => {
+        const nv = e.target.value.trim(); if (!nv || t.groups.some((x) => x !== g && x.name === nv)) { e.target.value = g.name; return toast('비었거나 겹치는 이름이에요'); }
+        for (const k of Object.keys(t.groupOf)) if (t.groupOf[k] === g.name) t.groupOf[k] = nv;
+        if (tierUi.group === g.name) tierUi.group = nv;
+        g.name = nv; save();
+      } }),
+      h('select', { style: { maxWidth: '45%' }, onchange: (e) => { if (e.target.value) g.folder = e.target.value; else delete g.folder; save(); } },
+        h('option', { value: '' }, '나머지 모두'), folders.map((f) => h('option', { value: f.id, selected: g.folder === f.id }, '📁 ' + f.name))),
+      h('button', { class: 'btn small', onclick: () => { if (i) { [t.groups[i - 1], t.groups[i]] = [t.groups[i], t.groups[i - 1]]; save(); draw(); } } }, '↑'),
+      h('button', { class: 'btn small danger', onclick: () => { for (const k of Object.keys(t.groupOf)) if (t.groupOf[k] === g.name) delete t.groupOf[k]; t.groups.splice(i, 1); save(); draw(); } }, '✕'))));
+    draw();
+    const base = new Set(castOf(b));
+    const others = b.lore.filter((l) => !groupIdOf(l) && l.name && !base.has(l.name) && kindOf(l) !== 'place');
+    const fname = (l) => { const f = folders.find((x) => x.id === parentOf(l)); return f ? f.name : ''; };
+    const pick = h('div', { class: 'tpick' }, others.map((l) => h('label', { class: 'chk' },
+      h('input', { type: 'checkbox', checked: t.extra.includes(l.name), onchange: (e) => { t.extra = e.target.checked ? [...new Set([...t.extra, l.name])] : t.extra.filter((x) => x !== l.name); save(); } }),
+      ' ', l.name, fname(l) ? h('small', { class: 'hint' }, ` · ${fname(l)}`) : '')));
+    sheet('무리 나누기',
+      h('p', { class: 'hint' }, '탭으로 나눠 봐요. 📁 로어북 묶음을 고르면 그 안의 항목이 그 무리로 가요. "나머지 모두"는 어디에도 안 든 인물을 받아요. 한 사람만 옮기려면 그 사람 칸을 눌러요.'),
+      list,
+      h('button', { class: 'btn small', onclick: () => { let n = t.groups.length + 1; while (t.groups.some((g) => g.name === `무리 ${n}`)) n++; t.groups.push({ name: `무리 ${n}` }); save(); draw(); } }, '+ 무리'),
+      h('label', { class: 'f', style: { marginTop: '14px' } }, '인물이 아닌 항목도 올리기 (몬스터 등)'),
+      others.length ? pick : h('p', { class: 'hint' }, '올릴 만한 항목이 없어요.'));
     onClose(redraw);
   };
   const aiBtn = h('button', { class: 'btn small ai' }, '✨ AI로 매기기');
   aiBtn.onclick = async () => {
-    if (cast.length < 2) return toast('로어북에 인물이 있어야 해요');
+    if (cast.length < 2) return toast('티어에 올릴 인물이 두 명 이상 있어야 해요');
     busy(aiBtn, true);
     try {
       const { text } = fullContext(b, 40000);
-      const j = await ai.chatJson(state.settings, ai.TIER_SYSTEM, `기준: ${t.title}\n티어(높은 순): ${t.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 });
-      const names = new Set(t.rows.map((r) => r.name));
+      const j = await ai.chatJson(state.settings, ai.TIER_SYSTEM, `기준: ${c.title}\n티어(높은 순): ${c.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 });
+      const names = new Set(c.rows.map((r) => r.name));
       const got = (j.items || []).filter((x) => x && cast.includes(x.name) && names.has(String(x.tier)));
       if (!got.length) throw new Error('AI가 티어를 못 매겼어요');
       snapshot();
-      for (const x of got) t.items[x.name] = { tier: String(x.tier), note: String(x.note || '') };
+      for (const x of got) c.items[x.name] = { tier: String(x.tier), note: String(x.note || '') };
       save(); redraw();
       toast(`${got.length}명을 매겼어요. 칸을 눌러 고치거나 끌어서 옮겨요`, 8000, ['되돌리기', undoNow]);
     } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ AI로 매기기'); }
   };
-  const unranked = cast.filter((n) => !t.items[n] || !t.rows.some((r) => r.name === t.items[n].tier));
-  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+  const unranked = cast.filter((n) => !rowOk(n));
+  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래, 다른 기준 자리). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+  const lblSize = (r) => { const n = [...r.name].length; return n <= 2 ? '22px' : n <= 3 ? '17px' : '14px'; };
   return h('div', { class: 'tierwrap' },
-    h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, `🏆 ${t.title} 티어`),
+    h('div', { class: 'tcrits' }, crits.map((x, i) => h('button', { class: 'tcrit' + (i === tierUi.crit ? ' on' : ''), onclick: () => { tierUi.crit = i; redraw(); } }, tierShort(x))),
+      h('button', { class: 'tcrit add', title: '기준 더하기', onclick: addCrit }, '+ 기준')),
+    t.groups.length > 0 && h('div', { class: 'seg tgroups' },
+      [['*', '전체', allCast.length], ...t.groups.map((g) => [g.name, g.name, allCast.filter((n) => tierGroupOf(b, n) === g.name).length])].map(([k, label, cnt]) =>
+        h('button', { class: tierUi.group === k ? 'on' : '', onclick: () => { tierUi.group = k; redraw(); } }, label, h('small', {}, ` ${cnt}`)))),
+    stickUnderBar(h('div', { class: 'thead' }, h('div', { class: 'ttitle' }, `🏆 ${c.title}`),
+      h('div', { class: 'tdesc' + (c.desc ? '' : ' none'), onclick: rowSheet }, c.desc || '이 기준이 무엇을 재는지 한 줄로 적어 두면 보기 쉬워요 (눌러서 적기)'))),
     h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
-      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '줄·기준 고치기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
-    cast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
-    h('div', { class: 'tside' }, h('span', {}, `↑ ${t.title} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
+      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '기준·줄 고치기'), h('button', { class: 'btn small', onclick: groupSheet }, '무리 나누기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
+    allCast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
+    h('div', { class: 'tside' }, h('span', {}, `↑ ${tierShort(c)} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
-      t.rows.map((r) => h('div', { class: 'trow' },
-        h('div', { class: 'tlabel', style: { background: r.color, fontSize: [...r.name].length <= 2 ? '22px' : [...r.name].length <= 3 ? '17px' : '14px' } }, r.name),
-        zone(r.name, cast.filter((n) => t.items[n] && t.items[n].tier === r.name).map(chip))))),
-    h('div', { class: 'tside' }, h('span', {}, `↓ ${t.title} 낮음`)),
+      c.rows.map((r) => h('div', { class: 'trow' + (cast.some((n) => c.items[n] && c.items[n].tier === r.name) ? '' : ' tempty') },
+        h('div', { class: 'tlabel', style: { background: r.color } }, h('span', { class: 'tl-in' }, h('span', { style: { fontSize: lblSize(r) } }, r.name), r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
+        zone(r.name, cast.filter((n) => c.items[n] && c.items[n].tier === r.name).map(chip))))),
+    h('div', { class: 'tside' }, h('span', {}, `↓ ${tierShort(c)} 낮음`)),
     h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
     zone(null, unranked.map(chip)),
-    Object.keys(t.items).some((n) => cast.includes(n) && t.items[n].note) && h('div', { class: 'tnotes' },
-      t.rows.flatMap((r) => cast.filter((n) => t.items[n] && t.items[n].tier === r.name && t.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, r.name), h('b', {}, n), ' ', t.items[n].note)))),
+    cast.some((n) => rowOk(n) && c.items[n].note) && h('div', { class: 'tnotes' },
+      c.rows.flatMap((r) => cast.filter((n) => c.items[n] && c.items[n].tier === r.name && c.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)), h('b', {}, n), ' ', c.items[n].note)))),
     h('div', { style: { height: '90px' } }));
 }
 
@@ -4517,9 +4740,14 @@ function moduleFor(b, kind, auto = false) {
   }
   if (kind === 'tier') {
     const t = tiersOf(b);
-    const ranked = t.rows.map((r) => ({ r, names: castOf(b).filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
+    const tcast = tierCast(b);
+    const ranked = t.rows.map((r) => ({ r, names: tcast.filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
     if (!ranked.length) throw new Error('티어에 올린 인물이 없어요');
-    const lines = ranked.map((x) => `${x.r.name}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    const lines = ranked.map((x) => `${tierRowLabel(x.r)}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    for (const c of t.more) {
+      const rk = c.rows.map((r) => ({ r, names: tcast.filter((n) => c.items[n] && c.items[n].tier === r.name) })).filter((x) => x.names.length);
+      if (rk.length) lines.push('', `${c.title} (위가 더 높음):`, ...rk.map((x) => `${tierRowLabel(x.r)}: ` + x.names.map((n) => `${nm(n)}${c.items[n].note ? `(${c.items[n].note})` : ''}`).join(', ')));
+    }
     const seed = { title: t.title, rows: t.rows.map((r) => r.name), items: Object.fromEntries(Object.entries(t.items).filter(([n, v]) => v && v.tier)) };
     return {
       name: `${main} · ${t.title} 티어표`,
@@ -5231,12 +5459,12 @@ function settingsSheet() {
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
     h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
-      h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.'),
+      h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.' + (cloud.configured(s) ? ' 팟이 새로 만들어져 주소가 바뀌면 알아서 따라가요.' : '')),
       h('label', { class: 'f' }, '공방 주소'),
       h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', oninput: (e) => { s.podUrl = e.target.value.trim(); saveSettings(); }, onchange: () => podPush() }),
       h('label', { class: 'f' }, '공방 비밀번호'),
-      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); }, onchange: () => podPush() }),
-      cloud.configured(s) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.podSync, onchange: (e) => { s.podSync = e.target.checked; podPush(); } }), ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)'),
+      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); }, onchange: () => podPush(false) }),
+      cloud.configured(s) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.podSync, onchange: (e) => { s.podSync = e.target.checked; podPush(false); } }), ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)'),
       h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
         const btn = e.currentTarget; busy(btn, true);
         try { const r = await gb.health(s); toast('공방 연결됨 (' + (r.version || 'ok') + ')'); }
@@ -5322,7 +5550,8 @@ window.addEventListener('hashchange', () => {
   }
   pollJobs();
   cloudSync();
+  podPull();
   // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { cloudSync(); podPull(false); } });
   setInterval(() => { if (document.visibilityState === 'visible') cloudSync(); }, 60000);
 })();
