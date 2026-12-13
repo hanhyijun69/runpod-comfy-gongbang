@@ -610,7 +610,7 @@ function cardView() {
 // 그 항목(인물·몬스터 등)의 그림: ⭐ 얼굴 기준 → 대표 → 나머지 순 ("(이전…)" 그림은 맨 뒤)
 function picsOf(b, l) {
   const name = l ? l.name || '' : '';
-  const mine = (b.images || []).filter((im) => im.blob && im.blob.size && (l ? im.who === name && !im.main : im.main || !im.who));
+  const mine = (b.images || []).filter((im) => im.blob && im.blob.size && (l ? im.who === name && !im.main && !im.stage : im.main || !im.who));
   const rank = (im) => (/\(이전/.test(im.name) ? 9 : im.face ? 0 : im.kind === 'icon' || /_대표$/.test(im.name) ? 1 : /_기본$/.test(im.name) ? 2 : im.kind === 'emotion' ? 4 : 3);
   return mine.map((im, i) => [rank(im), i, im]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
 }
@@ -772,6 +772,159 @@ function abilSplit(v) {
   }
   return out.length ? out : [{ k: '능력', d: t, kind: abilKind('', t) }];
 }
+// ---------- ⏳ 인물 시기: 어린 시절·열여섯·노년처럼 나이·시간에 따라 달라지는 모습과 프로필 ----------
+// 로어북 인물마다 ext.gongbang_stages = [{id, label, t:'past'|'future', when, age, role, looks, ability, heart, note, secret, tags, outfit, fromOutfit}]
+// '지금'은 따로 적지 않아요(원래 카드 = 지금). 그림은 b.images 에 stage: <시기 id> 로 들어가고, 지금 카드·참조에는 안 섞여요.
+// 리스 프롬프트에는 안 들어가요(앞일 스포일러 방지). 플레이는 시기 그림을 그 나이대 모습으로 쓸 수 있어요.
+const stagesOf = (l) => (l && l.ext && Array.isArray(l.ext.gongbang_stages) ? l.ext.gongbang_stages : []);
+function stageList(l, author) { // 지난 시기 → (지금) → 앞으로 순서. 작가 전용 시기는 author 일 때만
+  const all = stagesOf(l).filter((s) => s && s.label && (author || !s.secret));
+  const past = all.filter((s) => s.t === 'past'), fut = all.filter((s) => s.t !== 'past');
+  return [...past, null, ...fut];
+}
+function stagePics(b, l, st) {
+  const mine = (b.images || []).filter((im) => im.blob && im.blob.size > 0 && im.who === l.name && !im.main && im.stage === st.id);
+  // 예전에 '성장: 열여섯' 같은 복장으로 그린 그림이 있으면 그것도 이 시기 그림으로 봐요
+  const old = st.fromOutfit ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && im.who === l.name && !im.main && !im.stage && im.outfit === st.fromOutfit) : [];
+  const list = [...mine, ...old];
+  const face = list.find((im) => im.face) || list.find((im) => shotOf(im) === 'face');
+  const full = list.find((im) => shotOf(im) === 'full');
+  return { list, face, full };
+}
+const STAGES_SYSTEM = `너는 캐릭터 설정 작가야. 로어북 인물 한 명의 '시기별 모습과 프로필'을 만든다.
+'지금'(이야기 시작 시점의 이 인물)은 이미 카드에 있으니 빼고, 설정상 의미 있는 다른 시기만 1~4개 고른다.
+- 고를 수 있는 시기: 어린 시절·학생 시절 같은 지난 시기, 몇 년 뒤·어른이 된 뒤·중년·노년 같은 앞으로의 시기. 이름은 짧게(예: "어린 시절", "열여섯", "10년 뒤", "노년").
+- 아이 인물이면 자라난 모습이, 어른이면 나이 든 모습이 중요하다. 이야기에 나올 일이 없는 시기는 만들지 않는다.
+- 글의 '앞으로'·'(작가 전용)' 줄과 절대 모순되지 않게. 그 줄에서 온 미래 내용이 담긴 시기는 secret: true (작가만 봄). 지난 시기는 비밀을 드러내지 않으면 secret: false.
+- 무기·장비 수 같은 고정 규칙(예: 칼은 늘 두 자루)은 그대로 지킨다. 성적·노출 내용 금지. 아이는 평범한 옷.
+- 나이가 들어도 매력 있게(잘생기고 예쁘게, 초라하거나 추하게 X).
+각 칸은 한국어 1~2문장으로 짧게:
+- when: 언제인지 (예: "이야기 시작 8년 전", "D+10년 무렵")
+- age: 그때 나이 (예: "9살", "70대 초반")
+- role: 그때의 직책·처지 한 줄
+- looks: 지금과 달라진 모습
+- ability: 능력이 어떻게 다른지 (없으면 빈 문자열)
+- heart: 성격·관계가 어떻게 다른지
+tags: 그 시기 모습 전체를 그림 AI용 Danbooru 영어 태그로 (지금 외형 태그를 바탕으로 머리색·눈색·흉터·상징물은 유지하고, 나이 태그는 가중치로 강하게. 예: "1boy, (child:1.4), (young boy:1.3), black hair, ..." / "1man, (old man:1.5), (elderly:1.4), handsome elderly, grey hair, ...").
+outfit: 그 시기 옷·장비 태그 (영어).
+JSON만 출력: {"stages":[{"label":"","t":"past|future","when":"","age":"","role":"","looks":"","ability":"","heart":"","secret":false,"tags":"","outfit":""}]}`;
+ai.setRole('side', STAGES_SYSTEM);
+function stageClean(x) {
+  const s = (v, n = 300) => String(v == null ? '' : v).trim().slice(0, n);
+  return { id: x.id || crypto.randomUUID(), label: s(x.label, 20) || '다른 시기', t: x.t === 'past' ? 'past' : 'future', when: s(x.when, 60), age: s(x.age, 30), role: s(x.role), looks: s(x.looks, 500), ability: s(x.ability, 500), heart: s(x.heart, 500), note: s(x.note, 500), secret: !!x.secret, tags: s(x.tags, 1500), outfit: s(x.outfit, 800), ...(x.fromOutfit ? { fromOutfit: s(x.fromOutfit, 40) } : {}) };
+}
+// AI로 한 인물의 시기를 만들어요. replace=false 면 이미 있는 시기 이름은 건너뛰어요
+async function genStages(b, l, { replace = false } = {}) {
+  const look = lookOf(l);
+  const growOutfits = (look.outfits || []).filter((o) => /^성장/.test(o.name || '')).map((o) => o.name);
+  const j = await ai.chatJson(state.settings, STAGES_SYSTEM,
+    `세계관 요약: ${clip(plain(b.scenario || b.description || ''), 700)}\n\n인물: ${l.name}\n${clip(plain(l.content).replace(/\[관계·자동\][\s\S]*$/, ''), 3500)}\n\n지금 외형 태그: ${look.appearance || '(없음)'}\n지금 옷차림: ${(look.outfits || []).map((o) => `${o.name}=${o.tags}`).join(' / ')}${growOutfits.length ? `\n이미 있는 성장 복장(이 시기들은 꼭 포함하고 label을 맞춰 줘): ${growOutfits.join(', ')}` : ''}`, { maxTokens: 2500 });
+  const got = (Array.isArray(j.stages) ? j.stages : []).filter((x) => x && x.label).slice(0, 5).map(stageClean);
+  for (const st of got) { const o = growOutfits.find((n) => n.replace(/^성장\s*[:：]?\s*/, '') === st.label || n.includes(st.label)); if (o) st.fromOutfit = o; }
+  const cur = extOf(l).gongbang_stages || [];
+  extOf(l).gongbang_stages = replace ? got : [...cur, ...got.filter((x) => !cur.some((c) => c.label === x.label))];
+  return got.length;
+}
+// 🎨 시기 그림: 얼굴(상반신)·전신 두 장. 참조 그림은 안 써요(참조가 있으면 나이가 안 바뀌어요 — 팟 시험). 같은 얼굴 시드만 같이.
+async function drawStage(l, st) {
+  const b = state.bot; const look = lookOf(l);
+  const own = stagePics(b, l, st);
+  const scenes = gb.SCENES.filter((sc) => sc.name === '기본' || sc.name === '전신');
+  const base = look.outfits && look.outfits[0];
+  const sent = { appearance: st.tags || look.appearance, outfits: [{ name: st.label, tags: st.outfit || (base && base.tags) || '' }] };
+  await saveNow();
+  const ref = own.face && own.list.find((im) => im.stage === st.id && im.face); // 이 시기 ⭐ 얼굴 기준이 있으면 그것만 참조
+  const r = await gb.startJob(state.settings, { character: l.name, look: sent, outfit: st.label, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: artStyleOf(b, 'portrait'), meta: { bot: b.name, stage: st.label } });
+  const jobs = (await db.getKv('gbJobs')) || [];
+  jobs.push({ id: r.id, botId: b.id, character: l.name, main: false, era: '', outfit: st.label, stage: st.id, stageLabel: st.label, got: [], at: Date.now() });
+  await db.setKv('gbJobs', jobs);
+  toast(`⏳ ${l.name} · ${st.label} 그림 ${r.total}장 맡겼어요`);
+  pollJobs();
+}
+// ✎ 시기 고치기
+function stagesSheet(l, { onDone, focus } = {}) {
+  const b = state.bot;
+  const arr = (extOf(l).gongbang_stages ||= []);
+  const list = h('div', {});
+  const fld = (st, k, label, ph, big) => h('label', { class: 'f' }, label, h(big ? 'textarea' : 'input', { type: 'text', value: st[k] || '', placeholder: ph, style: big ? { minHeight: '56px' } : {}, oninput: (e) => { st[k] = e.target.value; touch(); } }));
+  const draw = () => list.replaceChildren(...(arr.length ? arr.map((st, i) => h('details', { class: 'card', open: focus ? focus === st.id : arr.length <= 2 },
+    h('summary', {}, h('b', {}, `${st.t === 'past' ? '⏪' : '⏩'} ${st.label || '(이름 없음)'}`), ` ${st.age || ''}`, st.secret ? ' 🔒' : ''),
+    h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
+      h('select', { onchange: (e) => { st.t = e.target.value; touch(); draw(); } }, h('option', { value: 'past', selected: st.t === 'past' }, '⏪ 지난 시기'), h('option', { value: 'future', selected: st.t !== 'past' }, '⏩ 앞으로')),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!st.secret, onchange: (e) => { st.secret = e.target.checked; touch(); } }), ' 🔒 작가 전용'),
+      h('button', { class: 'btn small', disabled: i === 0, onclick: () => { arr.splice(i - 1, 0, arr.splice(i, 1)[0]); touch(); draw(); } }, '▲'),
+      h('button', { class: 'btn small', disabled: i === arr.length - 1, onclick: () => { arr.splice(i + 1, 0, arr.splice(i, 1)[0]); touch(); draw(); } }, '▼'),
+      h('button', { class: 'btn small danger', onclick: () => { arr.splice(i, 1); touch(); draw(); } }, '지우기')),
+    fld(st, 'label', '시기 이름', '예: 어린 시절, 열여섯, 노년'), fld(st, 'when', '언제', '예: 이야기 시작 8년 전'), fld(st, 'age', '나이', '예: 9살'),
+    fld(st, 'role', '그때 처지·직책', '', true), fld(st, 'looks', '모습 변화', '', true), fld(st, 'ability', '능력 변화', '', true), fld(st, 'heart', '성격·관계 변화', '', true), fld(st, 'note', '메모', '', true),
+    h('details', {}, h('summary', {}, '🎨 그림 태그 (영어)'), fld(st, 'tags', '외형 태그', '1man, (old man:1.5), grey hair, ...', true), fld(st, 'outfit', '옷차림 태그', '', true)),
+    h('button', { class: 'btn small', style: { marginTop: '6px' }, onclick: async (e) => { busy(e.target, true); try { await drawStage(l, st); } catch (er) { toast(er.message, 7000); } busy(e.target, false, `🎨 "${st.label}" 그리기`); } }, `🎨 "${st.label}" 그리기`)))
+    : [h('p', { class: 'hint' }, '아직 시기가 없어요. ✨ AI로 만들기를 누르면 설정(앞으로·작가 전용 줄 포함)을 읽고 의미 있는 시기만 골라 채워요.')]));
+  const aiBtn = h('button', { class: 'btn small ai' }, arr.length ? '✨ AI로 더 채우기' : '✨ AI로 만들기');
+  aiBtn.onclick = async () => {
+    busy(aiBtn, true);
+    try { const n = await genStages(b, l); touch(); draw(); toast(n ? `시기 ${n}개를 만들었어요. 고칠 건 고쳐 주세요` : 'AI가 따로 둘 시기가 없다고 했어요'); }
+    catch (e) { toast(e.message, 6000); }
+    busy(aiBtn, false, '✨ AI로 더 채우기');
+  };
+  sheet(`⏳ ${l.name} · 시기`,
+    h('p', { class: 'hint' }, '어린 시절·열여섯·노년처럼 나이나 시간이 지나 달라진 모습과 프로필이에요. 카드에서 시기 칩을 누르거나 옆으로 넘겨 봐요. 리스 채팅 프롬프트에는 안 들어가요.'),
+    h('div', { class: 'row', style: { gap: '6px' } }, aiBtn, h('button', { class: 'btn small', onclick: () => { arr.push(stageClean({ label: '', t: 'future' })); touch(); draw(); } }, '+ 시기')),
+    list);
+  draw();
+  onClose(() => { extOf(l).gongbang_stages = arr.filter((s) => s.label && s.label.trim()); touch(); if (onDone) onDone(); });
+}
+// ⏳ 시기 없는 인물 한꺼번에 (AI 보조 모델)
+function stagesBatchSheet() {
+  const b = state.bot;
+  const people = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person');
+  const missing = people.filter((l) => !stagesOf(l).length);
+  const log = h('div', { class: 'hint' });
+  const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, disabled: !missing.length }, `✨ 시기 없는 ${missing.length}명 채우기`);
+  let stop = false;
+  go.onclick = async () => {
+    busy(go, true); let ok = 0;
+    for (const [i, l] of missing.entries()) {
+      if (stop) break;
+      log.textContent = `${i + 1}/${missing.length} · ${l.name} 쓰는 중…`;
+      try { if (await genStages(b, l)) ok++; touch(); await saveNow(); } catch (e) { toast(`${l.name}: ${e.message}`, 5000); }
+    }
+    log.textContent = `${ok}명 시기를 만들었어요. 카드에서 ⏳ 칩으로 볼 수 있어요.`;
+    busy(go, false, '다 했어요'); go.disabled = true;
+  };
+  sheet('⏳ 인물 시기 한꺼번에 만들기',
+    h('p', { class: 'hint' }, `인물 ${people.length}명 중 ${people.length - missing.length}명은 시기가 있어요. 없는 사람만 AI가 설정을 읽고 의미 있는 시기(어린 시절·어른·노년 등)를 채워요. 그림은 각 카드의 ⏳ 시기에서 🎨로 그려요.`),
+    missing.length ? h('div', { class: 'hint' }, missing.slice(0, 40).map((l) => l.name).join(', ') + (missing.length > 40 ? ` 외 ${missing.length - 40}명` : '')) : '',
+    go, log);
+  onClose(() => { stop = true; redraw(); });
+}
+// 카드의 시기 보기 (지금 카드 대신 그려요)
+function stageView({ b, l, name, st, link, bar, tog }) {
+  const pics = stagePics(b, l, st);
+  const photo = h('div', { class: 'wk-photo' });
+  const formBar = h('div', { class: 'wk-forms' });
+  const shots = [pics.full && ['전신', pics.full], pics.face && ['얼굴', pics.face]].filter(Boolean);
+  const show = (i) => {
+    const s = shots[i];
+    photo.replaceChildren(s ? h('img', { src: blobUrl(s[1]), alt: `${name} ${st.label}`, onclick: () => zoomImage(pics.list, Math.max(0, pics.list.indexOf(s[1]))) })
+      : h('div', { class: 'wk-nopic stage' }, h('b', {}, '⏳'), h('small', {}, '아직 그림이 없어요'), h('button', { class: 'btn small', onclick: async (e) => { e.stopPropagation(); busy(e.target, true); try { await drawStage(l, st); e.target.textContent = '공방에 맡겼어요'; } catch (er) { toast(er.message, 7000); busy(e.target, false, '🎨 이 시기 그리기'); } } }, '🎨 이 시기 그리기')));
+    [...formBar.children].forEach((x, k) => x.classList.toggle('on', k === i));
+  };
+  if (shots.length > 1) shots.forEach((s, i) => formBar.append(h('button', { onclick: () => show(i) }, s[0])));
+  show(0);
+  const rows = [['시기', st.label], st.when && ['언제', st.when], st.age && ['나이', st.age], st.role && ['처지', st.role]].filter(Boolean);
+  const info = h('aside', { class: 'wk-info stage' },
+    h('div', { class: 'wk-info-h' }, name, h('small', { class: 'wk-stage-tag' }, `${st.t === 'past' ? '⏪' : '⏩'} ${st.label}`)),
+    bar, photo, formBar,
+    h('table', { class: 'wk-table' }, h('tbody', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, link(v)))))));
+  const secs = [['개요', st.role || st.when], ['모습', st.looks], ['능력', st.ability], ['성격·관계', st.heart], ['메모', st.note]].filter((x) => x[1]);
+  const art = h('article', { class: 'wk-art' },
+    h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-person' }, `⏳ ${st.label}`), st.secret ? h('span', { class: 'tag' }, '🔒 작가 전용') : '', tog),
+    h('p', { class: 'hint wk-stage-note' }, `${st.when || ''}${st.when && st.age ? ' · ' : ''}${st.age || ''} — 지금 카드와 다른 시기의 모습이에요. 옆으로 넘기거나 칩을 눌러 다른 시기로.`),
+    secs.length ? secs.map(([t, v], i) => h('section', { class: 'wk-sec' }, h('h3', {}, `${i + 1}. ${t}`), h('p', { class: 'pf-p' }, link(v)))) : h('p', { class: 'hint' }, '이 시기 글이 아직 비어 있어요. ⏳ 시기 고치기에서 적어 보세요.'),
+    pics.list.length > 2 ? h('div', { class: 'pf-more' }, pics.list.map((im) => h('img', { src: blobUrl(im), alt: im.name, title: im.name, onclick: () => zoomImage(pics.list, pics.list.indexOf(im)) }))) : '');
+  return [info, art];
+}
 function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const parsed = wikiParse(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'));
   let closeFn = () => {};
@@ -805,9 +958,11 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const kindTag = l ? KINDS[kindOf(l)] || '설정' : '주인공';
   const pathOf = new Map(groupTree(b).map((t) => [t.g.id, t.path]));
   const where = l && pathOf.get(parentOf(l));
+  const isPerson = !!l && kindOf(l) === 'person';
+  const nowBar = h('div', { class: 'wk-stages' });
   const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
     h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}` }, top.rowName.slice(0, 3)) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
-    photo, formBar,
+    nowBar, photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
       h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
       where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
@@ -863,19 +1018,48 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const secEls = secs.map((s, i) => h('section', { class: 'wk-sec' + (s.author ? ' author' : ''), id: 'wk' + i, hidden: s.author && !wikiAuthor }, h('h3', {}, `${i + 1}. ${s.title}`), s.el));
   authorEl.hidden = false;
   const toc = h('nav', { class: 'wk-toc' }, h('b', {}, '목차'), h('ol', {}, secs.map((s, i) => h('li', { class: s.author ? 'author' : '', hidden: s.author && !wikiAuthor }, h('a', { onclick: () => secEls[i].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, `${i + 1}. ${s.title}`)))));
-  const sync = () => { secs.forEach((s, i) => { if (s.author) { secEls[i].hidden = !wikiAuthor; toc.querySelectorAll('li')[i].hidden = !wikiAuthor; } }); if (tog && tog.nodeType) tog.textContent = wikiAuthor ? '🔒 작가 전용 숨기기' : '🔓 작가 전용 보기'; };
-  const tog = hasAuthor ? h('button', { class: 'btn small', onclick: () => { wikiAuthor = !wikiAuthor; sync(); } }, '') : '';
+  const sync = () => { secs.forEach((s, i) => { if (s.author) { secEls[i].hidden = !wikiAuthor; toc.querySelectorAll('li')[i].hidden = !wikiAuthor; } }); if (tog && tog.nodeType) tog.textContent = wikiAuthor ? '🔒 작가 전용 숨기기' : '🔓 작가 전용 보기'; paintStage(); };
+  const tog = hasAuthor || stagesOf(l).some((x) => x.secret) ? h('button', { class: 'btn small', onclick: () => { wikiAuthor = !wikiAuthor; sync(); } }, '') : '';
   const kw = l && l.keys.length ? h('p', { class: 'hint wk-keys' }, '불러오는 키: ' + l.keys.join(', ')) : '';
+  const titleEl = h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog);
+  const article = h('article', { class: 'wk-art' }, titleEl, toc,
+    secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw);
+  const wrap = h('div', { class: 'wk-wrap' }, info, article);
+  // ⏳ 시기 칩: 지난 시기 · 지금 · 앞으로. 옆으로 밀어도 넘어가요
+  let curStage = opts.stage || null;
+  const stageBar = () => {
+    const list = stageList(l, wikiAuthor);
+    if (list.length < 2) return h('div', { class: 'wk-stages' }, h('button', { class: 'add', title: '나이·시간에 따라 달라진 모습과 프로필', onclick: () => stagesSheet(l, { onDone: paintStage }) }, stagesOf(l).length ? '⏳ 시기 (🔓 작가 전용 보기)' : '⏳ 시기 + 만들기'));
+    return h('div', { class: 'wk-stages' }, h('span', { class: 'lbl' }, '⏳'), list.map((st) => h('button', { class: (st ? st.id : null) === curStage ? 'on' : '', onclick: () => { curStage = st ? st.id : null; paintStage(); } }, st ? (st.secret ? '🔒 ' : '') + st.label + (st.age ? ` · ${st.age}` : '') : '지금')));
+  };
+  function paintStage() {
+    if (!isPerson) return;
+    const list = stageList(l, wikiAuthor);
+    const st = curStage ? list.find((x) => x && x.id === curStage) : null;
+    if (curStage && !st) curStage = null;
+    if (!st) { nowBar.replaceChildren(stageBar()); if (tog && tog.nodeType) titleEl.append(tog); wrap.replaceChildren(info, article); return; }
+    wrap.replaceChildren(...stageView({ b, l, name, st, link, bar: stageBar(), tog }));
+  }
+  if (isPerson) {
+    let sx = 0, sy = 0, live = false;
+    wrap.addEventListener('touchstart', (e) => { const t = e.touches[0]; live = e.touches.length === 1 && !e.target.closest('.wk-stages, .wk-forms, .pf-more, table, input, textarea'); sx = t.clientX; sy = t.clientY; }, { passive: true });
+    wrap.addEventListener('touchend', (e) => {
+      if (!live) return; live = false;
+      const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+      const list = stageList(l, wikiAuthor); if (list.length < 2) return;
+      const i = list.findIndex((x) => (x ? x.id : null) === curStage);
+      const j = Math.max(0, Math.min(list.length - 1, i + (dx < 0 ? 1 : -1)));
+      if (j !== i) { curStage = list[j] ? list[j].id : null; paintStage(); wrap.closest('.sheet')?.scrollTo({ top: 0, behavior: 'smooth' }); }
+    }, { passive: true });
+  }
   const close = sheet(`📖 ${name}`,
     (opts.back !== undefined || opts.backFn) ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); if (opts.backFn) opts.backFn(); else profileSheet(opts.back === 'main' ? null : opts.back); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
-    h('div', { class: 'wk-wrap' }, info,
-      h('article', { class: 'wk-art' },
-        h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog),
-        toc,
-        secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw)),
+    wrap,
     h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
       h('button', { class: 'btn grow', onclick: () => { close(); if (l) loreSheet(l); else fieldSheet('description'); } }, '✎ 글 고치기'),
-      h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기')));
+      h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기'),
+      isPerson ? h('button', { class: 'btn grow', onclick: () => stagesSheet(l, { focus: curStage, onDone: () => { if (curStage && !stagesOf(l).some((x) => x.id === curStage)) curStage = null; paintStage(); } }) }, '⏳ 시기') : ''));
   closeFn = close;
   sync();
   const sh = document.querySelector('.sheet-bg:last-of-type .sheet'); sh.classList.add('tall', 'wiki');
@@ -892,6 +1076,7 @@ function profilesSheet() {
   const order = [...tree.map((t) => t.path), '묶음 없음'].filter((k) => groups.has(k));
   const card = (l) => { const pic = picsOf(b, l)[0]; return h('button', { class: 'pf-card', onclick: () => profileSheet(l) }, pic ? h('img', { src: blobUrl(pic), alt: '' }) : h('div', { class: 'pf-noimg' }, '🎨'), h('b', {}, l.name || '(이름 없음)'), h('small', {}, clip(plain(l.content).replace(/^이름:.*$/m, ''), 34))); };
   sheet(`👥 프로필 ${list.length}`,
+    h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => stagesBatchSheet() }, '⏳ 인물 시기 한꺼번에 만들기')),
     list.length ? order.map((k) => h('div', {}, h('div', { class: 'pf-h' }, k), h('div', { class: 'pf-grid' }, groups.get(k).map(card)))) : h('p', { class: 'hint' }, '인물이나 그림이 있는 항목이 아직 없어요.'));
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall');
 }
@@ -937,7 +1122,7 @@ const geoOf = (b) => { const g = (b.geo ||= {}); g.lore ||= {}; return g; };
 const mapLoreList = (b) => b.lore.filter((l) => !groupIdOf(l) && l.name && !Object.keys(extOf(l)).some((k) => /^gongbang_.*_rule$/.test(k)) && !/^(🔗|🎬|🧍|\[기록\]|공방 )/.test(l.name));
 const LORE_KIND_SUB = { person: '인물 · 설정상 거점', place: '장소', portal: '균열·관문', danger: '출몰 · 서식지', faction: '세력 본부', event: '사건 장소' };
 function mapImgOf(b, name) {
-  const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && x.blob && x.blob.size > 0);
+  const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && !x.stage && x.blob && x.blob.size > 0);
   return im ? blobUrl(im) : '';
 }
 function loreMapItems(b, { people = true } = {}) {
@@ -1512,6 +1697,7 @@ function pickPersonSheet() {
   const close = sheet('누구를 그릴까요?',
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '주인공·인물 전부의 프로필·표정을 한 번에 공방에')),
+      h('button', { onclick: () => { close(); stagesBatchSheet(); } }, h('b', {}, '⏳ 인물 시기 한꺼번에 만들기'), h('small', {}, '어린 시절·어른·노년처럼 나이·시간에 따른 모습과 프로필을 시기 없는 인물만 AI로')),
       h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
       people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
       !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
@@ -1651,7 +1837,7 @@ function personByName(b, who, main) {
 function artStyleOf(b, kind) { const a = (b && b.artStyle) || {}; return typeof a[kind] === 'string' ? a[kind] : ''; }
 // 같은 얼굴로 그릴 때 공방에 같이 보낼 참조 그림: ⭐ 얼굴 기준 → 대표 그림 순. 없으면 null
 function faceRef(b, who, { main = false, era = '' } = {}) {
-  const ok = (x) => x.blob && x.blob.size > 0 && (x.era || '') === (era || '');
+  const ok = (x) => x.blob && x.blob.size > 0 && !x.stage && (x.era || '') === (era || '');
   const mine = (b.images || []).filter((x) => ok(x) && (main ? !!x.main || !x.who : x.who === who && !x.main));
   const rep = era ? `${who}_${era}_대표` : `${who}_대표`;
   return mine.find((x) => x.face)
@@ -1777,6 +1963,13 @@ async function addDrawn(job, it, blob) {
   if (!b) return;
   const sc = gb.SCENES.find((x) => x.name === it.scene) || { kind: 'other' };
   let kind = 'other', name = job.era ? `${job.character}_${job.era}_${it.scene}` : `${job.character}_${it.scene}`;
+  if (job.stage) { // ⏳ 시기 그림: 지금 카드·참조와 섞이지 않게 stage 로 따로
+    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    b.images.push({ id: crypto.randomUUID(), kind: 'other', name: `${job.character}_${job.stageLabel}_${it.scene === '전신' ? '전신' : '얼굴'}`, ext, blob, who: job.character, main: false, era: '', stage: job.stage, outfit: job.stageLabel, shot: it.scene === '전신' ? 'full' : 'face', ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
+    b.updated = Date.now();
+    if (live) { await saveNow(); redraw(); } else await db.putBot(b);
+    return;
+  }
   if (job.outfit && !job.main && !/^(평소|기본)$/.test(job.outfit)) name += ` (${job.outfit})`;
   if (job.main && !job.era) {
     if (sc.kind === 'icon') { kind = b.images.some((x) => x.kind === 'icon') ? 'other' : 'icon'; name = kind === 'icon' ? '대표' : `${job.character}_대표`; }
@@ -1820,7 +2013,7 @@ function peopleFor(b) {
     return (main && (b.images.find((im) => im.kind === 'icon') || by('기본') || by('대표')))
       || b.images.find((im) => im.face && !im.main && !im.era && im.who === name)
       || by(`${name}_대표`) || by(`${name}_기본`)
-      || b.images.find((im) => im.kind !== 'emotion' && im.name.startsWith(`${name}_`) && !skip.some((x) => im.name.startsWith(x))) || null;
+      || b.images.find((im) => im.kind !== 'emotion' && !im.stage && im.name.startsWith(`${name}_`) && !skip.some((x) => im.name.startsWith(x))) || null;
   };
   const findEraImg = (name, era) => b.images.find((im) => im.face && !im.main && im.who === name && im.era === era.name) || by(`${name}_${era.name}_대표`) || by(`${name}_${era.name}_기본`)
     || b.images.find((im) => im.name.startsWith(`${name}_${era.name}_`)) || null;
@@ -4140,14 +4333,14 @@ async function playScreen(p, fresh) {
   const sceneBot = 'GB_' + String(b.id || 'bot').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
   const formRefOf = (who, form) => {
     const formName = normName(String(form || '').replace(/^\[|\]$/g, ''));
-    const imgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+    const imgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main && !im.stage : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
     return imgs.find((im) => im.shot === 'face') || imgs[0] || null;
   };
   // 그 인물(그 모습)을 공방에 등록해요. 대표 그림이나 태그가 바뀌었을 때만 다시 올려요.
   const sceneRegister = async (who, form, tags, outfit) => {
     const fr = formRefOf(who, form);
     const ar = fr ? null : await ensureAge(who);
-    const img = fr || ar || (who.dex ? await dexImg(who) : (faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main))));
+    const img = fr || ar || (who.dex ? await dexImg(who) : (faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.stage : !!im.main))));
     const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : ar ? '_a' + sceneId(ar.id) : '');
     const sig = [img ? img.id : '', tags, outfit].join('|');
     const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot;
@@ -4238,7 +4431,7 @@ async function playScreen(p, fresh) {
       try {
         // 전투·변신 모습으로 그릴 때는 그 모습의 그림(얼굴 우선)을 참조해요. 평소 대표 그림을 쓰면 투구·갑옷이 풀려 버려요 (실제 팟 시험)
         const formName = normName(String(sh.form || '').replace(/^\[|\]$/g, ''));
-        const formImgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+        const formImgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main && !im.stage : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
         const refImg = formRef || (who && await ensureAge(who)) || (who && who.dex ? await dexImg(who) : who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
@@ -4859,7 +5052,7 @@ async function playScreen(p, fresh) {
   const faceUrls = new Map();
   const faceOf = (name) => {
     if (faceUrls.has(name)) return faceUrls.get(name);
-    const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && x.blob && x.blob.size > 0);
+    const im = faceRef(b, name) || (name === b.name ? faceRef(b, name, { main: true }) : null) || (b.images || []).find((x) => x.who === name && !x.stage && x.blob && x.blob.size > 0);
     const u = im ? URL.createObjectURL(im.blob) : '';
     faceUrls.set(name, u);
     return u;
@@ -6349,7 +6542,7 @@ function tierView() {
   const cast = tierUi.group === '*' ? allCast : allCast.filter((n) => tierGroupOf(b, n) === tierUi.group);
   const faceOf = (n) => {
     const im = n === (b.name || '주인공') ? (b.images.find((i) => i.kind === 'icon') || b.images.find((i) => i.main && i.face))
-      : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n));
+      : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n && !i.stage));
     return im ? h('img', { src: blobUrl(im), alt: '' }) : h('span', { class: 'ph' }, n.slice(0, 1));
   };
   const save = () => { syncTierLore(b); touch(); };

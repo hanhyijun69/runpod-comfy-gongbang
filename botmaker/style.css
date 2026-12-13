@@ -976,3 +976,14 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 .mst-row .mst { margin-top: 0; }
 .mst-who { font-weight: 700; min-width: 5em; }
 .fxline { margin: 8px 0; }
+/* ⏳ 인물 시기 칩 (카드에서 지난 시기 · 지금 · 앞으로) */
+.wk-stages { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; align-items: center; margin: 4px 0 2px; }
+.wk-stages .lbl { font-size: 14px; }
+.wk-stages button { border: 1px dashed var(--line2); background: var(--paper); border-radius: 8px; padding: 4px 9px; font-size: 13px; cursor: pointer; color: inherit; }
+.wk-stages button.on { background: #7c5cc4; color: #fff; border: 1px solid #7c5cc4; }
+.wk-stages button.add { opacity: .8; font-size: 12px; }
+.wk-info.stage { --rar: #7c5cc4; }
+.wk-stage-tag { display: block; font-weight: 700; font-size: 13px; color: #7c5cc4; }
+.wk-nopic.stage { display: flex; align-items: center; flex-direction: column; gap: 6px; font-size: 15px; }
+.wk-nopic.stage b { font-size: 40px; }
+.wk-stage-note { margin: 4px 0 10px; }
