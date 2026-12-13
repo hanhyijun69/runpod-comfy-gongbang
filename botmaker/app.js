@@ -3063,7 +3063,7 @@ async function playScreen(p, fresh) {
   const side = async () => {
     const my = ++sideN;
     const m = p.mem;
-    const pics = (p.illust || []).filter((x) => x.state === 'done').slice(-9).reverse();
+    const pics = (p.illust || []).filter((x) => x.state === 'done' && !illHidden(x)).slice(-9).reverse();
     const urls = [];
     for (const x of pics) urls.push([x, await illustUrl(x)]);
     if (my !== sideN) return;
@@ -3171,6 +3171,7 @@ async function playScreen(p, fresh) {
       const rest = [];
       const done = [];
       for (const x of pics) {
+        if (illHidden(x)) continue;
         const url = await illustUrl(x);
         if (url) done.push({ x, el: h('img', { class: 'ill', 'data-ill': x.id, src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }), badge: reviewBadge(x) });
         else if (x.state === 'error') rest.push(illBox(x));
@@ -3356,7 +3357,11 @@ async function playScreen(p, fresh) {
     if (!fresh && visionMemo && (visionMemo.r.ok || Date.now() - visionMemo.t < 60000)) return visionMemo.r;
     const r = await ai.visionCheck(state.settings); visionMemo = { r, t: Date.now() }; return r;
   };
+  // 화면에는 더 맞는 한 장만 조용히 보여요. 검수 결과·다른 후보는 삽화를 열었을 때만 (숨긴 그림은 지우지 않고 '다른 후보'로 남아요)
+  const illHidden = (x) => { const r = x.review; if (!r) return false; if (x.redoOf) return !(r.state === 'fixed' || (r.state === 'still' && r.best)); return r.state === 'still' && r.best === false; };
+  const illAlt = (x) => p.illust.find((q) => q.state === 'done' && (q.redoOf === x.id || q.id === x.redoOf));
   const reviewBadge = (x) => {
+    return '';
     const r = x.review; if (!r) return '';
     const tip = (r.issues || []).map((i) => `· ${i.who ? i.who + ': ' : ''}${i.problem}`).join('\n');
     const mk = (cls, text) => h('div', { class: 'illrv ' + cls, 'data-rv': x.id, title: [r.seen && '본 것: ' + r.seen, tip].filter(Boolean).join('\n') }, text);
@@ -3699,8 +3704,10 @@ async function playScreen(p, fresh) {
   };
   const illustSheet = async (x) => {
     const url = await illustUrl(x);
+    const alt = illAlt(x); const altUrl = alt ? await illustUrl(alt) : '';
     const c = sheet('🎨 삽화', h('img', { src: url, style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '0 auto' } }),
       x.caption && h('p', { class: 'hint' }, x.caption),
+      altUrl ? h('div', { style: { margin: '6px 0' } }, h('div', { class: 'hint' }, `다른 후보 (${illHidden(alt) ? '화면에는 안 보여요' : '화면에 보이는 그림'} · ${alt.review && alt.review.score != null ? alt.review.score + '/10' : '검수 전'})`), h('img', { src: altUrl, style: { width: '38%', borderRadius: '8px', cursor: 'pointer' }, onclick: () => { c(); illustSheet(alt); } })) : '',
       x.review && x.review.state !== 'check' ? h('div', { class: 'hint', style: { whiteSpace: 'pre-wrap' } }, [`🔍 검수: ${{ pass: '통과', redo: '어긋나서 다시 그림', redoing: '검수 후 다시 그린 그림', fixed: '다시 그려서 고침', still: '다시 그려도 어긋남', redofail: '어긋남(다시 못 그림)', skip: '건너뜀', error: '못 했어요' }[x.review.state] || ''}${x.review.score != null ? ` · ${x.review.score}/10` : ''}`, x.review.summary, x.review.seen && `AI가 본 것: ${x.review.seen}`, ...(x.review.issues || []).map((i) => `· ${i.who ? i.who + ': ' : ''}${i.problem}`), x.review.why].filter(Boolean).join('\n')) : '',
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '8px' } },
         h('button', { class: 'btn small', onclick: async () => { const blob = await db.getKv(illKey(x)); if (blob) download(blob, safeName(`${p.title}_${x.who || '장면'}_${x.at + 1}`) + '.png'); } }, '💾 저장'),
@@ -4500,7 +4507,7 @@ async function playScreen(p, fresh) {
   };
   const bookSheet = () => {
     const pics = h('input', { type: 'checkbox', checked: true }); const mineToo = h('input', { type: 'checkbox', checked: true }); const buzzToo = h('input', { type: 'checkbox', checked: true });
-    const nPics = (p.illust || []).filter((x) => x.state === 'done').length;
+    const nPics = (p.illust || []).filter((x) => x.state === 'done' && !illHidden(x)).length;
     const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' } }, '📕 책 만들기');
     const c = sheet('📕 이야기 책으로 내보내기',
       h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '지금까지의 이야기를 파일 하나(웹 페이지)로 묶어요. 어느 기기에서든 눌러서 열면 책처럼 읽을 수 있고, 인쇄나 PDF 저장도 돼요.'),
@@ -4537,7 +4544,7 @@ async function playScreen(p, fresh) {
       else body.querySelectorAll('[data-gb] span').forEach((e) => { if (/전문 보기|게시글 보기/.test(e.textContent) && !e.children.length) e.remove(); });
       if (o.pics) {
         const done = [];
-        for (const x of (p.illust || []).filter((y) => y.at === idx && y.state === 'done')) {
+        for (const x of (p.illust || []).filter((y) => y.at === idx && y.state === 'done' && !illHidden(y))) {
           const blob = await db.getKv(illKey(x)); if (!blob) continue;
           try { done.push({ x, el: h('img', { class: 'ill', src: await small(blob), alt: x.caption || '삽화' }) }); nPic++; } catch {}
         }
