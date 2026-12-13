@@ -563,7 +563,7 @@ function outfitSlots(b, l) {
   const battleName = [...by.keys()].find(isBattleName);
   return { pics, base: row(base), battle: battleName ? row(battleName) : null, extra: [...by.keys()].filter((n) => n !== base && n !== battleName).map(row) };
 }
-function profileSheet(l) {
+function profileSheet(l, opts = {}) {
   const b = state.bot;
   const pics = picsOf(b, l);
   const name = l ? l.name || '(이름 없음)' : b.name || '주인공';
@@ -582,19 +582,173 @@ function profileSheet(l) {
     fitRow(slots.base, '🧍 기본 복장' + (/^(평소|기본)$/.test(slots.base.name) ? '' : ' · ' + slots.base.name), 'calm'),
     slots.battle ? fitRow(slots.battle, '⚔ 전투 모습 · ' + slots.battle.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, ''), 'form') : null,
     slots.extra.map((r, i) => fitRow(r, `${isBattleName(r.name) ? '⚔' : '👕'} 복장 ${i + 1} · ${r.name}`, isBattleName(r.name) ? 'form' : 'extra')));
-  const close = sheet(`👤 ${name}`,
-    board || (pics.length ? strip : h('div', { class: 'pf-none' }, '아직 그림이 없어요')),
-    board ? h('p', { class: 'hint', style: { textAlign: 'center' } }, '그림을 누르면 크게 보여요') : pics.length > 1 && h('p', { class: 'hint', style: { textAlign: 'center' } }, '옆으로 밀면 다른 그림 · 누르면 크게 보여요'),
-    h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '6px 0' } },
-      l && h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
-      tier && tier.tier && h('span', { class: 'tag' }, '🏆 ' + tier.tier),
-      l && l.keys.length ? h('span', { class: 'hint' }, '키: ' + l.keys.join(', ')) : null),
-    h('div', { class: 'pf-body' }, profileBody(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'))),
-    h('div', { class: 'row', style: { gap: '8px', marginTop: '14px' } },
+  return wikiCard({ b, l, name, pics, slots, board, strip, opts });
+}
+// ---------- 📖 카드 보기 (읽기 전용): 나무위키 글 + 게임 카드 느낌. 고치는 건 ✎ 글 고치기에서 ----------
+let wikiAuthor = false; // 작가 전용 줄 보기 (열 때마다 꺼진 채로 시작: 스포일러 방지)
+const WK_INFO = ['나이', '성별', '국적', '소속', '직업', '신분', '출신', '등급', '크기', '각성 여부', '처음 등장', '위험도'];
+const WK_SEC = [
+  ['개요', ['사정', '각성 여부', '처음 등장', '초기에 부르는 이름', '국적', '소속', '나이', '직업', '신분', '출신']],
+  ['외형', ['외형', '평소 모습', '전투 모습', '또 다른 모습', '변신 조건', '크기', '소리']],
+  ['능력', ['사용 능력', '능력', '습성', '약점', '위험도', '남기는 것']],
+  ['성격·말투', ['성격', '말투']],
+  ['장비', ['장비']],
+];
+const WK_ICON = [[/날개|하늘|날아|깃털/, '🪽'], [/창|검|칼|활|화살|주먹|권|무기|베/, '⚔️'], [/방패|막|지킴|보호|버팀/, '🛡️'], [/불|화염|태우/, '🔥'], [/물|얼음|비/, '💧'], [/눈|보|읽|접속|신호/, '👁️'], [/시간|되감|시계/, '⏳'], [/그림자|어둠|검은/, '🌑'], [/소환|부르/, '🌀'], [/고리|문|봉인|결/, '🔮'], [/무게|저울|무거/, '⚖️']];
+const wkIcon = (s) => (WK_ICON.find(([re]) => re.test(s)) || [0, '✨'])[1];
+// 로어북 글 → {info, sec:{이름:[{k,v,subs}]}, rels, authorLines, free}
+function wikiParse(text) {
+  const out = { kv: [], rels: [], author: [], free: [] };
+  let inRel = false, last = null;
+  for (const raw0 of plain(text).split('\n')) {
+    const raw = raw0.replace(/\s+$/, ''); const line = raw.trim();
+    if (!line) { continue; }
+    if (/^\[관계·자동\]/.test(line)) { inRel = true; continue; }
+    if (/^\[티어·자동\]/.test(line)) continue;
+    if (inRel) { const m = line.match(/^-\s*([^:：]+)[:：]\s*(.*)$/); if (m) out.rels.push({ name: m[1].trim(), text: m[2].trim() }); continue; }
+    if (/^\(작가 전용\)/.test(line)) { out.author.push({ k: '작가 전용', v: line.replace(/^\(작가 전용\)\s*/, '') }); continue; }
+    const bullet = line.match(/^-\s*([^:：]{1,24})[:：]\s*(.+)$/);
+    if (bullet && last) { last.subs.push({ k: bullet[1].trim(), v: bullet[2].trim() }); continue; }
+    const kv = line.match(/^([가-힣A-Za-z·\s]{1,12})\s*[:：]\s*(.*)$/);
+    if (kv) { const k = kv[1].trim(); if (k === '앞으로') { out.author.push({ k: '앞으로', v: kv[2] }); last = null; continue; } if (k === '이름') { last = null; continue; } last = { k, v: kv[2].trim(), subs: [] }; out.kv.push(last); continue; }
+    const head = line.match(/^\[([^\]]{1,30})\]\s*(.*)$/);
+    if (head) { last = { k: head[1], v: head[2], subs: [] }; out.kv.push(last); continue; }
+    out.free.push(line); last = null;
+  }
+  return out;
+}
+// 글 속 다른 카드 이름을 파란 링크로 (이름·키가 2글자 이상인 것)
+function wikiLinker(b, self, go) {
+  const terms = new Map();
+  for (const x of mapLoreList(b)) {
+    if (x === self) continue;
+    const cand = [x.name.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\(.*\)\s*$/, ''), ...(x.keys || [])];
+    for (const t of cand) { const k = String(t || '').trim(); if (k.length >= 2 && !terms.has(k)) terms.set(k, x); }
+  }
+  if (!terms.size) return (s) => [s];
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp([...terms.keys()].sort((x, y) => y.length - x.length).map(esc).join('|'), 'g');
+  return (s) => {
+    const parts = []; let at = 0; s = String(s || '');
+    for (const m of s.matchAll(re)) {
+      const x = terms.get(m[0]);
+      parts.push(s.slice(at, m.index));
+      parts.push(h('a', { class: 'wl', role: 'link', tabindex: 0, title: clip(plain(x.content).replace(/^이름:.*$/m, ''), 70), onclick: (e) => { e.stopPropagation(); go(x); } }, m[0]));
+      at = m.index + m[0].length;
+    }
+    parts.push(s.slice(at));
+    return parts;
+  };
+}
+function wikiRadar(vals) {
+  const n = vals.length, R = 62, C = 80, pt = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [C + Math.cos(a) * r, C + Math.sin(a) * r]; };
+  const ns = 'http://www.w3.org/2000/svg';
+  const mk = (t, at, txt) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (txt) e.textContent = txt; return e; };
+  const svg = mk('svg', { viewBox: '-26 -6 212 172', class: 'wk-radar', role: 'img', 'aria-label': vals.map((v) => `${v.label} ${v.rowName}`).join(', ') });
+  for (const f of [0.33, 0.66, 1]) svg.append(mk('polygon', { points: vals.map((_, i) => pt(i, R * f).join(',')).join(' '), class: 'wk-grid' }));
+  vals.forEach((_, i) => svg.append(mk('line', { x1: C, y1: C, x2: pt(i, R)[0], y2: pt(i, R)[1], class: 'wk-grid' })));
+  svg.append(mk('polygon', { points: vals.map((v, i) => pt(i, R * Math.max(0.12, v.score)).join(',')).join(' '), class: 'wk-area' }));
+  vals.forEach((v, i) => { const [x, y] = pt(i, R + 13); svg.append(mk('text', { x, y: y + 3, 'text-anchor': 'middle', class: 'wk-rl' }, v.label)); });
+  return svg;
+}
+function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
+  const parsed = wikiParse(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'));
+  let closeFn = () => {};
+  const go = (x) => { closeFn(); profileSheet(x, { back: l || 'main', backName: name }); };
+  const link = wikiLinker(b, l, go);
+  const para = (s) => h('p', { class: 'pf-p' }, link(s));
+  // 티어 → 등급 테두리·별·레이더
+  const crits = b.tiers && l ? tierCrits(tiersOf(b)).map((c) => { const v = c.items && c.items[l.name]; const i = v ? c.rows.findIndex((r) => r.name === v.tier) : -1; return i >= 0 ? { label: tierShort(c), row: c.rows[i], rowName: tierRowLabel(c.rows[i]), score: c.rows.length > 1 ? 1 - i / (c.rows.length - 1) : 1, note: v.note } : null; }).filter(Boolean) : [];
+  const top = crits[0];
+  const stars = top ? Math.max(1, Math.round(top.score * 5)) : 0;
+  // 정보 상자 (사진 + 표)
+  const forms = [];
+  if (slots) {
+    const add = (r, label) => { const im = r.full || r.face; if (im) forms.push({ label, im }); };
+    add(slots.base, /^(평소|기본)$/.test(slots.base.name) ? '평소' : slots.base.name);
+    if (slots.battle) add(slots.battle, '⚔ ' + (slots.battle.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '') || '전투'));
+    slots.extra.forEach((r) => add(r, (isBattleName(r.name) ? '⚔ ' : '') + r.name.replace(/^(전투|변신)[·\s]*(변신)?\s*[:：]?\s*/, '')));
+  } else pics.slice(0, 6).forEach((im, i) => forms.push({ label: i ? `그림 ${i + 1}` : '대표', im }));
+  const zoomList = slots ? slots.pics : pics;
+  const photo = h('div', { class: 'wk-photo' });
+  const formBar = h('div', { class: 'wk-forms' });
+  const showForm = (i) => {
+    const f = forms[i];
+    photo.replaceChildren(f ? h('img', { src: blobUrl(f.im), alt: f.label, onclick: () => zoomImage(zoomList, Math.max(0, zoomList.indexOf(f.im))) }) : h('div', { class: 'wk-nopic' }, name.slice(0, 1)));
+    [...formBar.children].forEach((x, k) => x.classList.toggle('on', k === i));
+  };
+  if (forms.length > 1) forms.forEach((f, i) => formBar.append(h('button', { onclick: () => showForm(i) }, f.label)));
+  const infoRows = [];
+  const usedInfo = new Set();
+  for (const k of WK_INFO) { const e = parsed.kv.find((x) => x.k === k && x.v && x.v.length <= 30); if (e) { infoRows.push([k, e.v]); usedInfo.add(e); } }
+  const kindTag = l ? KINDS[kindOf(l)] || '설정' : '주인공';
+  const pathOf = new Map(groupTree(b).map((t) => [t.g.id, t.path]));
+  const where = l && pathOf.get(parentOf(l));
+  const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
+    h('div', { class: 'wk-info-h' }, name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
+    photo, formBar,
+    h('table', { class: 'wk-table' }, h('tbody', {},
+      h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
+      where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
+      infoRows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, link(v)))),
+      crits.map((c) => h('tr', {}, h('th', {}, c.label), h('td', {}, h('span', { class: 'wk-badge', style: { background: c.row.color } }, c.rowName), c.note ? h('small', {}, ' ' + c.note) : ''))))),
+    crits.length >= 3 ? h('div', { class: 'wk-radar-box' }, wikiRadar(crits), h('small', {}, '티어표 순위로 그린 모양이에요')) : '');
+  showForm(0);
+  // 본문 구역
+  const secs = [];
+  const taken = new Set([...usedInfo]);
+  const abil = (e) => h('div', { class: 'wk-abil' },
+    e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
+    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => h('div', { class: 'wk-ac' }, h('span', { class: 'wk-ai' }, wkIcon(s.k + s.v)), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))))) : '');
+  const kvBlock = (e) => {
+    if (e.k === '약점') return h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 약점'), h('div', {}, link(e.v)));
+    if (e.k === '위험도') return h('div', { class: 'wk-call danger' }, h('b', {}, '☠ 위험도'), h('div', {}, link(e.v)));
+    if (e.k === '사용 능력' || e.k === '능력' || e.subs.length) return h('div', {}, h('div', { class: 'pf-h' }, e.k), abil(e));
+    const form = /^(전투|변신)/.test(e.k) ? ' form' : /^평소 모습/.test(e.k) ? ' calm' : '';
+    return h('div', { class: 'wk-line' + form }, h('b', {}, (form === ' form' ? '⚔ ' : form ? '🧍 ' : '') + e.k), h('span', {}, link(e.v)));
+  };
+  for (const [title, keys] of WK_SEC) {
+    const es = parsed.kv.filter((e) => !taken.has(e) && keys.includes(e.k));
+    es.sort((x, y) => keys.indexOf(x.k) - keys.indexOf(y.k));
+    es.forEach((e) => taken.add(e));
+    const free = title === '개요' ? parsed.free : [];
+    if (!es.length && !free.length && !(title === '외형' && board)) continue;
+    secs.push({ title, el: h('div', {}, free.map(para), es.map(kvBlock), title === '외형' && board ? h('details', { class: 'wk-gallery' }, h('summary', {}, '🖼 그림 모아 보기 (얼굴·전신·복장별)'), board) : '') });
+  }
+  if (parsed.rels.length) {
+    const byName = new Map(mapLoreList(b).map((x) => [x.name, x]));
+    secs.push({ title: '관계', el: h('div', { class: 'wk-rels' }, parsed.rels.map((r) => {
+      const t = byName.get(r.name); const pic = t && picsOf(b, t)[0];
+      return h('div', { class: 'wk-rel' + (t ? ' ln' : ''), onclick: t ? () => go(t) : null },
+        pic ? h('img', { src: blobUrl(pic), alt: '' }) : h('span', { class: 'wk-rph' }, r.name.slice(0, 1)),
+        h('div', {}, h('b', { class: t ? 'wl' : '' }, r.name), h('small', {}, link(r.text))));
+    })) });
+  }
+  const rest = parsed.kv.filter((e) => !taken.has(e));
+  if (rest.length) secs.push({ title: '기타', el: h('div', {}, rest.map(kvBlock)) });
+  const hasAuthor = parsed.author.length > 0;
+  const authorEl = h('div', { class: 'wk-author', hidden: !wikiAuthor }, parsed.author.map((a) => h('div', { class: 'wk-line' }, h('b', {}, '🔒 ' + a.k), h('span', {}, link(a.v)))));
+  if (hasAuthor) secs.push({ title: '작가 전용', el: authorEl, author: true });
+  const secEls = secs.map((s, i) => h('section', { class: 'wk-sec' + (s.author ? ' author' : ''), id: 'wk' + i, hidden: s.author && !wikiAuthor }, h('h3', {}, `${i + 1}. ${s.title}`), s.el));
+  authorEl.hidden = false;
+  const toc = h('nav', { class: 'wk-toc' }, h('b', {}, '목차'), h('ol', {}, secs.map((s, i) => h('li', { class: s.author ? 'author' : '', hidden: s.author && !wikiAuthor }, h('a', { onclick: () => secEls[i].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, `${i + 1}. ${s.title}`)))));
+  const sync = () => { secs.forEach((s, i) => { if (s.author) { secEls[i].hidden = !wikiAuthor; toc.querySelectorAll('li')[i].hidden = !wikiAuthor; } }); if (tog && tog.nodeType) tog.textContent = wikiAuthor ? '🔒 작가 전용 숨기기' : '🔓 작가 전용 보기'; };
+  const tog = hasAuthor ? h('button', { class: 'btn small', onclick: () => { wikiAuthor = !wikiAuthor; sync(); } }, '') : '';
+  const kw = l && l.keys.length ? h('p', { class: 'hint wk-keys' }, '불러오는 키: ' + l.keys.join(', ')) : '';
+  const close = sheet(`📖 ${name}`,
+    opts.back !== undefined ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); profileSheet(opts.back === 'main' ? null : opts.back); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
+    h('div', { class: 'wk-wrap' }, info,
+      h('article', { class: 'wk-art' },
+        h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog),
+        toc,
+        secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw)),
+    h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
       h('button', { class: 'btn grow', onclick: () => { close(); if (l) loreSheet(l); else fieldSheet('description'); } }, '✎ 글 고치기'),
-      h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기')),
-  );
-  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall');
+      h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기')));
+  closeFn = close;
+  sync();
+  const sh = document.querySelector('.sheet-bg:last-of-type .sheet'); sh.classList.add('tall', 'wiki');
+  return close;
 }
 // 👥 프로필 모아 보기: 그림이 있거나 인물인 항목을 큰 카드로
 function profilesSheet() {
