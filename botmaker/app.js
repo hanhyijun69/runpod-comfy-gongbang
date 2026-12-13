@@ -235,9 +235,15 @@ function touch() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
 }
+const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올리라고 한 때의 updated (안 바뀐 봇을 1분마다 통째로 다시 올리지 않게)
 async function saveNow() {
   clearTimeout(saveTimer);
-  if (state.bot) { try { syncLoreSkills(state.bot); } catch {} await db.putBot(state.bot); cloudPushSoon(state.bot.id); }
+  if (state.bot) {
+    try { syncLoreSkills(state.bot); } catch {}
+    await db.putBot(state.bot);
+    const u = state.bot.updated || 0;
+    if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
+  }
 }
 
 // ⚙ 일의 무게에 맞는 모델: 본 이야기는 가장 좋은 모델, 보조 작업은 더 빠른 모델 (Claude 구독일 때)
@@ -282,7 +288,7 @@ async function cloudFlush() {
         // 열어 둔 사이 Claude·다른 기기가 고친 내용과 합쳤어요. 화면의 봇도 합친 것으로 바꿔요 (안 바꾸면 다음 저장 때 옛 모습으로 되돌아가요)
         if (state.bot && state.bot.id === id) {
           if ((state.bot.updated || 0) > (b.updated || 0)) { await db.putBot(state.bot); cloudPending.add(id); again = true; } // 합치는 사이 또 고쳤으면 한 번 더 합쳐요
-          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; if (!document.querySelector('.playpage')) renderBot(); } }
+          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
         }
         toast('☁️ 다른 곳에서 고친 내용과 합쳤어요', 4000);
       }
@@ -313,7 +319,7 @@ async function cloudSync(quiet = true) {
     const mine = state.bot && r.pulled.find((x) => x.id === state.bot.id);
     if (mine && !mine.deleted) {
       const fresh = await db.getBot(state.bot.id);
-      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; renderBot(); }
+      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
@@ -429,6 +435,7 @@ async function openBot(id) {
   state.bot = bot;
   masteryUses = null;
   try { if (syncLoreSkills(bot)) touch(); } catch {}
+  cloudStamp.set(bot.id, bot.updated || 0); // 열기만 한 봇은 다시 올리지 않아요 (고치면 updated 가 바뀌어 올라가요)
   state.probe = '';
   state.undo = null;
   if (location.hash !== '#bot/' + id) location.hash = 'bot/' + id;
