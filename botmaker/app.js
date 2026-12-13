@@ -3146,6 +3146,10 @@ async function playScreen(p, fresh) {
       pendEl.textContent = `${pendInfo.stage} · ${sec}초${sec >= 45 ? ' (긴 답은 1~3분 걸려요)' : ''}`;
     }
   }, 1000);
+  // 읽는 중이면 화면 위치를 건드리지 않아요: 맨 아래 근처일 때와 새 말(내가 보냄·답이 옴)일 때만 아래로 따라가요
+  let stuck = true, lastCount = -1;
+  const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
+  host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
   const draw = async (pending) => {
     const msgs = E.messages();
     const st = styleOf(b);
@@ -3193,8 +3197,25 @@ async function playScreen(p, fresh) {
       parts.push(h('div', { class: 'm c' }, h('div', { class: 'who' }, b.name || '봇'), h('div', { class: 'body chattext wait' }, h('span', { class: 'sp' }), pendEl,
         h('button', { class: 'gsw stop', onclick: () => ai.stopAll() }, '⏹ 멈추기'))));
     }
+    const count = msgs.length;
+    const follow = lastCount < 0 || !!pending || count > lastCount || stuck;
+    lastCount = count;
+    let anchor = null;
+    if (!follow) {
+      const hr = host.getBoundingClientRect();
+      for (const el of root.querySelectorAll('.m[data-idx]')) { const r = el.getBoundingClientRect(); if (r.bottom > hr.top + 4) { anchor = { idx: el.dataset.idx, off: r.top - hr.top }; break; } }
+    }
+    parts.push(h('button', { class: 'gsw tobottom', style: { position: 'sticky', bottom: '12px', marginLeft: 'auto', display: follow ? 'none' : 'block', padding: '6px 12px', boxShadow: '0 2px 10px #0006' }, onclick: () => { host.scrollTop = host.scrollHeight; } }, '↓ 맨 아래로'));
     root.replaceChildren(...parts);
-    host.scrollTop = host.scrollHeight;
+    const place = () => {
+      if (follow) { if (stuck || lastCount < 0 || pending) host.scrollTop = host.scrollHeight; return; }
+      if (!anchor) return;
+      const el = root.querySelector(`.m[data-idx="${anchor.idx}"]`);
+      if (el) host.scrollTop += el.getBoundingClientRect().top - host.getBoundingClientRect().top - anchor.off;
+    };
+    if (follow) { stuck = true; host.scrollTop = host.scrollHeight; } else place();
+    const t0 = Date.now();
+    for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
   // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
