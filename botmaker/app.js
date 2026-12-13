@@ -49,6 +49,7 @@ import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
+import { scanAssets, probeImages, contactSheet } from './assetcheck.js';
 import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, WORLD_GEN_SYSTEM, GEO_WORLDS_RULE, worldsBrief, wxy2ll, W_PALETTES } from './worldmap.js';
 ai.setRole('side', GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, gb.LOOK_SYSTEM, ib.ERA_LOOK_SYSTEM);
 ai.setRole('light', ib.PLACE_SYSTEM);
@@ -1804,6 +1805,7 @@ function pickPersonSheet() {
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '주인공·인물 전부의 프로필·표정을 한 번에 공방에')),
       h('button', { onclick: () => { close(); stagesBatchSheet(); } }, h('b', {}, '⏳ 인물 시기 한꺼번에 만들기'), h('small', {}, '어린 시절·어른·노년처럼 나이·시간에 따른 모습과 프로필을 시기 없는 인물만 AI로')),
+      h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림을 찾아서 한 번에 다시 그리기')),
       h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
       people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
       !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
@@ -2083,6 +2085,9 @@ async function addDrawn(job, it, blob) {
   }
   const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
   b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob, who: job.character, main: !!job.main, era: job.era || '', ...(job.outfit ? { outfit: job.outfit } : {}), ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
+  // 🧪 에셋 검사에서 "다시 그리기"로 맡긴 그림이면, 새 그림이 들어온 뒤에 옛 그림을 "(이전)"으로 숨겨요 (지우지는 않아요)
+  const rep = job.replaceBy && job.replaceBy[it.scene];
+  if (rep) for (const im of b.images) if (rep.includes(im.id) && !/\(이전/.test(im.name)) im.name += ' (이전)';
   b.updated = Date.now();
   if (live) { await saveNow(); redraw(); } else await db.putBot(b);
 }
@@ -2225,6 +2230,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
       h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
+      h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림·도감과 안 맞는 그림 찾고 다시 그리기')),
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
       h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
       h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
@@ -6319,6 +6325,166 @@ function loreCheckSheet() {
     ai_);
 }
 
+// ---------- 🧪 에셋 자동 검사 ----------
+// 빠진 그림·어긋난 의심·도감과 안 맞는 그림을 목록으로 보여 주고, 고른 것을 공방에 다시 그리라고 맡겨요.
+const ACH = { eye: [], probe: null, filter: 'all', sel: new Set() };
+const AC_CATS = { miss: '🕳 빠진 그림', warn: '⚠ 어긋남 의심', info: 'ℹ 참고' };
+function assetHelpers() {
+  const b = state.bot;
+  const itemNames = new Set(((b.items && b.items.list) || []).map((i) => i.name));
+  return { groupIdOf, kindOf, lookOf, picsOf, outfitSlots, stagesOf, stagePics, plain, shotOf, isSkill, isItemImg: (im) => itemNames.has(im.who) };
+}
+async function redrawAssets(fixes) {
+  const b = state.bot;
+  if (!state.settings.podUrl) return toast('⚙ 설정에서 공방 주소를 먼저 넣어 주세요', 5000);
+  await saveNow();
+  let jobsN = 0, imgs = 0; const fails = [];
+  const groups = new Map();
+  for (const f of fixes) {
+    try {
+      if (f.type === 'stage') {
+        const l = personByName(b, f.who, false); const st = l && stagesOf(l).find((x) => x.id === f.stageId);
+        if (!l || !st) { fails.push(`${f.who}(시기를 못 찾음)`); continue; }
+        await drawStage(l, st); jobsN++; imgs += 2; continue;
+      }
+      if (f.type === 'item') {
+        const it = ((b.items && b.items.list) || []).find((x) => x.name === f.name);
+        if (!it) { fails.push(`${f.name}(도감에 없음)`); continue; }
+        await autoDrawItem(b, it, { force: true, replaceAll: !!f.replaceAll, replace: (b.images || []).filter((im) => im.who === it.name && !/\(이전/.test(im.name)).map((im) => im.id) }); jobsN++; imgs++; continue;
+      }
+      if (f.type === 'slot') {
+        const k = `${f.main ? '' : f.who}|${f.outfit}`;
+        const g = groups.get(k) || { who: f.who, main: !!f.main, outfit: f.outfit, scenes: new Set(), replaceBy: {}, tags: new Set() };
+        for (const sh of f.shots) {
+          const sc = sh === 'full' ? '전신' : '기본';
+          g.scenes.add(sc);
+          const ids = ((f.replace || {})[sh]) || [];
+          if (ids.length) g.replaceBy[sc] = [...new Set([...(g.replaceBy[sc] || []), ...ids])];
+        }
+        if (f.tags) g.tags.add(f.tags);
+        groups.set(k, g);
+      }
+    } catch (e) { fails.push(`${f.who || f.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+  }
+  for (const g of groups.values()) {
+    try {
+      const target = g.main ? null : personByName(b, g.who, false);
+      if (target === undefined) { fails.push(`${g.who}(로어북에 없음)`); continue; }
+      const look = lookOf(target);
+      const extra = [...g.tags].join(', ');
+      const scenes = gb.SCENES.filter((sc) => g.scenes.has(sc.name)).map((sc) => (extra ? { ...sc, prompt: sc.prompt + ', ' + extra } : sc));
+      const ref = faceRef(b, charName(target), { main: !target });
+      const monster = target && kindOf(target) !== 'person' && artStyleOf(b, 'monster');
+      const r = await gb.startJob(state.settings, { character: charName(target), look, outfit: g.outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: monster || artStyleOf(b, 'portrait'), meta: { bot: b.name, audit: true } });
+      const jobs = (await db.getKv('gbJobs')) || [];
+      jobs.push({ id: r.id, botId: b.id, character: charName(target), main: !target, era: '', outfit: g.outfit, got: [], at: Date.now(), ...(Object.keys(g.replaceBy).length ? { replaceBy: g.replaceBy } : {}) });
+      await db.setKv('gbJobs', jobs);
+      jobsN++; imgs += r.total || scenes.length;
+    } catch (e) { fails.push(`${g.who}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+  }
+  if (jobsN) { pollJobs(); toast(`🎨 공방에 ${imgs}장을 맡겼어요. 다 그려지면 옛 그림은 "(이전)"으로 숨겨져요`, 6000); }
+  if (fails.length) toast('못 맡긴 것: ' + fails.slice(0, 3).join(', '), 7000);
+  return jobsN;
+}
+function assetCheckSheet() {
+  const b = state.bot;
+  let base = scanAssets(b, assetHelpers());
+  let shown = 60;
+  const all = () => [...base, ...(ACH.probe || []), ...ACH.eye];
+  const body = h('div', {});
+  const lines = (list) => list.map((x) => `- ${x.who}: ${x.title}`).join('\n');
+  const openIt = (x) => {
+    if (x.item) return itemSheet(b, x.item, () => {});
+    if (x.person) return profileSheet(x.person);
+    if (x.group === 'person') return lookSheet(null);
+    toast('이 그림은 그림 목록(🖼)에서 이름으로 찾아 주세요', 4000);
+  };
+  const render = () => {
+    const list = all();
+    const count = (lv) => list.filter((x) => x.level === lv).length;
+    const shownList = list.filter((x) => ACH.filter === 'all' || x.level === ACH.filter);
+    const fixable = shownList.filter((x) => x.fix);
+    const picked = list.filter((x) => x.fix && ACH.sel.has(x.id));
+    const byWho = new Map();
+    for (const x of shownList) { const k = x.who || '(이름 없음)'; if (!byWho.has(k)) byWho.set(k, []); byWho.get(k).push(x); }
+    let rowsLeft = shown;
+    const groupEls = [];
+    for (const [who, xs] of byWho) {
+      if (rowsLeft <= 0) break;
+      const part = xs.slice(0, rowsLeft); rowsLeft -= part.length;
+      groupEls.push(h('div', { class: 'acgrp' },
+        h('div', { class: 'achead' }, h('b', {}, (xs[0].group === 'item' ? '📦 ' : xs[0].group === 'other' ? '❔ ' : '👤 ') + who), h('span', { class: 'hint' }, `${xs.length}개`)),
+        part.map((x) => h('div', { class: 'acrow ' + x.level },
+          x.fix ? h('input', { type: 'checkbox', checked: ACH.sel.has(x.id), 'aria-label': '다시 그리기에 넣기', onchange: (e) => { if (e.target.checked) ACH.sel.add(x.id); else ACH.sel.delete(x.id); render(); } }) : h('span', { class: 'acdot' }, x.level === 'miss' ? '🕳' : x.level === 'warn' ? '⚠' : 'ℹ'),
+          h('div', { class: 'grow' }, h('div', { class: 'actitle' }, x.title), x.detail && h('div', { class: 'hint' }, x.detail)),
+          h('button', { class: 'btn small', onclick: () => openIt(x) }, '열기')))));
+    }
+    const eyeSel = h('select', { id: 'acEyeWho' }, [{ n: b.name || '주인공', main: true }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ n: l.name, l }))].filter((x) => picsOf(b, x.l || null).filter((im) => !/\(이전/.test(im.name)).length >= 2).map((x, i) => h('option', { value: x.l ? x.l.name : '' }, x.n)));
+    const probeBtn = h('button', { class: 'btn small' }, ACH.probe ? '🖼 그림 모양 다시 검사' : '🖼 그림 모양도 검사');
+    probeBtn.onclick = async () => {
+      busy(probeBtn, true);
+      try { ACH.probe = await probeImages(b, assetHelpers(), (i, n) => { probeBtn.lastChild.textContent = ` ${i}/${n}`; }); toast(`그림 ${b.images.length}장 모양을 살폈어요 — ${ACH.probe.length}개 걸렸어요`, 4000); }
+      catch (e) { toast(e.message, 5000); }
+      render();
+    };
+    const eyeBtn = h('button', { class: 'btn small ai' }, '👁 이 인물 눈으로 검사');
+    eyeBtn.onclick = async () => {
+      const name = eyeSel.value; const l = name ? personByName(b, name, false) : null;
+      if (name && !l) return toast('인물을 못 찾았어요');
+      busy(eyeBtn, true);
+      try { const n = await eyeCheck(b, l, name || (b.name || '주인공')); toast(n ? `👁 어긋난 그림 ${n}개를 찾았어요` : '👁 어긋난 그림이 없어요 ✓', 5000); }
+      catch (e) { toast(e.message, 8000); }
+      render();
+    };
+    const go = h('button', { class: 'btn primary', style: { flex: '1' }, disabled: !picked.length }, picked.length ? `🎨 고른 ${picked.length}개 다시 그리기` : '🎨 다시 그릴 걸 골라 주세요');
+    go.onclick = async () => { busy(go, true); const n = await redrawAssets(picked.map((x) => x.fix)); if (n) { for (const x of picked) ACH.sel.delete(x.id); } render(); };
+    body.replaceChildren(h('div', {},
+      h('div', { class: 'acsum' },
+        [['all', `전체 ${list.length}`], ['miss', `🕳 빠짐 ${count('miss')}`], ['warn', `⚠ 의심 ${count('warn')}`], ['info', `ℹ 참고 ${count('info')}`]].map(([k, t]) => h('button', { class: 'acchip' + (ACH.filter === k ? ' on' : ''), onclick: () => { ACH.filter = k; shown = 60; render(); } }, t))),
+      !list.length && h('p', { class: 'ok' }, '✓ 눈에 띄는 문제가 없어요. 아래 "그림 모양"·"눈으로 검사"도 해 보세요.'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '8px 0' } },
+        fixable.length ? h('button', { class: 'btn small', onclick: () => { const allOn = fixable.every((x) => ACH.sel.has(x.id)); for (const x of fixable) { if (allOn) ACH.sel.delete(x.id); else ACH.sel.add(x.id); } render(); } }, fixable.every((x) => ACH.sel.has(x.id)) ? '선택 풀기' : `다시 그릴 수 있는 ${fixable.length}개 모두 고르기`) : null,
+        h('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(`[에셋 검사 — ${b.name || '봇'}]\n` + lines(shownList)).then(() => toast('목록을 복사했어요. Claude에게 붙여 넣어 고쳐 달라고 할 수 있어요'), () => toast('복사하지 못했어요')); } }, '📋 목록 복사')),
+      groupEls,
+      byWho.size && [...byWho.values()].flat().length > shown ? h('button', { class: 'btn', style: { width: '100%', margin: '8px 0' }, onclick: () => { shown += 60; render(); } }, '더 보기') : null,
+      h('div', { class: 'card', style: { marginTop: '10px' } },
+        h('b', {}, '더 자세히 검사'),
+        h('p', { class: 'hint' }, '🖼 그림 모양: 검은 띠·빈 그림·가로로 넓은 전신을 찾아요 (AI 안 써요, 몇 초). 👁 눈으로 검사: 구독 Claude가 한 인물의 그림을 모아 보고 얼굴·옷이 같은지 봐요 (그림 2장 이상인 인물만).'),
+        h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, probeBtn, eyeSel, eyeBtn)),
+      h('div', { class: 'row', style: { gap: '8px', marginTop: '10px' } }, go, h('button', { class: 'btn', onclick: () => { base = scanAssets(b, assetHelpers()); ACH.probe = null; ACH.eye = []; ACH.sel.clear(); render(); toast('다시 검사했어요'); } }, '🔄')),
+      h('p', { class: 'hint' }, '다시 그리면 새 그림이 들어온 뒤에 옛 그림은 "(이전)"이 붙어 숨겨져요 (지우지 않아요). 공방(런팟)이 켜져 있어야 해요.')));
+  };
+  sheet('🧪 에셋 자동 검사', body);
+  ACH.sel.clear(); ACH.probe = null; ACH.eye = [];
+  render();
+}
+// 👁 한 인물의 그림들을 번호 붙여 한 장으로 모아 Claude가 보게 해요
+async function eyeCheck(b, l, name) {
+  const v = await ai.visionCheck(state.settings);
+  if (!v.ok) throw new Error('👁 지금은 못 써요: ' + v.why);
+  const sl = outfitSlots(b, l);
+  const rows = [sl.base, sl.battle, ...sl.extra].filter(Boolean);
+  const pics = []; // {im, label}
+  for (const r of rows) { if (r.face) pics.push({ im: r.face, label: `${r.name} 얼굴` }); if (r.full) pics.push({ im: r.full, label: `${r.name} 전신` }); }
+  const list = pics.slice(0, 8);
+  if (list.length < 2) throw new Error('그림이 2장 이상 있어야 해요');
+  const sheetBlob = await contactSheet(list.map((x) => x.im));
+  const small = await ib.shrinkImage(sheetBlob, 1400);
+  const type = (small.blob && small.blob.type) || 'image/jpeg';
+  const b64 = b64u8(new Uint8Array(await small.blob.arrayBuffer()));
+  const look = lookOf(l);
+  const brief = `인물: ${name}\n외형 태그: ${look.appearance || '(없음)'}\n옷차림: ${(look.outfits || []).map((o) => `${o.name}=${clip(o.tags, 100)}`).join(' / ')}\n설명: ${clip(l ? plain(l.content) : (b.description || ''), 900)}\n\n그림 목록:\n${list.map((x, i) => `${i + 1}. ${x.label} (파일 이름 ${x.im.name})`).join('\n')}`;
+  const j = await ai.chatJson(state.settings, ai.ASSET_REVIEW_SYSTEM, brief, { maxTokens: 900, images: [{ type, b64 }] });
+  ACH.eye = ACH.eye.filter((x) => x.who !== name);
+  const issues = (Array.isArray(j.issues) ? j.issues : []).filter((i) => i && i.problem && list[Number(i.n) - 1]);
+  for (const i of issues.slice(0, 6)) {
+    const it = list[Number(i.n) - 1]; const shot = shotOf(it.im) === 'full' ? 'full' : 'face';
+    ACH.eye.push({ id: 'e' + Math.random().toString(36).slice(2, 8), who: name, person: l, group: 'person', level: 'warn', cat: 'eye', title: `👁 ${it.label} (${i.n}번): ${clip(i.problem, 120)}`, detail: j.summary ? clip(j.summary, 140) : '', fix: { type: 'slot', who: name, main: !l, outfit: it.im.outfit || it.label.replace(/ (얼굴|전신)$/, ''), shots: [shot], replace: { [shot]: [it.im.id] }, tags: String(i.fix_tags || '').slice(0, 160) } });
+  }
+  if (!issues.length) ACH.eye.push({ id: 'e' + Math.random().toString(36).slice(2, 8), who: name, person: l, group: 'person', level: 'info', cat: 'eye', title: `👁 ${name}: 눈으로 봐도 어긋난 곳이 없어요 (${list.length}장)`, detail: j.summary ? clip(j.summary, 140) : '' });
+  return issues.length;
+}
+
 // ---------- 🎨 모든 인물 한 번에 그리기 ----------
 async function autoLook(target) {
   const b = state.bot;
@@ -8079,25 +8245,27 @@ function tokenSheet() {
 
 // ---------- 🎨 새로 생기면 공방에서 그림 자동 ----------
 const autoDrawOn = () => !!state.settings.autoDraw && !!state.settings.podUrl;
-async function autoDrawItem(b, it) {
-  if (!autoDrawOn()) return;
+async function autoDrawItem(b, it, extra = {}) {
+  if (!autoDrawOn() && !(extra.force && state.settings.podUrl)) return;
+  const prevLook = it.look;
   try {
+    if (extra.replaceAll) it.look = null; // 태그를 설명에 맞게 새로 뽑아요 (실패하면 옛 태그로 돌려놔요)
     let tags = it.look && it.look.appearance;
     if (!tags) {
       const j = await ai.chatJson(state.settings, ai.ITEM_LOOK_SYSTEM, `${itemType(it)}: ${it.name}\n효과: ${it.effect || ''}\n설명: ${it.desc || ''}`, { maxTokens: 600 });
       tags = String(j.tags || '').trim();
-      if (!tags) return;
+      if (!tags) { it.look = prevLook; return; }
       it.look = { appearance: tags, outfits: [{ name: '기본', tags: '' }] };
       touch();
     }
     const scene = { name: '그림', prompt: isSkill(it) ? 'no humans, magic, glowing, dynamic effect, simple background' : 'no humans, object focus, still life, detailed, simple background' };
     const r = await gb.startJob(state.settings, { character: it.name, look: it.look, outfit: '기본', scenes: [scene], meta: { bot: b.name, item: it.name } });
     const jobs = (await db.getKv('gbJobs')) || [];
-    jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true });
+    jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true, ...(extra.replace && extra.replace.length ? { replaceBy: { '그림': extra.replace } } : {}) });
     await db.setKv('gbJobs', jobs);
     pollJobs();
     toast(`🎨 "${it.name}" 그림을 공방에 맡겼어요`);
-  } catch (e) { toast('자동 그림: ' + e.message, 5000); }
+  } catch (e) { if (!it.look && extra.replaceAll) it.look = prevLook; toast('자동 그림: ' + e.message, 5000); }
 }
 async function autoDrawPeople(b, people) {
   if (!autoDrawOn() || !people.length) return;

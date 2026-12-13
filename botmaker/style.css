@@ -999,6 +999,19 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 /* 육각 등급 배지: 긴 이름도 안 잘리게 (가로로 넓은 육각 · 글자 자동 축소 · 줄바꿈) */
 .wk-hex { clip-path: polygon(11% 0, 89% 0, 100% 50%, 89% 100%, 11% 100%, 0 50%); width: auto; height: auto; min-width: 64px; max-width: 92%; min-height: 46px; padding: 8px 26px; white-space: normal; text-align: center; line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; }
 
+/* 🧪 에셋 자동 검사 */
+.acsum { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.acchip { border: 1px solid var(--line, #d8d4ea); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+.acchip.on { background: var(--accent, #6c5ce7); color: #fff; border-color: transparent; }
+.acgrp { border: 1px solid var(--line, #e3dff3); border-radius: 12px; margin: 8px 0; overflow: hidden; }
+.achead { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(120, 110, 200, .1); font-size: 15px; }
+.acrow { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, #eee9f7); }
+.acrow.miss { border-left: 4px solid #e0525a; }
+.acrow.warn { border-left: 4px solid #e8a23a; }
+.acrow.info { border-left: 4px solid #9aa0c8; }
+.acrow input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.acdot { width: 22px; text-align: center; flex: none; }
+.actitle { font-size: 15px; line-height: 1.4; }
 /* ❓ 가이드 */
 .guide { display: grid; gap: 8px; }
 .gd-h { font-size: 15px; font-weight: 800; margin: 8px 2px 0; }

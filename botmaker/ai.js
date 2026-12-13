@@ -797,6 +797,18 @@ JSON만 답해:
 {"pass":true,"score":0~10 정수(장면과 맞는 정도, 10이 완벽),"seen":"그림에서 실제로 본 것 한 줄(한국어: 사람 수·각자 든 것·핵심 대상 위치)","summary":"한국어 한 줄 결론(통과면 '장면과 맞아요', 아니면 무엇이 틀렸는지)","issues":[{"kind":"count|gear|object|outfit|frame","who":"인물 이름 또는 빈 문자열","problem":"한국어로 무엇이 어떻게 틀렸는지","fix_tags":"그 문제를 고칠 영어 그림 태그(긍정, 쉼표로)","fix_negative":"막아야 할 영어 태그(없으면 빈 문자열)"}],"fix_composition":"인물 위치·동작을 바로잡는 영어 한 문장(필요할 때만, 아니면 빈 문자열)"}
 어긋남이 하나도 없으면 pass:true, issues는 빈 배열. 어긋남이 하나라도 있으면 pass:false.`;
 
+// 🧪 에셋 눈으로 검사: 한 인물의 그림 모음(번호 붙은 한 장)을 보고 같은 사람인지·복장이 맞는지 점검
+export const ASSET_REVIEW_SYSTEM = `너는 캐릭터 그림 검수자야. 첨부된 한 장은 같은 인물의 그림 여러 장을 번호(왼쪽 위 검은 칸)와 함께 모은 거야. 같이 주어진 인물 설명·그림 목록(번호별 이름·옷)과 비교해서, 확실히 어긋난 그림만 찾아. 사실만 봐.
+점검 항목:
+1) 같은 사람인가: 머리색·머리 길이·눈색·얼굴형·나이대가 번호끼리 확실히 다르면 어긋남(어느 번호가 다른지).
+2) 옷: 그림 목록에 적힌 옷(이름·색·종류)과 그림 속 옷이 확실히 다르면 어긋남. 전투복·변신복은 평소복과 달라야 정상이다.
+3) 나이: 설명에 적힌 나이대(어린이·노인 등)와 체형·얼굴이 확실히 다르면 어긋남.
+4) 구도: "전신" 그림인데 얼굴·상반신만 있거나, "얼굴" 그림인데 전신이 작게 있으면 어긋남. 그림 틀·검은 띠·글자도 어긋남.
+5) 손에 든 것: 설명에 무기·장비 개수가 적혀 있으면(예: 두 자루) 그림에서 개수가 다르면 어긋남.
+사소한 그림체·표정·포즈 차이, 일부러 다른 시기·변신은 어긋남이 아니야.
+JSON만 답해: {"same_person":true,"summary":"한국어 한 줄","issues":[{"n":번호,"problem":"한국어 한 줄","fix_tags":"다시 그릴 때 보탤 영어 태그(없으면 빈 문자열)"}]}
+어긋남이 없으면 issues는 빈 배열.`;
+
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요
 export const PLAY_BUZZ_VIEW_SYSTEM = `너는 이야기 속 세상의 언론사·인터넷 커뮤니티를 그대로 흉내 내는 작가야. 방금 장면 아래 붙은 '세상 반응 카드'의 한 줄(기사 제목 또는 게시판 글 제목)을 받아서, 그 세상 사람이 실제로 눌러 들어가 읽을 기사 전문 또는 게시글 전체를 써. JSON 하나만 답해.
@@ -896,5 +908,5 @@ JSON만 답해: {"ko":"","appearance":"","outfit":""}`;
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
 setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
-setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM);
+setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
