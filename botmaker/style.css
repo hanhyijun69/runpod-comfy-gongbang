@@ -764,3 +764,7 @@ html[data-theme=dark] .cchip { background: var(--soft); }
 html[data-theme=dark] .cchip.on { background: var(--accent); color: #fff; }
 .sec .cchips { flex-wrap: wrap; overflow: visible; }
 .sec .cchip { padding: 6px 11px; font-size: 13.5px; }
+/* AI 작업 창 닫기 ✕ */
+.aip-x { flex: none; width: 32px; height: 32px; margin: -4px -6px -4px 4px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
+.aip-x:hover, .aip-x:active { background: #0000000f; color: var(--text); }
+html[data-theme=dark] .aip-x:hover, html[data-theme=dark] .aip-x:active { background: #ffffff18; }
