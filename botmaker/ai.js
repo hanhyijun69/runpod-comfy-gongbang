@@ -86,7 +86,7 @@ const kchars = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + '천' : String(n)) + 
 // main = 본 이야기·봇 글쓰기(품질이 제일 중요), side = 보조 작업(기록·장면 분석·기사·정리), light = 짧고 가벼운 일(태그 몇 줄, 연결 시험)
 export const ROLES = {
   main: { name: '본 이야기 · 글쓰기', what: '플레이 답, 봇 초안·고치기·다듬기, 첫 메시지, 말투, 시험 채팅' },
-  side: { name: '보조 작업', what: '이야기 기록(장기 기억)·장 요약, 삽화 장면 분석, 뉴스·게시판 펼쳐 보기, 봇에 합치기, 관계·티어·도감·세력·연표·장소·지도 정리, 외형 태그' },
+  side: { name: '보조 작업', what: '이야기 기록(장기 기억)·장 요약, 삽화 장면 분석·삽화 검수(그림 보기), 뉴스·게시판 펼쳐 보기, 봇에 합치기, 관계·티어·도감·세력·연표·장소·지도 정리, 외형 태그' },
   light: { name: '가벼운 일', what: '아이템·장소 그림 태그, 시험 채팅의 사용자 말, 연결 시험' },
 };
 export const SUB_MODEL_DEFAULT = { main: '', side: 'sonnet', light: 'haiku' };
@@ -108,7 +108,7 @@ export function modelFor(settings, role = 'main') {
 // 📊 AI 호출 횟수: 호출할 때마다 역할(main 본 이야기 · side 보조 · light 가벼움)을 알려 줘요. 플레이 화면이 이야기별로 세요
 let onCall = null;
 export function setOnCall(fn) { onCall = typeof fn === 'function' ? fn : null; }
-export async function chat(settings, system, user, { maxTokens = 8000, role } = {}) {
+export async function chat(settings, system, user, { maxTokens = 8000, role, images } = {}) {
   const p = settings.provider || 'vertex';
   role = role || roleOf(system);
   try { if (onCall) onCall(role); } catch {}
@@ -123,11 +123,12 @@ export async function chat(settings, system, user, { maxTokens = 8000, role } = 
   note(`📤 ${providerName(settings)}${p === 'sub' && settings.subModel ? ' ' + settings.subModel : ''}에 보냄 (${kchars(size)})`);
   try {
     let out;
+    if (images && images.length && p !== 'sub') throw new Error('그림을 보는 검수는 내 구독(Claude Code) 연결에서만 돼요');
     if (p === 'vertex') out = await vertexChat(settings, system, user, maxTokens);
     else if (p === 'sub') {
       // 연결 프로그램이 한꺼번에 몇 개만 받으므로, 꽉 찼으면 잠깐 기다렸다가 다시 보내요 (여러 일을 동시에 맡길 때)
       for (let tries = 0; ; tries++) {
-        try { out = await subChat(settings, system, user); break; }
+        try { out = await subChat(settings, system, user, images); break; }
         catch (e) {
           // 가벼운 모델 이름을 연결 프로그램·Claude Code가 못 알아들으면 본 이야기 모델로 한 번 더 해요
           if (role !== 'main' && !signal().aborted && /model|모델/i.test(e.message || '') && settings.subModel !== modelFor({ ...settings, subModel: mainModel }, 'main')) { note(`↩️ ${settings.subModel} 모델을 못 써서 기본 모델로 다시 해요`); settings = { ...settings, subModel: mainModel }; continue; }
@@ -166,7 +167,14 @@ export async function subHealth(settings) {
   if (!res.ok || j.app !== 'gongbang-sub-relay') throw new Error(j.error || '구독 연결 프로그램이 아니에요');
   return j;
 }
-async function subChat(settings, system, user) {
+// 그림을 보내 검수시킬 수 있는지: 내 구독 + Claude Code + (새) 연결 프로그램. 못 하면 이유를 돌려줘요
+export async function visionCheck(settings) {
+  if ((settings.provider || 'vertex') !== 'sub') return { ok: false, why: '내 구독(Claude Code) 연결에서만 그림 검수가 돼요' };
+  if (settings.subEngine === 'codex') return { ok: false, why: 'Codex 연결로는 그림을 못 봐요. Claude Code 연결이 필요해요' };
+  try { const j = await subHealth(settings); return j.vision ? { ok: true } : { ok: false, why: '연결 프로그램이 옛 버전이에요. 앱에서 구독 연결 파일을 새로 받아 다시 켜 주세요' }; }
+  catch (e) { return { ok: false, why: e.message || String(e) }; }
+}
+async function subChat(settings, system, user, images) {
   const engine = settings.subEngine === 'codex' ? 'codex' : 'claude';
   const messages = Array.isArray(user) ? user : [{ role: 'user', text: user }];
   let res;
@@ -175,7 +183,7 @@ async function subChat(settings, system, user) {
       signal: signal(),
       method: 'POST',
       headers: relayHeaders(settings, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages, stream: true }),
+      body: JSON.stringify({ engine, model: (settings.subModel || '').trim(), system, messages, stream: true, ...(images && images.length ? { images } : {}) }),
     });
   } catch (e) { if (signal().aborted) throw stopped(); throw new Error(RELAY_DOWN); }
   if (!/ndjson/.test(res.headers.get('content-type') || '')) {
@@ -423,6 +431,7 @@ export function repairJson(src) {
 // JSON 답을 받을 때: 그래도 못 읽으면 AI에게 한 번 고쳐 달라고 해요
 export async function chatJson(settings, system, user, opts = {}) {
   let text = await chat(settings, system, user, opts);
+  opts = { ...opts, images: undefined }; // 이어 받기·고치기에는 그림을 다시 보내지 않아요
   // 끝이 잘렸으면(괄호가 덜 닫힘) 이어서 받아 붙여요 (구독 Claude·Codex도 똑같이)
   const turns = Array.isArray(user) ? user : [{ role: 'user', text: user }];
   for (let i = 0; i < MAX_CONTINUE && looksCut(text); i++) {
@@ -697,6 +706,19 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰. 쓰러진 사람은 "lying on the ground in the middle"처럼 위치도 적어.
 JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","focus":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":"","negative":""}]}`;
 
+// 🔍 삽화 자동 검수: 그림을 보고 장면 글과 맞는지 점검 (그림 + 장면 설명을 받아요)
+export const PLAY_REVIEW_SYSTEM = `너는 롤플레이 삽화 검수자야. 첨부된 그림 한 장을 직접 보고, 같이 주어진 "그려야 했던 것"과 맞는지 점검해. 사실만 봐: 그림에 실제로 보이는 것을 세고 비교해.
+점검 항목(해당하는 것만):
+1) 사람 수: 그림에 나온 사람이 주어진 인물 수와 같은가(엑스트라 포함). 얼굴·몸이 합쳐졌거나 한 사람이 둘로 보이면 어긋남.
+2) 손에 든 장비: 인물마다 손에 든 장비의 종류와 개수가 맞는가(한 자루여야 하는데 두 자루, 맨손이어야 하는데 무기 등). 손이 몇 개인지·무기가 어느 손에 있는지도 봐.
+3) 핵심 대상: "핵심 대상"이 주어졌으면 그림에 보이는가, 어디에 있는가(위치), 생김새(모양·색)가 맞는가.
+4) 옷·모습: 인물마다 주어진 옷·특징이 그 인물에게 붙어 있는가. 다른 인물의 옷·머리·뿔·망토가 섞이지 않았는가.
+5) 그림 틀: 액자·테두리·검은 여백·글자·워터마크가 생기지 않았는가.
+사소한 그림체·손가락 모양·배경 취향은 어긋남이 아니야. 장면 글과 확실히 다른 것만 어긋남으로 적어.
+JSON만 답해:
+{"pass":true,"score":0~10 정수(장면과 맞는 정도, 10이 완벽),"seen":"그림에서 실제로 본 것 한 줄(한국어: 사람 수·각자 든 것·핵심 대상 위치)","summary":"한국어 한 줄 결론(통과면 '장면과 맞아요', 아니면 무엇이 틀렸는지)","issues":[{"kind":"count|gear|object|outfit|frame","who":"인물 이름 또는 빈 문자열","problem":"한국어로 무엇이 어떻게 틀렸는지","fix_tags":"그 문제를 고칠 영어 그림 태그(긍정, 쉼표로)","fix_negative":"막아야 할 영어 태그(없으면 빈 문자열)"}],"fix_composition":"인물 위치·동작을 바로잡는 영어 한 문장(필요할 때만, 아니면 빈 문자열)"}
+어긋남이 하나도 없으면 pass:true, issues는 빈 배열. 어긋남이 하나라도 있으면 pass:false.`;
+
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요
 export const PLAY_BUZZ_VIEW_SYSTEM = `너는 이야기 속 세상의 언론사·인터넷 커뮤니티를 그대로 흉내 내는 작가야. 방금 장면 아래 붙은 '세상 반응 카드'의 한 줄(기사 제목 또는 게시판 글 제목)을 받아서, 그 세상 사람이 실제로 눌러 들어가 읽을 기사 전문 또는 게시글 전체를 써. JSON 하나만 답해.
@@ -788,4 +810,5 @@ JSON만 답해: {"title":"짧은 대결 제목","place":"싸운 곳","analysis":
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
 setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
+setRole('side', PLAY_REVIEW_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);

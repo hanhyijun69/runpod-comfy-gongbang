@@ -2813,12 +2813,12 @@ function placeIll(body, done) {
   const paras = [...body.querySelectorAll('p, li, blockquote')].filter((e) => !(wrap && wrap.contains(e)) && e.textContent.trim() && !e.querySelector('p'));
   const norm = (t) => String(t || '').replace(/[\s"'“”‘’*_.,!?…]/g, '');
   const lastAt = new Map();
-  done.forEach(({ x, el }, i) => {
+  done.forEach(({ x, el, badge }, i) => {
     const a = norm(x.anchor);
     let t = a.length >= 4 ? (paras.find((e) => norm(e.textContent).includes(a)) || paras.find((e) => norm(e.textContent).includes(a.slice(0, 8)))) : null;
     if (!t && paras.length) t = paras[Math.min(paras.length - 1, Math.floor(((i + 1) * paras.length) / (done.length + 1)))];
-    if (t) { (lastAt.get(t) || t).after(el); lastAt.set(t, el); }
-    else if (wrap) wrap.before(el); else body.append(el);
+    if (t) { (lastAt.get(t) || t).after(el); lastAt.set(t, el); if (badge) { el.after(badge); lastAt.set(t, badge); } }
+    else { if (wrap) wrap.before(el); else body.append(el); if (badge) el.after(badge); }
   });
 }
 const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
@@ -2839,6 +2839,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
 .illsteps{display:flex;gap:4px;margin-top:8px} .illsteps span{flex:1;text-align:center;font-size:11px;padding:3px 0;border-radius:6px;background:#23232d;color:#6f6c86;border:1px solid #34343f}
 .illsteps span.on{background:#2b2550;color:#b9adff;border-color:#4a4470} .illsteps span.now{background:#4b3fb0;color:#fff;border-color:#6d5fe0}
+.illrv{font-size:12px;line-height:1.5;color:#8d8aa5;text-align:center;margin:-10px 0 14px;padding:0 6px} .illrv.warn{color:#e6c07a} .illrv.ok{color:#8fc9a0} .illrv.spin::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;border:2px solid #6c6a88;border-top-color:transparent;border-radius:50%;animation:rvs 1s linear infinite;vertical-align:-1px} @keyframes rvs{to{transform:rotate(360deg)}}
 .illbtns{display:flex;gap:6px;margin-top:8px} .illbtns button.gsw{padding:4px 10px;font-size:12.5px}
 [data-gb="뉴스"],[data-gb="속보"],[data-gb="게시판"]{cursor:pointer;position:relative}
 [data-gb="뉴스"]::after,[data-gb="속보"]::after{content:'기사 전문 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
@@ -3109,7 +3110,7 @@ async function playScreen(p, fresh) {
       const done = [];
       for (const x of pics) {
         const url = await illustUrl(x);
-        if (url) done.push({ x, el: h('img', { class: 'ill', src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }) });
+        if (url) done.push({ x, el: h('img', { class: 'ill', 'data-ill': x.id, src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }), badge: reviewBadge(x) });
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
@@ -3169,6 +3170,7 @@ async function playScreen(p, fresh) {
       h('label', { class: 'chk', style: { margin: '4px 0 12px' } }, auto, ' 답이 올 때마다 자동으로 그리기'),
       h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', marginBottom: '4px' } }, h('span', { class: 'grow' }, '한 번에 그릴 장수'),
         h('button', { class: 'btn ill-step', 'aria-label': '줄이기', onclick: step(-1) }, '−'), num, h('button', { class: 'btn ill-step', 'aria-label': '늘리기', onclick: step(1) }, '+')),
+      reviewOpt(),
       h('label', { class: 'chk', style: { margin: '8px 0 4px' } }, h('input', { type: 'checkbox', checked: p.opts.illustMulti !== false, onchange: async (e) => { p.opts.illustMulti = e.target.checked; await playSave(p); } }), ' 두세 명이 함께 나오는 장면은 한 그림에 같이 그리기'),
       h('p', { class: 'hint' }, '1장부터 6장까지예요. 장수가 많을수록 장면의 서로 다른 순간이 더 담기고, 그만큼 시간과 공방 비용이 더 들어요.'),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { c(); illustrate(); } }, '지금 장면 그리기'));
@@ -3273,6 +3275,113 @@ async function playScreen(p, fresh) {
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
   };
+  // ---------- 🔍 삽화 자동 검수 ----------
+  // 그림이 나온 뒤 Claude가 그림을 직접 보고 장면 글과 맞는지(사람 수·손에 든 장비·핵심 대상·옷) 점검해요.
+  // 어긋나면 이유를 반영해 딱 한 번만 다시 그려요. 글 답은 기다리지 않고, 삽화 쪽 뒤에서만 돌아요. 그림 한 장당 검수 1번(다시 그린 그림까지 최대 2번).
+  const shotCtx = new WeakMap(); // 삽화 → { sh, cast, scene } (다시 그릴 때 써요. 저장은 안 해요)
+  const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? !!state.settings.illustReview : !!v; };
+  const reviewOpt = () => {
+    const box = h('input', { type: 'checkbox', checked: reviewOn(), onchange: async (e) => {
+      p.opts.illustReview = e.target.checked; state.settings.illustReview = e.target.checked; saveSettings(); await playSave(p);
+      if (e.target.checked) { const v = await visionOk(true); if (!v.ok) toast('🔍 켰지만 지금은 못 써요: ' + v.why, 9000); }
+    } });
+    return h('div', { style: { margin: '8px 0 4px' } },
+      h('label', { class: 'chk' }, box, ' 🔍 삽화 자동 검수 (퀄리티 ↑, 그림당 약 10~25초 더, 어긋나면 한 번 다시 그려요)'),
+      h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '그림이 나오면 Claude가 그림을 보고 장면과 맞는지 확인해요(사람 수·손에 든 장비·핵심 대상·옷). 글 답은 안 기다려요. 그림당 AI 호출이 1번(다시 그리면 2번) 더 들어요. 내 구독(Claude Code) 연결과 새 연결 프로그램이 필요해요.'));
+  };
+  let visionMemo = null;
+  const visionOk = async (fresh) => {
+    if (!fresh && visionMemo && (visionMemo.r.ok || Date.now() - visionMemo.t < 60000)) return visionMemo.r;
+    const r = await ai.visionCheck(state.settings); visionMemo = { r, t: Date.now() }; return r;
+  };
+  const reviewBadge = (x) => {
+    const r = x.review; if (!r) return '';
+    const tip = (r.issues || []).map((i) => `· ${i.who ? i.who + ': ' : ''}${i.problem}`).join('\n');
+    const mk = (cls, text) => h('div', { class: 'illrv ' + cls, 'data-rv': x.id, title: [r.seen && '본 것: ' + r.seen, tip].filter(Boolean).join('\n') }, text);
+    if (r.state === 'check') return mk('spin', '그림을 검수하는 중');
+    if (r.state === 'pass') return mk('ok', '🔍 검수 통과 · 장면과 맞아요');
+    if (r.state === 'redo') return mk('spin warn', `🔍 어긋남: ${r.summary} — 한 번 다시 그리는 중`);
+    if (r.state === 'redoing') return mk('spin', '🔍 검수 결과를 반영해 다시 그린 그림');
+    if (r.state === 'fixed') return mk('ok', '🔍 검수 후 다시 그려서 고친 그림');
+    if (r.state === 'still') return mk('warn', r.best ? '⚠️ 다시 그려도 아직 어긋나요 · 이 그림이 더 맞아요 ✓' : '⚠️ 아직 어긋나요 · 다른 한 장이 더 맞아요');
+    if (r.state === 'redofail') return mk('warn', `🔍 어긋남: ${r.summary} (다시 그리지 못했어요: ${r.why || ''})`);
+    if (r.state === 'skip') return mk('', `🔍 검수 건너뜀: ${r.why}`);
+    if (r.state === 'error') return mk('', `🔍 검수 못 했어요: ${r.why}`);
+    return '';
+  };
+  const rvRefresh = (x) => {
+    const old = root.querySelector(`[data-rv="${x.id}"]`); const nb = reviewBadge(x);
+    if (old) { if (nb) old.replaceWith(nb); else old.remove(); return; }
+    const img = root.querySelector(`img[data-ill="${x.id}"]`); if (img && nb) img.after(nb);
+  };
+  // 검수에 알려 줄 "그려야 했던 것"
+  const reviewBrief = (x, sh, cast, scene) => {
+    const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => {
+      const nm = String((o && o.who) || '').trim(); if (!nm) return null;
+      const lk = (p.mem.looks || {})[nm] || {};
+      const held = lk.held && (lk.held.ko || lk.held.tags);
+      const gear = gearOf(nm).replace(/^\n가진 장비\(후보\): /, '');
+      return `- ${nm}: 외형 ${clip(String(o.appearance || '(기본)'), 160)} / 옷·자세 ${clip(String(o.outfit || ''), 160)}${o.form ? ` / 모습 ${o.form}` : ''}\n  손에 든 것: ${held ? clip(String(lk.held.ko || '') + (lk.held.tags ? ` (${lk.held.tags})` : ''), 160) : '장면 글·옷 태그 기준(없으면 맨손)'}${gear ? `\n  가진 장비 후보: ${clip(gear, 200)}` : ''}`;
+    }).filter(Boolean);
+    return [`그림 설명: ${x.caption || sh.caption || ''}`, `등장 인물 수: ${people.length || 1}명`, people.join('\n'), sh.focus ? `핵심 대상(그림에 보여야 함): ${sh.focus}` : '', sh.composition ? `구도: ${sh.composition}` : '', sh.negative ? `나오면 안 되는 것: ${sh.negative}` : '', `\n그림이 그리는 장면 글:\n${clip(scene, 700)}`].filter(Boolean).join('\n');
+  };
+  const reviewShot = async (x, blob) => {
+    const ctx = shotCtx.get(x); if (!ctx || x.duel || x.cancel) return;
+    const redo = !!x.redoOf;
+    const v = await visionOk();
+    if (!v.ok) { x.review = { state: 'skip', why: v.why }; plog('🔍 검수 건너뜀: ' + v.why); if (host.isConnected) { rvRefresh(x); await playSave(p); } return; }
+    x.review = { state: 'check' }; rvRefresh(x); status();
+    plog(`🔍 그림 검수 중${x.caption ? ` — ${x.caption}` : ''}${redo ? ' (다시 그린 그림)' : ''}`);
+    const t0 = Date.now();
+    try {
+      const small = await ib.shrinkImage(blob, 896);
+      const type = (small.blob && small.blob.type) || 'image/jpeg';
+      const b64 = b64u8(new Uint8Array(await small.blob.arrayBuffer()));
+      const j = await ai.chatJson(state.settings, ai.PLAY_REVIEW_SYSTEM, reviewBrief(x, ctx.sh, ctx.cast, ctx.scene), { maxTokens: 900, images: [{ type, b64 }] });
+      const issues = (Array.isArray(j.issues) ? j.issues : []).filter((i) => i && i.problem).slice(0, 4).map((i) => ({ kind: String(i.kind || ''), who: String(i.who || ''), problem: clip(String(i.problem), 140), fix_tags: clip(String(i.fix_tags || ''), 180), fix_negative: clip(String(i.fix_negative || ''), 180) }));
+      const pass = j.pass === true && !issues.length;
+      const rv = { score: Math.max(0, Math.min(10, Math.round(Number(j.score) || (pass ? 9 : 4)))), summary: clip(String(j.summary || (pass ? '장면과 맞아요' : '어긋난 곳이 있어요')), 140), seen: clip(String(j.seen || ''), 200), issues, comp: clip(String(j.fix_composition || ''), 200), sec: Math.round((Date.now() - t0) / 1000) };
+      plog(`🔍 검수 ${pass ? '통과' : '어긋남'} (${rv.score}/10, ${rv.sec}초) — ${rv.summary}`);
+      if (pass) {
+        x.review = { ...rv, state: 'pass' };
+        if (redo) await settleRedo(x, true);
+      } else if (redo) { x.review = { ...rv, state: 'still' }; await settleRedo(x, false); }
+      else { x.review = { ...rv, state: 'redo' }; rvRefresh(x); await redoShot(x, ctx, rv); }
+    } catch (e) {
+      x.review = { state: 'error', why: e.stopped ? '멈췄어요' : (e.message || String(e)) };
+      plog('🔍 검수 못 했어요: ' + x.review.why, 'error');
+    }
+    if (host.isConnected) { rvRefresh(x); await playSave(p); status(); }
+  };
+  // 어긋났으면 이유를 반영해 딱 한 번만 다시 그려요
+  const redoShot = async (x, ctx, rv) => {
+    const y = { id: crypto.randomUUID(), at: x.at, state: 'wait', caption: x.caption, who: x.who, anchor: x.anchor, t0: Date.now(), step: 0, stage: '검수 결과를 반영해 다시 그리는 중', redoOf: x.id, review: { state: 'redoing' } };
+    p.illust.push(y); shotCtx.set(y, ctx);
+    plog(`🎨 검수 결과를 반영해 다시 그려요 — ${rv.issues.map((i) => i.problem).join(' / ') || rv.summary}`);
+    if (host.isConnected) { await draw(); status(); }
+    const fix = { redo: true, tags: rv.issues.map((i) => i.fix_tags).filter(Boolean).join(', '), negative: rv.issues.map((i) => i.fix_negative).filter(Boolean).join(', '), composition: rv.comp };
+    await drawShot(y, ctx.sh, ctx.cast, true, fix); // 다 그리면 안에서 한 번 더 검수해요
+    if (y.state !== 'done' && !y.redoDone) {
+      p.illust = p.illust.filter((q) => q !== y);
+      x.review = { ...x.review, state: 'redofail', why: y.cancel ? '취소했어요' : (y.error || '공방에서 그리지 못했어요') };
+      if (host.isConnected) { rvRefresh(x); await draw(); }
+    }
+  };
+  // 다시 그린 그림 y의 검수가 끝난 뒤: 맞으면 틀린 처음 그림을 치우고, 또 틀리면 두 장 다 남기고 더 맞는 쪽을 표시해요
+  const settleRedo = async (y, ok) => {
+    const x = p.illust.find((q) => q.id === y.redoOf); y.redoDone = true;
+    if (!x) return;
+    if (ok) {
+      y.review.state = 'fixed';
+      p.illust = p.illust.filter((q) => q !== x); await db.setKv(illKey(x), null);
+      plog('🔍 다시 그린 그림이 맞아서, 어긋났던 처음 그림은 치웠어요');
+    } else {
+      const better = (y.review.score || 0) >= ((x.review && x.review.score) || 0) ? y : x;
+      x.review = { ...(x.review || {}), state: 'still', best: better === x }; y.review.best = better === y;
+      plog(`🔍 다시 그려도 아직 어긋나요. 두 장 다 남기고 ${better === y ? '다시 그린 그림' : '처음 그림'}이 더 맞다고 표시했어요`);
+    }
+    if (host.isConnected) { await playSave(p); await draw(); }
+  };
   const illustrate = async (idx, quiet, single) => {
     await podPull(!state.settings.podUrl); // 팟이 바뀌었으면 새 공방 주소를 받아 와요 (30초에 한 번만)
     if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
@@ -3287,10 +3396,11 @@ async function playScreen(p, fresh) {
     p.illust.push(...xs);
     plog(`🎨 삽화 ${want}장 시작: 어떤 순간을 그릴지 고르는 중`);
     await draw(); status();
-    let shots = [], cast = [];
+    let shots = [], cast = [], plainSceneForReview = '';
     try {
       const before = msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((m) => clip(msgText(m, b, user), 500)).join('\n');
       const plainScene = scene.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ');
+      plainSceneForReview = plainScene;
       cast = castForIllust(plainScene + '\n' + before);
       shots = await directShots(plainScene, before, want, cast);
       if (!shots.length) throw new Error('그릴 장면을 못 골랐어요');
@@ -3305,7 +3415,7 @@ async function playScreen(p, fresh) {
     // 고른 장면이 적으면 남는 자리는 치워요
     p.illust = p.illust.filter((y) => !xs.slice(Math.max(shots.length, 1)).includes(y));
     await Promise.all(xs.map(async (x, i) => {
-      if (shots[i] && !x.cancel && x.state === 'wait') await drawShot(x, shots[i], cast, quiet);
+      if (shots[i] && !x.cancel && x.state === 'wait') { shotCtx.set(x, { sh: shots[i], cast, scene: cut(plainSceneForReview, 900) }); await drawShot(x, shots[i], cast, quiet); }
     }));
     if (host.isConnected) { await playSave(p); await draw(); status(); }
   };
@@ -3402,7 +3512,7 @@ async function playScreen(p, fresh) {
     return { name, hasRef: !!img, form: fr ? fr.outfit : '' };
   };
   const SKETCH_TAGS = 'anime style, (sketchy lineart:1.1), loose lines, thin lines, (painterly:1.3), (soft painted shading:1.2), visible brush strokes, (muted colors:1.1), matte colors';
-  const drawMulti = async (x, sh, cast, quiet) => {
+  const drawMulti = async (x, sh, cast, quiet, fix) => {
     // 인물 목록에 없는 엑스트라(다친 군인·환자·아이 등)도 appearance가 있으면 한 사람으로 그려요. 적어도 한 명은 목록의 인물이어야 해요
     const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => { const nm = String((o && o.who) || '').trim(); const who = cast.find((c) => c.name === nm); return who ? { o, who } : (o !== sh && nm && String(o.appearance || '').trim() ? { o, who: { name: nm, t: null, extra: true } } : { o, who: null }); }).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who.name === y.who.name) === i).slice(0, 3);
     if (people.length < 2 || !people.some((y) => !y.who.extra) || !(await gb.supportsMulti(state.settings))) return false;
@@ -3429,10 +3539,10 @@ async function playScreen(p, fresh) {
     const n = people.length;
     const boys = chars.filter((c) => /\b1?boy\b|\bmale\b/.test(c.prompt) && !/\b1?girl\b/.test(c.prompt)).length; const girls = chars.filter((c) => /\b1?girl\b|\bfemale\b/.test(c.prompt)).length;
     const headTag = boys + girls === n ? [boys && (boys > 1 ? `${boys}boys` : '1boy'), girls && (girls > 1 ? `${girls}girls` : '1girl')].filter(Boolean).join(', ') : (n === 2 ? '2people' : '3people');
-    const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
-    const composition = [String(sh.composition || '').trim(), n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
+    const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
+    const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : ''), characters: chars });
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
     x.mid = r.id;
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
     for (let k = 0, miss = 0; ; k++) {
@@ -3450,25 +3560,26 @@ async function playScreen(p, fresh) {
         x.state = 'done';
         plog(`🎨 삽화 완성(인물 ${n}명) · ${Math.round((Date.now() - x.t0) / 1000)}초${x.caption ? ` — ${x.caption}` : ''}`);
         if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + x.id, blob).catch((e) => console.warn('삽화 올리기 실패', e));
-        return true;
+        return blob;
       }
       if (['error', 'gone', 'failed', 'cancelled'].includes(st.state)) throw new Error(st.error || '공방에서 그리지 못했어요');
       if (x.stage !== '공방에서 그리는 중' && !['queued', 'pending', 'waiting'].includes(st.state)) illStage(x, 2, '공방에서 그리는 중');
     }
   };
-  const drawShot = async (x, sh, cast, quiet) => {
+  const drawShot = async (x, sh, cast, quiet, fix) => {
+    let doneBlob = null;
     try {
       // 두세 명이 함께 나오는 그림이면 여러 인물 통로로. 통로가 없거나 실패하면 아래 한 사람 그림으로 이어 가요
       if (Array.isArray(sh.others) && sh.others.length && p.opts.illustMulti !== false) {
         let handled = false;
-        try { handled = await drawMulti(x, sh, cast, quiet); }
+        try { handled = await drawMulti(x, sh, cast, quiet, fix); }
         catch (e) { if (x.cancel) return; plog('🎨 여러 인물 그림 실패 → 한 사람 그림으로 다시: ' + (e.message || e), 'error'); x.multi = 0; x.state = 'wait'; }
-        if (handled) { if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); } return; }
+        if (handled) { if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); } if (handled instanceof Blob && x.state === 'done' && !x.cancel && (reviewOn() || (fix && fix.redo))) reviewShot(x, handled).catch((e) => console.warn('review', e)); return; }
       }
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
       const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
-      x.tags = { appearance: String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim()].filter(Boolean).join(', ') };
+      x.tags = { appearance: String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), fix && fix.tags].filter(Boolean).join(', ') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
@@ -3487,7 +3598,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       x.jid = jid;
       if (x.cancel) { gb.cancelJob(state.settings, jid).catch(() => {}); return; }
@@ -3506,6 +3617,7 @@ async function playScreen(p, fresh) {
         if (it && it.state === 'done') {
           illStage(x, 3, '다 그렸어요. 그림을 받는 중');
           const blob = await gb.fetchImage(state.settings, st.character || character, it);
+          doneBlob = blob;
           await db.setKv(illKey(x), blob);
           x.state = 'done';
           plog(`🎨 삽화 완성 · ${Math.round((Date.now() - x.t0) / 1000)}초${x.caption ? ` — ${x.caption}` : ''}`);
@@ -3521,11 +3633,13 @@ async function playScreen(p, fresh) {
       if (!quiet) toast('🎨 ' + x.error, 7000);
     }
     if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); }
+    if (doneBlob && x.state === 'done' && !x.cancel && (reviewOn() || (fix && fix.redo))) reviewShot(x, doneBlob).catch((e) => console.warn('review', e));
   };
   const illustSheet = async (x) => {
     const url = await illustUrl(x);
     const c = sheet('🎨 삽화', h('img', { src: url, style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '0 auto' } }),
       x.caption && h('p', { class: 'hint' }, x.caption),
+      x.review && x.review.state !== 'check' ? h('div', { class: 'hint', style: { whiteSpace: 'pre-wrap' } }, [`🔍 검수: ${{ pass: '통과', redo: '어긋나서 다시 그림', redoing: '검수 후 다시 그린 그림', fixed: '다시 그려서 고침', still: '다시 그려도 어긋남', redofail: '어긋남(다시 못 그림)', skip: '건너뜀', error: '못 했어요' }[x.review.state] || ''}${x.review.score != null ? ` · ${x.review.score}/10` : ''}`, x.review.summary, x.review.seen && `AI가 본 것: ${x.review.seen}`, ...(x.review.issues || []).map((i) => `· ${i.who ? i.who + ': ' : ''}${i.problem}`), x.review.why].filter(Boolean).join('\n')) : '',
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '8px' } },
         h('button', { class: 'btn small', onclick: async () => { const blob = await db.getKv(illKey(x)); if (blob) download(blob, safeName(`${p.title}_${x.who || '장면'}_${x.at + 1}`) + '.png'); } }, '💾 저장'),
         h('button', { class: 'btn small ai', onclick: () => { c(); illustrate(x.at, false, true); } }, '↻ 이 장면 한 장 더 그리기'),
@@ -3835,6 +3949,7 @@ async function playScreen(p, fresh) {
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.buzzPre !== false, onchange: async (e) => { p.opts.buzzPre = e.target.checked; await playSave(p); } }), ' 기사·게시글 전문을 미리 받아 두기 (누르면 바로 열려요. AI를 답마다 2번 더 써요)'),
       h('h3', {}, '🎨 삽화'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
+      reviewOpt(),
       h('label', { class: 'f' }, '한 번에 그릴 장수'),
       h('select', { onchange: async (e) => { await setIllN(Number(e.target.value)); } }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: illN() === n }, n === 1 ? '1장' : `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
