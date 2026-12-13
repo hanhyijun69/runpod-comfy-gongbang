@@ -49,6 +49,7 @@ import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
+import { scanAssets, probeImages, contactSheet } from './assetcheck.js';
 import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, WORLD_GEN_SYSTEM, GEO_WORLDS_RULE, worldsBrief, wxy2ll, W_PALETTES } from './worldmap.js';
 ai.setRole('side', GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, gb.LOOK_SYSTEM, ib.ERA_LOOK_SYSTEM);
 ai.setRole('light', ib.PLACE_SYSTEM);
@@ -1027,6 +1028,9 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   // 티어 → 등급 테두리·별·레이더
   const crits = b.tiers && l ? tierCrits(tiersOf(b)).map((c) => { const v = c.items && c.items[l.name]; const i = v ? c.rows.findIndex((r) => r.name === v.tier) : -1; return i >= 0 ? { label: tierShort(c), row: c.rows[i], rowName: tierRowLabel(c.rows[i]), score: c.rows.length > 1 ? 1 - i / (c.rows.length - 1) : 1, note: v.note } : null; }).filter(Boolean) : [];
   const top = crits[0];
+  // ✨ 카드 연출 단계: 각성 기준이 있으면 그 단계, 없으면 첫 기준 (0 없음 · 1 옅음 · 2 짙음 · 3 정점)
+  const fxCrit = crits.find((c) => /각성/.test(c.label)) || top;
+  const fxLv = fxCrit && fxCrit.score > 0 ? (fxCrit.score < 0.34 ? 1 : fxCrit.score < 0.67 ? 2 : 3) : 0;
   const stars = top ? Math.max(1, Math.round(top.score * 5)) : 0;
   // 정보 상자 (사진 + 표)
   const forms = [];
@@ -1055,7 +1059,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const where = l && pathOf.get(parentOf(l));
   const isPerson = !!l && kindOf(l) === 'person';
   const nowBar = h('div', { class: 'wk-stages' });
-  const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
+  const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), 'data-fx': fxLv, style: top ? { '--rar': top.row.color } : {} },
     h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}`, style: { fontSize: Math.max(11, 18 - Math.max(0, [...top.rowName].length - 3) * 0.9).toFixed(1) + 'px' } }, top.rowName) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     nowBar, photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
@@ -1119,7 +1123,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const titleEl = h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog);
   const article = h('article', { class: 'wk-art' }, titleEl, toc,
     secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw);
-  const wrap = h('div', { class: 'wk-wrap' }, info, article);
+  const wrap = h('div', { class: 'wk-wrap', 'data-fx': fxLv }, info, article);
   // ⏳ 시기 칩: 지난 시기 · 지금 · 앞으로. 옆으로 밀어도 넘어가요
   let curStage = opts.stage || null;
   const stageBar = () => {
@@ -1345,6 +1349,16 @@ async function resolveLore(b, note = () => {}, update = () => {}) {
 }
 const HURT_RE = /부상|다침|다쳤|골절|출혈|피투성|피범벅|기절|의식\s*(불명|없)|위독|중상|화상|상처|쓰러|탈진|혼수|중태/;
 const DEAD_RE = /사망|죽었|죽음|숨졌|숨짐|전사|시신|유해/;
+// 🌌 시간 연출: 사이트에 날짜(day)를 달아 지도 시간 슬라이더·균열 번짐·봉인석 깨짐에 써요
+const SEAL_RE = /봉인석|봉인\s*(?:구|비|탑)/, BROKEN_RE = /깨(?:졌|짐|진|지)|부서|파괴|무너|금이\s*갔|균열이\s*생/;
+function siteFx(name, s, kind) {
+  const seal = SEAL_RE.test(name);
+  const lastDay = dayOf(s.when);
+  const day = s.day0 ?? lastDay;
+  const broken = seal && BROKEN_RE.test(`${s.state || ''} ${s.note || ''}`);
+  if (day == null && !seal && kind !== 'portal') return {};
+  return { day: day ?? undefined, fx: { seal, rift: kind === 'portal' && !seal, brokenDay: broken ? (lastDay ?? day ?? 0) : null } };
+}
 const SITE_KINDS = ['portal', 'danger', 'battle', 'event'];
 const SITE_SUB = { portal: '균열·관문', danger: '출몰', battle: '전투', event: '사건' };
 // 아직 좌표가 없는 이야기 속 장소: [{where, who:[...]}]
@@ -1398,7 +1412,8 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
     for (const [name, s] of Object.entries(m.sites || {})) {
       const kind = SITE_KINDS.includes(s.kind) ? s.kind : 'event';
       out.push({ id: 'S:' + name, kind, name, img: kind === 'danger' ? mapImgOf(b, name) : '', geo: gAt(s.where), where: s.where || '', sub: [SITE_SUB[kind], s.state].filter(Boolean).join(' · '),
-        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', cw(s.when)]] });
+        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', cw(s.when)]],
+        ...siteFx(name, s, kind) });
     }
     // 봇 설정에 있는 장소·균열·출몰지도 같이 (인물 거점은 빼요: 이야기 속 지금 위치가 따로 있어요)
     const names = new Set(out.map((x) => x.name));
@@ -1408,6 +1423,7 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
   return {
     items, head, ...worldModel(b, { play: p, save }),
     when: () => m.when || '',
+    today: () => dayOf(m.when),
     pending: () => playGeoMissing(b, m).length + lorePending(b),
     fictional: () => (m.geoWorld || geoOf(b).world) === 'fictional',
     empty: () => '두 번 주고받을 때마다 기록하면서 인물이 있는 곳도 같이 적어요. 이야기가 진행되면 여기에 얼굴 핀이 나타나고, 움직이면 핀도 따라 움직여요.',
@@ -1804,6 +1820,7 @@ function pickPersonSheet() {
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '주인공·인물 전부의 프로필·표정을 한 번에 공방에')),
       h('button', { onclick: () => { close(); stagesBatchSheet(); } }, h('b', {}, '⏳ 인물 시기 한꺼번에 만들기'), h('small', {}, '어린 시절·어른·노년처럼 나이·시간에 따른 모습과 프로필을 시기 없는 인물만 AI로')),
+      h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림을 찾아서 한 번에 다시 그리기')),
       h('button', { onclick: () => { close(); lookSheet(null); } }, h('b', {}, `${b.name || '주인공'} (봇)`), h('small', {}, '대표 그림·감정 그림')),
       people.map((l) => h('button', { onclick: () => { close(); lookSheet(l); } }, h('b', {}, l.name || '(이름 없음)'), h('small', {}, l.keys.join(', ')))),
       !people.length && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 나와요.'),
@@ -2083,6 +2100,9 @@ async function addDrawn(job, it, blob) {
   }
   const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
   b.images.push({ id: crypto.randomUUID(), kind, name, ext, blob, who: job.character, main: !!job.main, era: job.era || '', ...(job.outfit ? { outfit: job.outfit } : {}), ...(Number.isInteger(it.seed) ? { seed: it.seed } : {}) });
+  // 🧪 에셋 검사에서 "다시 그리기"로 맡긴 그림이면, 새 그림이 들어온 뒤에 옛 그림을 "(이전)"으로 숨겨요 (지우지는 않아요)
+  const rep = job.replaceBy && job.replaceBy[it.scene];
+  if (rep) for (const im of b.images) if (rep.includes(im.id) && !/\(이전/.test(im.name)) im.name += ' (이전)';
   b.updated = Date.now();
   if (live) { await saveNow(); redraw(); } else await db.putBot(b);
 }
@@ -2225,6 +2245,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
       h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
       h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
+      h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림·도감과 안 맞는 그림 찾고 다시 그리기')),
       h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
       h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
       h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
@@ -2955,16 +2976,16 @@ const podIdOf = (u) => (String(u || '').match(/https?:\/\/([a-z0-9]+)-8080\.prox
 const bigrams = (t) => { const s = String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' '); const out = new Set(); for (const w of s.split(' ')) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); return out; };
 const gramCache = new Map(); // 같은 글은 한 번만 쪼개요 (몇천 턴에서도 빠르게)
 const gramsOf = (t) => { let g = gramCache.get(t); if (!g) { if (gramCache.size > 20000) gramCache.clear(); g = bigrams(t); gramCache.set(t, g); } return g; };
-function recallOld(mem, msgs, keep, query, b, user, extra = '') {
+function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null) {
   // 지금 말이 두 배로 중요해요(직전 답은 거들기만)
   const q = new Map();
   for (const x of bigrams(extra)) q.set(x, 1);
   for (const x of bigrams(query)) q.set(x, 2);
   if (!q.size) return '';
   const docs = [];
-  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) docs.push({ kind: 'e', text: e, at: (mem.eventAt || [])[i] }); });
+  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) { const w = (String((mem.eventWhen || [])[i] || '').match(/D\s*\+\s*\d+/) || [''])[0].replace(/\s/g, ''); docs.push({ kind: 'e', text: w && !String(e).replace(/\s/g, '').includes(w) ? `[${w} 무렵] ${e}` : e, at: (mem.eventAt || [])[i] }); } }); // 언제 일인지 같이 (같은 곳에서 비슷한 일이 여러 번 있었을 때 헷갈리지 않게)
   const cutAt = keep > 0 ? msgs.length - keep : 0;
-  for (let i = 0; i < cutAt; i++) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i });
+  for (let i = 0; i < cutAt; i++) if (!(skip && skip.has(i))) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i }); // ⚠️ 기억과 어긋난다고 경고가 뜬 채 남은 답은 옛 기억으로 꺼내지 않아요
   if (!docs.length) return '';
   const grams = docs.map((d) => gramsOf(d.text));
   const df = new Map();
@@ -3030,6 +3051,8 @@ function scheduleOf(b) {
   return out.sort((x, y) => x.day - y.day);
 }
 const FLASH_RE = /회상|기억|떠올|예전|그날|그때|전에|이었|였던|했던|꿈|과거|옛/;
+// 실종자가 다시 나오는 '찾은 장면'에 흔히 나오는 말 (답 전체에서 찾아요)
+const FOUND_RE = /찾았|찾아냈|찾아 ?냈|발견|살아\s*(?:있|돌아|서|남)|무사|생존|생환|귀환|구조|구출|돌아왔|돌아온|나타났|재회|갇혀\s*있었|끌어안|부둥켜|명단|기적|어디\s*(?:있었|갔었)/;
 // ⚰️ 지금 죽었거나 실종된 사람: 인물 근황의 상태 + '죽음' 사실. 사실 문장에서 목적어·곁사람(유하린을 감싸다…)으로만 나온 이름은 빼고,
 // 그 뒤 근황이 살아 있는 상태로 다시 적힌 사람(찾음·되살아남)도 빼요
 const GONE_RE = /사망|죽음|숨졌|숨짐|전사|실종|순직/;
@@ -3109,7 +3132,26 @@ function clockLore(mem, b, query = '') {
 // 🎓 스킬 숙련도 기록: mem.mastery[인물|스킬] = { who, skill, lv0, log:[{at,n}] } (되돌리기·갈림길 때 기억과 같이 되돌아가요)
 const mstUses = (mem, who, skill) => { const e = ((mem && mem.mastery) || {})[SK.masteryKey(who, skill)]; return e ? (e.log || []).reduce((a, x) => a + (x.n || 0), 0) : 0; };
 // 오래 이어진 이야기에서 목록이 길어져도 죽음·약속(그리고 손으로 잠근 것)은 빠지지 않게, 나머지는 최근 것부터 골라요
-const factMust = (f) => f.locked || f.kind === 'death' || f.kind === 'promise';
+const factMust = (f) => f.locked || (!f.done && (f.kind === 'death' || f.kind === 'promise'));
+// 끝난 사실(지킨 약속·찾은 실종자·들통난 비밀)은 [약속·맹세 → 지킴]처럼 끝난 모양으로 보여 줘요
+const factLine = (f) => `[${FACT_KIND[f.kind] || '기타'}${f.done ? ' → ' + f.done : ''}] ${f.text}`;
+// ✅ 기록 AI가 새 사실을 "약속을 지켰다"처럼 따로 적어 와도, 앱이 직접 예전 약속·실종·비밀 사실과 짝지어 끝난 걸로 고쳐요
+const FACT_DONE_RE = [['지킴', /지켰|지킴|지켜[냈졌]|이행|약속대로|약속한\s*대로|갚았|갚음|해냈/], ['깨짐', /어겼|어김|깨뜨|깨졌|저버|파기|못\s*지[켰킴]/], ['찾음', /찾았|찾음|발견|살아\s*(?:있|돌아|서|남)|생환|귀환|구조|구출|돌아왔|재회/], ['들통남', /들통|들켰|알게\s*됨|알아챘|밝혀졌|드러났/], ['끝남', /끝났|끝남|해제|풀렸|풀림|취소/]];
+const factDoneHow = (t) => { for (const [how, re] of FACT_DONE_RE) if (re.test(t)) return how; return ''; };
+function factMatchOld(facts, text, who) {
+  const how = factDoneHow(text); if (!how) return null;
+  const want = how === '찾음' ? ['death'] : how === '들통남' ? ['secret'] : ['promise', 'rule', 'secret'];
+  const g = bigrams(text); let best = null, bs = 0;
+  for (const f of facts) {
+    if (!f || f.done || f.locked || !want.includes(f.kind)) continue;
+    const share = (f.who || []).some((w) => who.includes(w) || text.includes(w));
+    if (!share) continue;
+    const og = bigrams(f.text); let n = 0; for (const x of og) if (g.has(x)) n++;
+    const sc = n / Math.max(1, Math.min(og.size, g.size));
+    if (sc > bs) { bs = sc; best = f; }
+  }
+  return best && bs >= 0.3 ? { f: best, how } : null;
+}
 function factPick(facts, n) { const m = facts.filter(factMust).slice(-Math.round(n * 0.8)); return [...m, ...facts.filter((f) => !factMust(f)).slice(-(n - m.length))]; }
 // 열린 떡밥: 가장 오래된 큰 줄기 몇 개 + 최근 것 (예전엔 최근 14개만 넣어서 오래된 떡밥이 조용히 잊혔어요)
 function threadPick(list, n) { return list.length > n ? [...list.slice(0, Math.round(n * 0.4)), ...list.slice(-(n - Math.round(n * 0.4)))] : list; }
@@ -3122,7 +3164,7 @@ function memLore(mem, recall = '', extra = []) {
   if (relNow.length) out.push({ name: '💞 지금 관계', always: true, order: 850, content: `[인물 사이의 지금 관계 — 이야기에서 달라진 사이. 이 사이를 어기지 말고 이어 써]\n${relNow.map((r) => { const l = r.hist[r.hist.length - 1] || {}; return `- ${r.a} ↔ ${r.b}: ${r.label}${l.why ? ` (${l.why})` : ''}`; }).join('\n')}` });
   const facts = (mem.facts || []).filter((f) => f && f.text);
   if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl = factPick(facts, 50).sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
-    out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- [${FACT_KIND[f.kind] || '기타'}] ${f.text}`).join('\n')}` }); }
+    out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- ${factLine(f)}`).join('\n')}` }); }
   const openTh = threadPick((mem.threads || []).filter((t) => t && !t.done && t.text), 16);
   if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}` });
   for (const [name, c] of Object.entries(mem.cast || {})) {
@@ -3170,6 +3212,9 @@ function wardrobeOf(b, name, lk) {
 }
 const BUZZ_RE = /<gb-buzz>[\s\S]*?(?:<\/gb-buzz>|$)/g; // 📰 세상 반응 카드는 분위기용이라 기억·삽화에는 안 넣어요
 const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: ${String(m.data || '').replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').trim()}`;
+// ⚠️ 경고가 뜬 채 다시 쓰지 않은 답 (p.warns: {at, kind, names, why, ok}). ok = 작가가 "의도한 장면"이라고 한 것
+const warnOpen = (p) => (p.warns || []).filter((w) => w && !w.ok);
+const warnSkip = (p) => new Set(warnOpen(p).map((w) => w.at));
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const mem = p.mem;
@@ -3192,7 +3237,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
-    (mem.facts || []).length && `확정된 사실(이미 적힌 것 · facts에 다시 적지 마):\n${factPick(mem.facts, 60).map((f) => `- [${FACT_KIND[f.kind] || '기타'}] ${f.text}`).join('\n')}`,
+    (mem.facts || []).length && `확정된 사실(번호 · 이미 적힌 것이니 facts에 다시 적지 마. 이번 대화에서 끝났거나 뒤집힌 것은 factsDone에 번호로):\n${factPick(mem.facts, 60).sort((x, y) => mem.facts.indexOf(x) - mem.facts.indexOf(y)).map((f) => `${mem.facts.indexOf(f) + 1}. ${factLine(f)}`).join('\n')}`,
     (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadPick(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40).join('\n')}`,
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
     K.calOf(b) && `이야기 달력: D+0 = ${cw(`D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}. 이번 기록의 "when"은 반드시 "D+n HH:MM" 형식(24시간, 예: "D+3 20:10")으로 적어 — 대화 속 마지막 장면의 시각이야. 시각이 글에 안 나오면 분위기(밤·낮)와 앞 시점에서 가장 그럴듯하게 추정해. 시점은 앞 시점보다 앞서면 안 돼(회상 장면은 제외).`,
@@ -3205,6 +3250,10 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
+    (() => { const ws = (p.warns || []).filter((w) => w && w.at >= from && w.at < to); if (!ws.length) return '';
+      const bad = ws.filter((w) => !w.ok), okd = ws.filter((w) => w.ok);
+      return [bad.length && `⚠️ 주의: 새 대화의 답 중에 앱이 "기억과 어긋난다"고 경고했는데 작가가 그대로 둔 것이 있어. 실수로 쓰인 내용일 수 있으니, 그 어긋난 부분은 사실로 기록하지 마(죽었거나 실종된 사람을 살아 있거나 찾은 걸로 적지 말고, 확정된 사실을 뒤집거나 factsDone에 넣지 말고, 아직 올 날이 아닌 일을 일어난 걸로 적지 마). 그 답의 나머지는 평소처럼 기록해.\n${bad.map((w) => `- ${w.why}`).join('\n')}`,
+        okd.length && `작가가 "의도한 장면"이라고 확인한 것(이건 실제로 일어난 일이니 기록을 맞춰 고쳐. 실종자를 찾았거나 죽은 줄 알았던 사람이 살아 있으면 factsDone how "찾음"):\n${okd.map((w) => `- ${w.why}`).join('\n')}`].filter(Boolean).join('\n\n'); })(),
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
   ].filter(Boolean).join('\n\n');
   const j = await ai.chatJson(state.settings, ai.PLAY_RECORD_SYSTEM, prompt, { maxTokens: 6000 });
@@ -3265,6 +3314,9 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   if (when && K.calOf(b)) { const a = K.whenMin(when), o = K.whenMin(mem.when); if (a != null && o != null && a < o - 30) when = ''; }
   if (when) mem.when = when;
   mem.eventWhen ||= [];
+  // ⚠️ 경고를 무시한 답에서 죽은·실종된 사람이 멀쩡히 한 일은 사건 연표에 넣지 않아요 (떠올림·장례·꿈 같은 건 남겨요)
+  const deadInRange = warnOpen(p).filter((x) => x.kind === 'dead' && x.at >= from && x.at < to).flatMap((x) => x.names || []);
+  if (deadInRange.length && Array.isArray(j.events)) j.events = j.events.filter((e) => { const t = String(e || ''); const bad = deadInRange.some((n) => t.includes(n)) && !/떠올|회상|기억|꿈|추모|영결|장례|순직|숨|죽|사망|애도|국화|영정|무덤|기일|실종|찾/.test(t); if (bad) console.log('[기록] 경고 무시된 답의 사건 줄 뺌:', t); return !bad; });
   for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || ''; }
   // 👥 인물 근황: 나온 인물만 지금 기준으로 덮어써요 (오래 안 나온 인물은 마지막 근황이 그대로 남아요)
   mem.cast ||= {};
@@ -3313,9 +3365,30 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const kind = FACT_KIND[f.kind] ? f.kind : 'rule';
     const who = (Array.isArray(f.who) ? f.who : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
     const nn = (x) => String(x || '').replace(/\s+/g, '');
-    if (f.replace) { const i = mem.facts.findIndex((o) => !o.locked && nn(o.text).includes(nn(f.replace))); if (i >= 0) { mem.facts[i] = { ...mem.facts[i], text, kind, who, at: to, when: when || mem.when || '' }; continue; } }
+    if (f.replace) { const i = mem.facts.findIndex((o) => !o.locked && nn(o.text).includes(nn(f.replace))); if (i >= 0) { const how = factDoneHow(text); mem.facts[i] = { ...mem.facts[i], text, kind: mem.facts[i].kind === 'death' && how === '찾음' ? 'change' : kind, who, at: to, when: when || mem.when || '', ...(how && mem.facts[i].kind !== 'death' ? { done: how, doneAt: to, at: mem.facts[i].at } : {}) }; continue; } }
     if (mem.facts.some((o) => nn(o.text) === nn(text))) continue;
+    { const mo = factMatchOld(mem.facts, text, who); // 기록 AI가 replace를 빠뜨려도 앱이 짝을 찾아 고쳐요
+      if (mo) { const o = mo.f; if (o.kind === 'death') Object.assign(o, { kind: 'change', text, who: [...new Set([...(o.who || []), ...who])].slice(0, 4), at: to, when: when || mem.when || '' }); else Object.assign(o, { done: mo.how, doneAt: to, text, doneWhen: when || mem.when || '' }); continue; } }
     mem.facts.push({ id: crypto.randomUUID(), kind, text, who, at: to, when: when || mem.when || '', src: 'ai' });
+  }
+  for (const d of Array.isArray(j.factsDone) ? j.factsDone : []) { // 번호로 끝났다고 알려 온 사실
+    const o = mem.facts[(+(d && (d.n ?? d.i)) || +d || 0) - 1]; if (!o || o.locked || o.done) continue;
+    const how = ['지킴', '깨짐', '찾음', '들통남', '끝남'].includes(d && d.how) ? d.how : '끝남'; const t2 = String((d && d.text) || '').trim().slice(0, 120);
+    if (o.kind === 'death') { if (how === '찾음') Object.assign(o, { kind: 'change', text: t2 || o.text + ' → 찾음', at: to, when: when || mem.when || '' }); continue; }
+    Object.assign(o, { done: how, doneAt: to, doneWhen: when || mem.when || '', ...(t2 ? { text: t2 } : {}) });
+  }
+  // ⚠️ 경고를 무시한 답 때문에 죽음·실종 기록이 뒤집히지 않게 지켜요 (작가가 '의도한 장면'이라고 한 건 그대로 둬요)
+  for (const w of warnOpen(p).filter((x) => x.kind === 'dead' && x.at >= from && x.at < to)) {
+    for (const n of w.names || []) {
+      const was = (mem.prev.cast || {})[n], now = (mem.cast || {})[n];
+      const df = (mem.prev.facts || []).filter((f) => f.kind === 'death' && (f.who || []).includes(n));
+      const gone = was && GONE_RE.test(String(was.state || '')) ? was.state : df.length ? (/실종/.test(df[df.length - 1].text) ? '실종 (기록상)' : '사망 (기록상)') : '';
+      if (gone && now && !GONE_RE.test(String(now.state || ''))) mem.cast[n] = was ? { ...was } : { ...now, where: '', doing: '', state: gone };
+      for (const of of df) {
+        const i = mem.facts.findIndex((f) => f.id === of.id);
+        if (i < 0) mem.facts.push({ ...of }); else if (mem.facts[i].kind !== 'death') mem.facts[i] = { ...of };
+      }
+    }
   }
   if (mem.facts.length > 120) { const keep = mem.facts.filter((f) => f.locked || f.kind === 'death'); const rest = mem.facts.filter((f) => !f.locked && f.kind !== 'death').slice(-(120 - keep.length)); mem.facts = [...keep, ...rest].sort((x, y) => (x.at || 0) - (y.at || 0)); }
   for (const t of Array.isArray(j.threads) ? j.threads : []) {
@@ -3333,7 +3406,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const name = String((x && x.name) || '').trim().slice(0, 40);
     if (!name || !String(x.where || '').trim()) continue;
     const old = mem.sites[name] || {};
-    mem.sites[name] = { kind: ['portal', 'danger', 'battle', 'event'].includes(x.kind) ? x.kind : (old.kind || 'event'), where: String(x.where).trim().slice(0, 80), note: String(x.note || old.note || '').trim().slice(0, 120), state: String(x.state || '').trim().slice(0, 30), at: to, first: old.first || to, when: when || mem.when || '' };
+    mem.sites[name] = { kind: ['portal', 'danger', 'battle', 'event'].includes(x.kind) ? x.kind : (old.kind || 'event'), where: String(x.where).trim().slice(0, 80), note: String(x.note || old.note || '').trim().slice(0, 120), state: String(x.state || '').trim().slice(0, 30), at: to, first: old.first || to, when: when || mem.when || '', day0: old.day0 ?? dayOf(when || mem.when) };
   }
   { const ks = Object.keys(mem.sites); if (ks.length > 300) ks.sort((x, y) => (mem.sites[x].at || 0) - (mem.sites[y].at || 0)).slice(0, ks.length - 300).forEach((k) => delete mem.sites[k]); }
   mem.geo ||= {};
@@ -3462,7 +3535,7 @@ function moodOf(text, hr) {
   if (hr != null) return hr >= 20 || hr < 5 ? 'night' : hr >= 17 ? 'dusk' : '';
   return /밤|새벽|달빛|한밤|자정/.test(t) ? 'night' : /노을|해질녘|해 질 녘|석양/.test(t) ? 'dusk' : '';
 }
-const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
+const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .warnbar{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(240,170,60,.12);border:1px solid rgba(240,170,60,.45);font-size:13px;line-height:1.5} .warnbar small{display:block;opacity:.75;margin-top:2px} .warnbar.ok{background:transparent;border-style:dashed;opacity:.7} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
 img.ill{display:block;max-width:100%;max-height:70vh;border-radius:12px;margin:8px auto 0;cursor:pointer} .body img.ill{display:block;width:calc(100% + 28px);max-width:none;max-height:none;margin:2px -14px 16px;border-radius:0;border:0;background:none}
@@ -4057,6 +4130,14 @@ async function playScreen(p, fresh) {
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
+      { const ws = (p.warns || []).filter((w) => w.at === idx); if (ws.length && !pending) {
+        const open = ws.filter((w) => !w.ok);
+        rest.push(open.length ? h('div', { class: 'warnbar' }, h('span', {}, '⚠️ 기억과 어긋날 수 있어요: ' + open.map((w) => w.msg || w.why).join(' / ')),
+          h('small', {}, '다시 쓰지 않으면 이 답은 옛 기억으로 꺼내지 않고, 어긋난 부분은 기록하지 않아요'),
+          h('div', { class: 'row', style: { gap: '6px', marginTop: '4px' } },
+            idx === msgs.length - 1 ? h('button', { class: 'gsw', onclick: () => reroll() }, '↻ 다시 쓰기') : '',
+            h('button', { class: 'gsw', onclick: async () => { for (const w of open) w.ok = true; plog('✓ 의도한 장면으로 뒀어요 — 기록이 이걸 사실로 받아들여요'); await recQ; if (p.mem.recordedTo > idx) { await rewindMem(idx); applyMem(); recordUpTo(E.messages().length); } await persist(); draw(); } }, '✓ 의도한 장면이에요')))
+          : h('div', { class: 'warnbar ok' }, h('small', {}, '✓ 의도한 장면으로 둔 답 (기억과 달라도 이걸 따라요)'))); } }
       { const pvs = (p.povs || []).filter((v) => v.at === idx); if (pvs.length && !pending) rest.push(h('div', { class: 'povs' }, pvs.map((v) => h('button', { class: 'gsw', title: '이 장면을 이 인물의 눈으로', onclick: () => povView(v) }, `👁 ${v.who}의 시점`)))); }
       placeIll(body, done);
       const cue = role === 'user' && idx >= 0 && /^\s*🎬/.test(String((msgs[idx] || {}).data || ''));
@@ -5009,7 +5090,7 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : ''), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : ''))])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : ''))])); }
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
@@ -5049,24 +5130,33 @@ async function playScreen(p, fresh) {
     }, wait);
   };
   const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자율주행 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자율주행'; bt.classList.toggle('primary', auto.on); };
+  // ⚠️ 경고를 답에 붙여 둬요. 다시 쓰지 않고 넘어가면 그 답은 옛 기억으로 꺼내지 않고, 기록할 때도 어긋난 부분을 사실로 적지 않아요
+  const addWarn = (at, kind, names, why, msg) => { p.warns ||= []; const w = p.warns.find((x) => x.at === at && x.kind === kind); if (w) Object.assign(w, { names, why, msg, ok: false }); else p.warns.push({ at, kind, names, why, msg, ok: false }); if (p.warns.length > 200) p.warns.splice(0, p.warns.length - 200); persist(); draw(); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
     const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
     const hits = [];
     const deadNames = new Set(deadNow(p.mem));
+    const prevU = (() => { const mm = E.messages(); const u = mm[idx - 1]; return u && u.role === 'user' ? String(u.data || '') : ''; })();
+    const castOf = (n) => String(((p.mem.cast || {})[n] || {}).state || '');
+    const missOnlyN = (n) => { const st = castOf(n); const df = (p.mem.facts || []).filter((f) => f.kind === 'death' && (f.who || []).includes(n)); return (/실종/.test(st) || df.some((f) => /실종/.test(f.text))) && !/사망|죽음|숨졌|숨짐|전사|순직/.test(st) && !df.some((f) => /사망|죽|숨졌|숨짐|전사|순직/.test(f.text)); };
     for (const name of deadNames) {
       if (name.length < 2) continue;
       const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
       const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2))];
+      if (names.some((nm) => prevU.includes(nm))) continue; // 내가 직접 그 사람을 불러낸 장면이면 의도한 거예요
       let bad = false;
       for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
+      // 실종자가 다시 나오는 건 대개 '찾은 장면'이에요: 답 어디에든 찾음·재회·갇혀 있었음 같은 말이 있으면 경고하지 않아요
+      if (bad && missOnlyN(name) && FOUND_RE.test(clean)) { plog(`🔎 실종으로 적힌 ${name}이(가) 다시 나왔어요. 찾은 장면으로 보고 기록할게요`); bad = false; }
       if (bad) hits.push(name);
     }
     if (hits.length) {
+      const missOnly0 = hits.every(missOnlyN);
+      addWarn(idx, 'dead', hits, `${hits.join(', ')}: 기억에는 ${missOnly0 ? '실종' : '사망·실종'}으로 적혀 있는데 #${idx + 1} 답에 멀쩡히 나옴`, `기억에는 ${hits.join(', ')}이(가) ${missOnly0 ? '실종' : '사망·실종'}인데 멀쩡히 나와요`);
       // 실종으로만 적힌 사람이 다시 나오는 건 '찾았다'는 장면일 수 있어요 → 말을 부드럽게
-      const gone = (n) => /실종/.test(String(((p.mem.cast || {})[n] || {}).state || '')) && !/사망|죽음|숨졌|숨짐|전사|순직/.test(String(((p.mem.cast || {})[n] || {}).state || ''));
-      const missOnly = hits.every(gone);
+      const missOnly = missOnly0;
       plog(`⚠️ 기억에는 ${hits.join(', ')} 이(가) ${missOnly ? '실종' : '사망·실종'}으로 적혀 있는데 새 답에 나와요`, 'error');
       toast(missOnly ? `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 실종으로 적혀 있어요. 찾은 장면이면 그대로 두고, 아니면 다시 써 보세요` : `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]);
     }
@@ -5109,7 +5199,7 @@ async function playScreen(p, fresh) {
         for (const k of a.keys) { let at = -1; while ((at = clean.indexOf(k, at + 1)) >= 0) { if (!RUMOR_RE.test(clean.slice(Math.max(0, at - 30), at + k.length + 30)) && !FLASH_RE.test(clean.slice(Math.max(0, at - 20), at + k.length + 20))) { bad = k; break; } } if (bad) break; }
         if (bad) { msgs.push(`"${bad}"은(는) 설정상 D+${a.day}에 처음 나오는데 지금은 D+${dayNow}이에요`); break; }
       } }
-    if (msgs.length) { plog('⚠️ 일정·시대: ' + msgs.join(' / '), 'error'); toast('⚠️ ' + msgs[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); }
+    if (msgs.length) { addWarn(E.messages().length - 1, 'sched', [], `#${E.messages().length} 답: ${msgs[0]}`, msgs[0]); plog('⚠️ 일정·시대: ' + msgs.join(' / '), 'error'); toast('⚠️ ' + msgs[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); }
   };
   // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
@@ -5138,7 +5228,7 @@ async function playScreen(p, fresh) {
     for (const [k, io] of Object.entries(mem.itemOwn || {})) { io.log = (io.log || []).filter((x) => (x.at || 0) <= n); if (!io.log.length) delete mem.itemOwn[k]; }
     for (const [k, e] of Object.entries(mem.mastery || {})) { e.log = (e.log || []).filter((x) => (x.at || 0) <= n); if (!e.log.length) delete mem.mastery[k]; }
     mem.itemMoves = (mem.itemMoves || []).filter((x) => (x.at || 0) <= n);
-    mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n);
+    mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n).map((f) => (f.done && (f.doneAt || 0) > n) ? { ...f, done: '', doneAt: 0 } : f);
     mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
   };
@@ -5176,6 +5266,7 @@ async function playScreen(p, fresh) {
     for (const k of Object.keys(p.buzzViews || {})) if (Number(k.split(':')[0]) >= n) delete p.buzzViews[k];
     if (p.alts && p.alts.at >= n) p.alts = null;
     if (p.povs) p.povs = p.povs.filter((v) => v.at < n);
+    if (p.warns) p.warns = p.warns.filter((w) => w.at < n);
     s0.message = s0.message.slice(0, n); E.restore(s0);
     await rewindMem(n); itemsUnwind(n);
     applyMem();
@@ -5201,6 +5292,7 @@ async function playScreen(p, fresh) {
     const s0 = E.snapshot(); s0.message[al.at].data = al.list[k]; E.restore(s0);
     for (const x of p.illust.filter((y) => y.at === al.at)) { x.cancel = true; if (x.jid) gb.cancelJob(state.settings, x.jid).catch(() => {}); if (x.state === 'done') db.setKv(illKey(x), null); }
     p.illust = p.illust.filter((y) => y.at !== al.at);
+    if (p.warns) p.warns = p.warns.filter((w) => w.at !== al.at);
     al.cur = k;
     await rewindMem(al.at); applyMem();
     await after();
@@ -5289,7 +5381,7 @@ async function playScreen(p, fresh) {
       !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
       !isUser && h('button', { onclick: () => { c(); illustrate(idx, false, Math.max(1, illMissing(idx) || 1)); } }, h('b', {}, '🎨 이 답의 삽화 그리기'), h('small', {}, p.illust.some((y) => y.at === idx && y.state === 'done') ? '이미 있는 그림 말고 한 장 더 그려요' : '이 장면의 삽화를 지금 그려요')),
       !isUser && h('button', { onclick: () => { c(); povSheet(idx); } }, h('b', {}, '👁 인물 시점으로 보기'), h('small', {}, '이 장면을 한 인물의 눈과 속마음으로 다시 써요')),
-      !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
+      !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; if (p.warns) p.warns = p.warns.filter((w) => w.at !== idx); await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
       h('button', { onclick: () => { c(); forkAt(isUser ? idx : idx + 1, isUser ? String(me.data || '') : ''); } }, h('b', {}, '🔀 여기서 갈라 보기'), h('small', {}, isUser ? '이 말을 하기 직전까지를 새 이야기로 복사해요. 다른 선택을 해 보세요. 원래 이야기는 그대로예요' : '이 답까지를 새 이야기로 복사해요. 원래 이야기는 그대로예요')),
       h('button', { onclick: async () => { if (!confirm(tail > 1 ? `이 말과 그 뒤의 대화까지 ${tail}개를 지울까요?` : '이 말을 지울까요?')) return; c(); await cutTo(idx); await after(); } }, h('b', {}, tail > 1 ? '🗑 여기부터 지우기' : '🗑 지우기'), h('small', {}, tail > 1 ? `이 말과 그 뒤 ${tail - 1}개가 지워져요. 기억도 그 전으로 돌아가요` : '기억에 적힌 내용도 같이 되돌려요'))));
   };
@@ -5601,18 +5693,25 @@ async function playScreen(p, fresh) {
     const cutAt = keep > 0 ? msgs.length - keep : 0;
     if (cutAt < 8) throw new Error(keep > 0 ? `아직 점검할 만큼 길지 않아요. 최근 ${keep}개는 원문 그대로 보내서 잊을 일이 없어요 (지금 ${msgs.length}개)` : '설정에서 "전부 (기억 안 씀)"을 골라서, 대화를 모두 원문으로 보내고 있어요. 점검할 기억이 없어요');
     // 문제를 낼 자리: 사건이 적힌 곳을 이야기 전체에서 고르게 5곳 (없으면 4번째 말마다)
-    let spots = [...new Set((p.mem.eventAt || []).filter((a) => Number.isInteger(a) && a >= 0 && a < cutAt - 1))].sort((x, y) => x - y);
-    if (spots.length < 3) { spots = []; for (let i = 0; i < cutAt - 1; i += 4) spots.push(i); }
-    const N = Math.min(5, spots.length);
-    const picks = Array.from({ length: N }, (_, k) => spots[Math.min(spots.length - 1, Math.floor((k + Math.random()) * spots.length / N))]).filter((v, i, a) => a.indexOf(v) === i);
-    const excerpt = (at) => msgs.slice(at, Math.min(cutAt, at + 4)).map((m) => clip(msgText(m, b, user).replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ''), 900)).join('\n');
+    const bad = warnSkip(p); // 경고가 뜬 채 남은 답은 문제로 내지 않아요 (틀린 내용일 수 있어서)
+    const ok = (a) => Number.isInteger(a) && a >= 0 && a < cutAt - 1 && !bad.has(a);
+    let spots = [...new Set((p.mem.eventAt || []).filter(ok))].sort((x, y) => x - y);
+    if (spots.length < 3) { spots = []; for (let i = 0; i < cutAt - 1; i += 4) if (!bad.has(i)) spots.push(i); }
+    // 5문제 중 2문제는 죽음·약속·비밀·영구 변화가 적힌 자리에서 (길게 가면 제일 먼저 어긋나는 것들이에요), 나머지는 이야기 전체에서 고르게
+    const key = [...new Set((p.mem.facts || []).filter((f) => f && f.src !== 'user' && ['death', 'promise', 'secret', 'change'].includes(f.kind)).map((f) => (p.mem.eventAt || []).filter((a) => ok(a) && a <= (f.at || 0)).pop()).filter((a) => a != null))];
+    const kPick = key.sort(() => Math.random() - 0.5).slice(0, 2);
+    const rest0 = spots.filter((a) => !kPick.includes(a)); const N = Math.min(5 - kPick.length, rest0.length);
+    const picks = [...kPick, ...Array.from({ length: N }, (_, k) => rest0[Math.min(rest0.length - 1, Math.floor((k + Math.random()) * rest0.length / N))])].filter((v, i, a) => v != null && a.indexOf(v) === i).sort((x, y) => x - y);
+    // 발췌: "이야기 이어가기" 같은 빈 말은 빼고, 실제 내용이 있는 말 4개까지
+    const filler = (m) => m.role === 'user' && /^\s*(?:이야기\s*이어가기|계속|ㄱ+|\.+)?\s*$/.test(String(m.data || ''));
+    const excerpt = (at) => { const out = []; for (let i = at; i < cutAt && out.length < 4; i++) if (!filler(msgs[i]) && !bad.has(i)) out.push(clip(msgText(msgs[i], b, user).replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ''), 900)); return out.join('\n'); };
     say(`오래전 대화 ${picks.length}곳에서 문제를 만드는 중… (1/3)`);
     const qz = await ai.chatJson(state.settings, ai.PLAY_QUIZ_SYSTEM, picks.map((at, i) => `### 발췌 ${i} (${at + 1}번째 말 무렵)\n${excerpt(at)}`).join('\n\n'), { maxTokens: 2500 });
     const quiz = (Array.isArray(qz.quiz) ? qz.quiz : []).filter((x) => x && picks[+x.i] != null && String(x.q || '').trim() && String(x.a || '').trim()).map((x) => ({ at: picks[+x.i], q: String(x.q).trim(), truth: String(x.a).trim() }));
     if (!quiz.length) throw new Error('문제를 만들지 못했어요. 다시 해 주세요');
     // 응시: 이야기를 쓸 때 Claude가 실제로 받는 기억(늘 넣는 기억 + 그 질문에 걸리는 위키 + 옛 기억 찾기)만 보여 줘요
     const base = memLore(p.mem).filter((l) => l.always && !/작가 개입/.test(l.name));
-    const view = (q) => { const low = q.toLowerCase(); const hit = memLore(p.mem).filter((l) => !l.always && String(l.key || '').split(',').some((k) => k.trim() && low.includes(k.trim().toLowerCase()))).slice(0, 8); const rc = recallOld(p.mem, msgs, keep, q, b, user); return [...hit.map((l) => l.content), rc && `[관련된 옛 기억]\n${rc}`].filter(Boolean).join('\n\n') || '(떠오르는 기억 없음)'; };
+    const view = (q) => { const low = q.toLowerCase(); const hit = memLore(p.mem).filter((l) => !l.always && String(l.key || '').split(',').some((k) => k.trim() && low.includes(k.trim().toLowerCase()))).slice(0, 8); const rc = recallOld(p.mem, msgs, keep, q, b, user, '', warnSkip(p)); return [...hit.map((l) => l.content), rc && `[관련된 옛 기억]\n${rc}`].filter(Boolean).join('\n\n') || '(떠오르는 기억 없음)'; };
     say('기억만 보고 답하게 하는 중… (2/3)');
     const an = await ai.chatJson(state.settings, ai.PLAY_QUIZ_ANSWER_SYSTEM, `[늘 아는 기억]\n${cut(base.map((l) => l.content).join('\n\n'), 14000) || '(없음)'}\n\n${quiz.map((x, i) => `### 질문 ${i}\n${x.q}\n이 질문에서 떠오르는 기억:\n${cut(view(x.q), 3500)}`).join('\n\n')}`, { maxTokens: 2000 });
     for (const x of Array.isArray(an.answers) ? an.answers : []) if (quiz[+x.i]) quiz[+x.i].got = String(x.a || '').trim();
@@ -6170,7 +6269,8 @@ function memSheet(p, ctx) {
       (m.facts || []).map((f) => h('div', { style: { margin: '6px 0', paddingBottom: '6px', borderBottom: '1px solid var(--line)' } },
         h('div', { class: 'row', style: { gap: '6px', alignItems: 'center', marginBottom: '3px' } },
           h('select', { style: { width: 'auto', flex: '0 0 auto' }, onchange: async (e) => { f.kind = e.target.value; await save(); } }, Object.entries(FACT_KIND).map(([v, t]) => { const o = h('option', { value: v }, t); if (f.kind === v) o.selected = true; return o; })),
-          h('span', { class: 'hint grow', style: { margin: 0 } }, cw(f.when || '')),
+          h('span', { class: 'hint grow', style: { margin: 0 } }, cw(f.when || '') + (f.done ? ` · ✓ ${f.done}${f.doneWhen ? ' (' + cw(f.doneWhen) + ')' : ''}` : '')),
+          f.done ? h('button', { class: 'btn small', title: '아직 안 끝난 걸로 되돌려요', onclick: async () => { f.done = ''; f.doneAt = 0; await save(); draw(); } }, '↺') : '',
           h('button', { class: 'btn small', title: '잠그면 기록이 덮어쓰거나 지우지 못해요', onclick: async () => { f.locked = !f.locked; await save(); draw(); } }, f.locked ? '🔒' : '🔓'),
           h('button', { class: 'btn small danger', onclick: async () => { m.facts.splice(m.facts.indexOf(f), 1); await save(); draw(); } }, '✕')),
         h('input', { value: f.text, style: { width: '100%' }, onchange: async (e) => { f.text = e.target.value.trim().slice(0, 160); f.src = 'user'; await save(); } }))),
@@ -6443,6 +6543,166 @@ function loreCheckSheet() {
       ? h('div', { class: 'menu' }, issues.map((x) => h('button', { onclick: () => { close(); loreSheet(x.l); } }, h('b', {}, (x.level === 'warn' ? '⚠ ' : 'ℹ ') + x.text))))
       : h('p', {}, '✓ 눈에 띄는 문제는 없어요.'),
     ai_);
+}
+
+// ---------- 🧪 에셋 자동 검사 ----------
+// 빠진 그림·어긋난 의심·도감과 안 맞는 그림을 목록으로 보여 주고, 고른 것을 공방에 다시 그리라고 맡겨요.
+const ACH = { eye: [], probe: null, filter: 'all', sel: new Set() };
+const AC_CATS = { miss: '🕳 빠진 그림', warn: '⚠ 어긋남 의심', info: 'ℹ 참고' };
+function assetHelpers() {
+  const b = state.bot;
+  const itemNames = new Set(((b.items && b.items.list) || []).map((i) => i.name));
+  return { groupIdOf, kindOf, lookOf, picsOf, outfitSlots, stagesOf, stagePics, plain, shotOf, isSkill, isItemImg: (im) => itemNames.has(im.who) };
+}
+async function redrawAssets(fixes) {
+  const b = state.bot;
+  if (!state.settings.podUrl) return toast('⚙ 설정에서 공방 주소를 먼저 넣어 주세요', 5000);
+  await saveNow();
+  let jobsN = 0, imgs = 0; const fails = [];
+  const groups = new Map();
+  for (const f of fixes) {
+    try {
+      if (f.type === 'stage') {
+        const l = personByName(b, f.who, false); const st = l && stagesOf(l).find((x) => x.id === f.stageId);
+        if (!l || !st) { fails.push(`${f.who}(시기를 못 찾음)`); continue; }
+        await drawStage(l, st); jobsN++; imgs += 2; continue;
+      }
+      if (f.type === 'item') {
+        const it = ((b.items && b.items.list) || []).find((x) => x.name === f.name);
+        if (!it) { fails.push(`${f.name}(도감에 없음)`); continue; }
+        await autoDrawItem(b, it, { force: true, replaceAll: !!f.replaceAll, replace: (b.images || []).filter((im) => im.who === it.name && !/\(이전/.test(im.name)).map((im) => im.id) }); jobsN++; imgs++; continue;
+      }
+      if (f.type === 'slot') {
+        const k = `${f.main ? '' : f.who}|${f.outfit}`;
+        const g = groups.get(k) || { who: f.who, main: !!f.main, outfit: f.outfit, scenes: new Set(), replaceBy: {}, tags: new Set() };
+        for (const sh of f.shots) {
+          const sc = sh === 'full' ? '전신' : '기본';
+          g.scenes.add(sc);
+          const ids = ((f.replace || {})[sh]) || [];
+          if (ids.length) g.replaceBy[sc] = [...new Set([...(g.replaceBy[sc] || []), ...ids])];
+        }
+        if (f.tags) g.tags.add(f.tags);
+        groups.set(k, g);
+      }
+    } catch (e) { fails.push(`${f.who || f.name}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+  }
+  for (const g of groups.values()) {
+    try {
+      const target = g.main ? null : personByName(b, g.who, false);
+      if (target === undefined) { fails.push(`${g.who}(로어북에 없음)`); continue; }
+      const look = lookOf(target);
+      const extra = [...g.tags].join(', ');
+      const scenes = gb.SCENES.filter((sc) => g.scenes.has(sc.name)).map((sc) => (extra ? { ...sc, prompt: sc.prompt + ', ' + extra } : sc));
+      const ref = faceRef(b, charName(target), { main: !target });
+      const monster = target && kindOf(target) !== 'person' && artStyleOf(b, 'monster');
+      const r = await gb.startJob(state.settings, { character: charName(target), look, outfit: g.outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: monster || artStyleOf(b, 'portrait'), meta: { bot: b.name, audit: true } });
+      const jobs = (await db.getKv('gbJobs')) || [];
+      jobs.push({ id: r.id, botId: b.id, character: charName(target), main: !target, era: '', outfit: g.outfit, got: [], at: Date.now(), ...(Object.keys(g.replaceBy).length ? { replaceBy: g.replaceBy } : {}) });
+      await db.setKv('gbJobs', jobs);
+      jobsN++; imgs += r.total || scenes.length;
+    } catch (e) { fails.push(`${g.who}(${e.message})`); if (/공방에 닿지|비밀번호|주소/.test(e.message)) break; }
+  }
+  if (jobsN) { pollJobs(); toast(`🎨 공방에 ${imgs}장을 맡겼어요. 다 그려지면 옛 그림은 "(이전)"으로 숨겨져요`, 6000); }
+  if (fails.length) toast('못 맡긴 것: ' + fails.slice(0, 3).join(', '), 7000);
+  return jobsN;
+}
+function assetCheckSheet() {
+  const b = state.bot;
+  let base = scanAssets(b, assetHelpers());
+  let shown = 60;
+  const all = () => [...base, ...(ACH.probe || []), ...ACH.eye];
+  const body = h('div', {});
+  const lines = (list) => list.map((x) => `- ${x.who}: ${x.title}`).join('\n');
+  const openIt = (x) => {
+    if (x.item) return itemSheet(b, x.item, () => {});
+    if (x.person) return profileSheet(x.person);
+    if (x.group === 'person') return lookSheet(null);
+    toast('이 그림은 그림 목록(🖼)에서 이름으로 찾아 주세요', 4000);
+  };
+  const render = () => {
+    const list = all();
+    const count = (lv) => list.filter((x) => x.level === lv).length;
+    const shownList = list.filter((x) => ACH.filter === 'all' || x.level === ACH.filter);
+    const fixable = shownList.filter((x) => x.fix);
+    const picked = list.filter((x) => x.fix && ACH.sel.has(x.id));
+    const byWho = new Map();
+    for (const x of shownList) { const k = x.who || '(이름 없음)'; if (!byWho.has(k)) byWho.set(k, []); byWho.get(k).push(x); }
+    let rowsLeft = shown;
+    const groupEls = [];
+    for (const [who, xs] of byWho) {
+      if (rowsLeft <= 0) break;
+      const part = xs.slice(0, rowsLeft); rowsLeft -= part.length;
+      groupEls.push(h('div', { class: 'acgrp' },
+        h('div', { class: 'achead' }, h('b', {}, (xs[0].group === 'item' ? '📦 ' : xs[0].group === 'other' ? '❔ ' : '👤 ') + who), h('span', { class: 'hint' }, `${xs.length}개`)),
+        part.map((x) => h('div', { class: 'acrow ' + x.level },
+          x.fix ? h('input', { type: 'checkbox', checked: ACH.sel.has(x.id), 'aria-label': '다시 그리기에 넣기', onchange: (e) => { if (e.target.checked) ACH.sel.add(x.id); else ACH.sel.delete(x.id); render(); } }) : h('span', { class: 'acdot' }, x.level === 'miss' ? '🕳' : x.level === 'warn' ? '⚠' : 'ℹ'),
+          h('div', { class: 'grow' }, h('div', { class: 'actitle' }, x.title), x.detail && h('div', { class: 'hint' }, x.detail)),
+          h('button', { class: 'btn small', onclick: () => openIt(x) }, '열기')))));
+    }
+    const eyeSel = h('select', { id: 'acEyeWho' }, [{ n: b.name || '주인공', main: true }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ n: l.name, l }))].filter((x) => picsOf(b, x.l || null).filter((im) => !/\(이전/.test(im.name)).length >= 2).map((x, i) => h('option', { value: x.l ? x.l.name : '' }, x.n)));
+    const probeBtn = h('button', { class: 'btn small' }, ACH.probe ? '🖼 그림 모양 다시 검사' : '🖼 그림 모양도 검사');
+    probeBtn.onclick = async () => {
+      busy(probeBtn, true);
+      try { ACH.probe = await probeImages(b, assetHelpers(), (i, n) => { probeBtn.lastChild.textContent = ` ${i}/${n}`; }); toast(`그림 ${b.images.length}장 모양을 살폈어요 — ${ACH.probe.length}개 걸렸어요`, 4000); }
+      catch (e) { toast(e.message, 5000); }
+      render();
+    };
+    const eyeBtn = h('button', { class: 'btn small ai' }, '👁 이 인물 눈으로 검사');
+    eyeBtn.onclick = async () => {
+      const name = eyeSel.value; const l = name ? personByName(b, name, false) : null;
+      if (name && !l) return toast('인물을 못 찾았어요');
+      busy(eyeBtn, true);
+      try { const n = await eyeCheck(b, l, name || (b.name || '주인공')); toast(n ? `👁 어긋난 그림 ${n}개를 찾았어요` : '👁 어긋난 그림이 없어요 ✓', 5000); }
+      catch (e) { toast(e.message, 8000); }
+      render();
+    };
+    const go = h('button', { class: 'btn primary', style: { flex: '1' }, disabled: !picked.length }, picked.length ? `🎨 고른 ${picked.length}개 다시 그리기` : '🎨 다시 그릴 걸 골라 주세요');
+    go.onclick = async () => { busy(go, true); const n = await redrawAssets(picked.map((x) => x.fix)); if (n) { for (const x of picked) ACH.sel.delete(x.id); } render(); };
+    body.replaceChildren(h('div', {},
+      h('div', { class: 'acsum' },
+        [['all', `전체 ${list.length}`], ['miss', `🕳 빠짐 ${count('miss')}`], ['warn', `⚠ 의심 ${count('warn')}`], ['info', `ℹ 참고 ${count('info')}`]].map(([k, t]) => h('button', { class: 'acchip' + (ACH.filter === k ? ' on' : ''), onclick: () => { ACH.filter = k; shown = 60; render(); } }, t))),
+      !list.length && h('p', { class: 'ok' }, '✓ 눈에 띄는 문제가 없어요. 아래 "그림 모양"·"눈으로 검사"도 해 보세요.'),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '8px 0' } },
+        fixable.length ? h('button', { class: 'btn small', onclick: () => { const allOn = fixable.every((x) => ACH.sel.has(x.id)); for (const x of fixable) { if (allOn) ACH.sel.delete(x.id); else ACH.sel.add(x.id); } render(); } }, fixable.every((x) => ACH.sel.has(x.id)) ? '선택 풀기' : `다시 그릴 수 있는 ${fixable.length}개 모두 고르기`) : null,
+        h('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(`[에셋 검사 — ${b.name || '봇'}]\n` + lines(shownList)).then(() => toast('목록을 복사했어요. Claude에게 붙여 넣어 고쳐 달라고 할 수 있어요'), () => toast('복사하지 못했어요')); } }, '📋 목록 복사')),
+      groupEls,
+      byWho.size && [...byWho.values()].flat().length > shown ? h('button', { class: 'btn', style: { width: '100%', margin: '8px 0' }, onclick: () => { shown += 60; render(); } }, '더 보기') : null,
+      h('div', { class: 'card', style: { marginTop: '10px' } },
+        h('b', {}, '더 자세히 검사'),
+        h('p', { class: 'hint' }, '🖼 그림 모양: 검은 띠·빈 그림·가로로 넓은 전신을 찾아요 (AI 안 써요, 몇 초). 👁 눈으로 검사: 구독 Claude가 한 인물의 그림을 모아 보고 얼굴·옷이 같은지 봐요 (그림 2장 이상인 인물만).'),
+        h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, probeBtn, eyeSel, eyeBtn)),
+      h('div', { class: 'row', style: { gap: '8px', marginTop: '10px' } }, go, h('button', { class: 'btn', onclick: () => { base = scanAssets(b, assetHelpers()); ACH.probe = null; ACH.eye = []; ACH.sel.clear(); render(); toast('다시 검사했어요'); } }, '🔄')),
+      h('p', { class: 'hint' }, '다시 그리면 새 그림이 들어온 뒤에 옛 그림은 "(이전)"이 붙어 숨겨져요 (지우지 않아요). 공방(런팟)이 켜져 있어야 해요.')));
+  };
+  sheet('🧪 에셋 자동 검사', body);
+  ACH.sel.clear(); ACH.probe = null; ACH.eye = [];
+  render();
+}
+// 👁 한 인물의 그림들을 번호 붙여 한 장으로 모아 Claude가 보게 해요
+async function eyeCheck(b, l, name) {
+  const v = await ai.visionCheck(state.settings);
+  if (!v.ok) throw new Error('👁 지금은 못 써요: ' + v.why);
+  const sl = outfitSlots(b, l);
+  const rows = [sl.base, sl.battle, ...sl.extra].filter(Boolean);
+  const pics = []; // {im, label}
+  for (const r of rows) { if (r.face) pics.push({ im: r.face, label: `${r.name} 얼굴` }); if (r.full) pics.push({ im: r.full, label: `${r.name} 전신` }); }
+  const list = pics.slice(0, 8);
+  if (list.length < 2) throw new Error('그림이 2장 이상 있어야 해요');
+  const sheetBlob = await contactSheet(list.map((x) => x.im));
+  const small = await ib.shrinkImage(sheetBlob, 1400);
+  const type = (small.blob && small.blob.type) || 'image/jpeg';
+  const b64 = b64u8(new Uint8Array(await small.blob.arrayBuffer()));
+  const look = lookOf(l);
+  const brief = `인물: ${name}\n외형 태그: ${look.appearance || '(없음)'}\n옷차림: ${(look.outfits || []).map((o) => `${o.name}=${clip(o.tags, 100)}`).join(' / ')}\n설명: ${clip(l ? plain(l.content) : (b.description || ''), 900)}\n\n그림 목록:\n${list.map((x, i) => `${i + 1}. ${x.label} (파일 이름 ${x.im.name})`).join('\n')}`;
+  const j = await ai.chatJson(state.settings, ai.ASSET_REVIEW_SYSTEM, brief, { maxTokens: 900, images: [{ type, b64 }] });
+  ACH.eye = ACH.eye.filter((x) => x.who !== name);
+  const issues = (Array.isArray(j.issues) ? j.issues : []).filter((i) => i && i.problem && list[Number(i.n) - 1]);
+  for (const i of issues.slice(0, 6)) {
+    const it = list[Number(i.n) - 1]; const shot = shotOf(it.im) === 'full' ? 'full' : 'face';
+    ACH.eye.push({ id: 'e' + Math.random().toString(36).slice(2, 8), who: name, person: l, group: 'person', level: 'warn', cat: 'eye', title: `👁 ${it.label} (${i.n}번): ${clip(i.problem, 120)}`, detail: j.summary ? clip(j.summary, 140) : '', fix: { type: 'slot', who: name, main: !l, outfit: it.im.outfit || it.label.replace(/ (얼굴|전신)$/, ''), shots: [shot], replace: { [shot]: [it.im.id] }, tags: String(i.fix_tags || '').slice(0, 160) } });
+  }
+  if (!issues.length) ACH.eye.push({ id: 'e' + Math.random().toString(36).slice(2, 8), who: name, person: l, group: 'person', level: 'info', cat: 'eye', title: `👁 ${name}: 눈으로 봐도 어긋난 곳이 없어요 (${list.length}장)`, detail: j.summary ? clip(j.summary, 140) : '' });
+  return issues.length;
 }
 
 // ---------- 🎨 모든 인물 한 번에 그리기 ----------
@@ -8205,25 +8465,27 @@ function tokenSheet() {
 
 // ---------- 🎨 새로 생기면 공방에서 그림 자동 ----------
 const autoDrawOn = () => !!state.settings.autoDraw && !!state.settings.podUrl;
-async function autoDrawItem(b, it) {
-  if (!autoDrawOn()) return;
+async function autoDrawItem(b, it, extra = {}) {
+  if (!autoDrawOn() && !(extra.force && state.settings.podUrl)) return;
+  const prevLook = it.look;
   try {
+    if (extra.replaceAll) it.look = null; // 태그를 설명에 맞게 새로 뽑아요 (실패하면 옛 태그로 돌려놔요)
     let tags = it.look && it.look.appearance;
     if (!tags) {
       const j = await ai.chatJson(state.settings, ai.ITEM_LOOK_SYSTEM, `${itemType(it)}: ${it.name}\n효과: ${it.effect || ''}\n설명: ${it.desc || ''}`, { maxTokens: 600 });
       tags = String(j.tags || '').trim();
-      if (!tags) return;
+      if (!tags) { it.look = prevLook; return; }
       it.look = { appearance: tags, outfits: [{ name: '기본', tags: '' }] };
       touch();
     }
     const scene = { name: '그림', prompt: isSkill(it) ? 'no humans, magic, glowing, dynamic effect, simple background' : 'no humans, object focus, still life, detailed, simple background' };
     const r = await gb.startJob(state.settings, { character: it.name, look: it.look, outfit: '기본', scenes: [scene], meta: { bot: b.name, item: it.name } });
     const jobs = (await db.getKv('gbJobs')) || [];
-    jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true });
+    jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true, ...(extra.replace && extra.replace.length ? { replaceBy: { '그림': extra.replace } } : {}) });
     await db.setKv('gbJobs', jobs);
     pollJobs();
     toast(`🎨 "${it.name}" 그림을 공방에 맡겼어요`);
-  } catch (e) { toast('자동 그림: ' + e.message, 5000); }
+  } catch (e) { if (!it.look && extra.replaceAll) it.look = prevLook; toast('자동 그림: ' + e.message, 5000); }
 }
 async function autoDrawPeople(b, people) {
   if (!autoDrawOn() || !people.length) return;
@@ -8247,6 +8509,20 @@ function themeCard() {
   draw();
   return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '🌙 화면 밝기'), seg,
     h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '자동은 폰·PC의 다크 모드 설정을 따라가요. ▶ 플레이 화면은 늘 어두워요.'));
+}
+
+// ✨ 연출(지도 균열 번짐·카드 빛) 켜고 끄기. 기기마다 기억해요
+function fxCard() {
+  const on = () => { try { return localStorage.getItem('gbFx') !== '0'; } catch { return true; } };
+  const seg = h('div', { class: 'seg', style: { width: 'fit-content' } });
+  const draw = () => seg.replaceChildren(...[[true, '✨ 켜기'], [false, '끄기']].map(([k, t]) => h('button', { class: on() === k ? 'on' : '', onclick: () => {
+    try { localStorage.setItem('gbFx', k ? '1' : '0'); } catch {}
+    document.documentElement.dataset.fx = k ? 'on' : 'off';
+    draw();
+  } }, t)));
+  draw();
+  return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '✨ 화면 연출'), seg,
+    h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '카드의 등급·각성 단계 빛, 지도의 균열 번짐·봉인석 깨짐 효과예요. 끄면 정적인 모양으로만 보여요.'));
 }
 
 function settingsSheet() {
@@ -8324,6 +8600,7 @@ function settingsSheet() {
   sheet('설정',
     h('p', { class: 'hint', style: { textAlign: 'right', margin: '0 0 6px' } }, '앱 버전 ' + APP_VERSION),
     themeCard(),
+    fxCard(),
     h('div', { class: 'card' },
       h('b', {}, 'AI 연결 · 선택'),
       h('p', { class: 'hint' }, 'AI 초안·다듬기·시험 대화를 쓸 때만 필요해요. 안 넣어도 직접 만들고 저장하는 건 다 돼요.'),
