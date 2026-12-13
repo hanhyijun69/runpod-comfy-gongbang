@@ -1030,7 +1030,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const isPerson = !!l && kindOf(l) === 'person';
   const nowBar = h('div', { class: 'wk-stages' });
   const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
-    h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}` }, top.rowName.slice(0, 3)) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
+    h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}`, style: { fontSize: Math.max(11, 18 - Math.max(0, [...top.rowName].length - 3) * 0.9).toFixed(1) + 'px' } }, top.rowName) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     nowBar, photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
       h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
