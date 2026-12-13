@@ -4191,6 +4191,8 @@ async function playScreen(p, fresh) {
     if (/scrubs|nurse|stethoscope/.test(t) && !/school uniform|sailor/.test(t)) out.push(sailor);
     if (/camouflage|fatigues|military uniform|tactical vest|soldier/.test(t) && !/school uniform|sailor/.test(t)) out.push('school uniform, sailor uniform');
     if (/coveralls|work clothes|jumpsuit/.test(t) && !/school uniform|sailor/.test(t)) out.push('school uniform, sailor uniform');
+    // 사람 + 괴물이 한 그림이면 한 몸으로 합쳐지는 사고(체육관 장면)를 막아요
+    if (/\b(monster|creature|beast|claw(ed)?|fangs|tentacles?|reverse-bent|wolf|demon)\b/.test(t) && /\b(1girl|1boy|girl|boy|child|man|woman)\b/.test(t)) out.push('fusion, merged body, hybrid, human-monster hybrid, centaur, girl with monster legs, girl with animal legs, claws on her body, fur on her body, monster body attached to person');
     return out.join(', ');
   };
   const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
