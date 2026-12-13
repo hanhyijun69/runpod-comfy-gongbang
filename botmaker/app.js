@@ -1696,6 +1696,10 @@ const ILLUST_GUIDE_BASE = `[찐빠 방지 기본 문구]
 - 괴물이 핵심인 장면은 괴물을 크게 가운데에, 사람은 작게.
 - 한 사람이 손에 든 것은 글에 나온 것만, 하나씩.
 - 시간·장소는 글 맨 앞 [시기][장소] 그대로.
+- 인원수는 글 그대로: 한 명이면 한 명(solo), 여럿이면 각자 머리색·옷 색을 다르게. 군중은 멀리 흐리게만, 큰 얼굴로 끼어들지 못하게.
+- 무기는 글에 나온 것만 한 사람에 하나씩, 어느 손인지. 총·창·칼 모두 두 자루로 그리지 마. 헬멧을 쓴 사람은 머리카락이 삐져나오지 않게.
+- 낮이면 daytime·bright sunlight, 밤이면 night·dark sky 하나만. 실내·실외도 하나만.
+- 동물은 네 발 짐승으로(사람 귀 소녀로 그리지 마), 사물은 사람 없이. 아이와 어른이 같이 나오면 키 차이를 분명히(아이는 어른 허리쯤).
 - 사람과 괴물이 같이 나오면 둘을 따로 그려: 사람은 앞쪽 한쪽, 괴물은 반대쪽 멀리, 사이에 빈 공간. 괴물 다리·털·발톱 태그는 사람에게 붙이지 마. 가능하면 괴물도 한 명으로 세어 칸을 나눠 그려.
 - 자세는 태그로 정확히: 공중에 뜬 = mid-air, feet off the ground, 바닥에 그림자. 뛰어오름 = leaping, airborne. 굳음 = frozen mid-motion. 기어감 = crawling on all fours.
 - 합체 방지 네거티브: fusion, merged body, hybrid, human-monster hybrid, centaur, extra limbs, overlapping bodies.
@@ -4197,6 +4201,24 @@ async function playScreen(p, fresh) {
     if (/coveralls|work clothes|jumpsuit/.test(t) && !/school uniform|sailor/.test(t)) out.push('school uniform, sailor uniform');
     // 사람 + 괴물이 한 그림이면 한 몸으로 합쳐지는 사고(체육관 장면)를 막아요
     if (/\b(monster|creature|beast|claw(ed)?|fangs|tentacles?|reverse-bent|wolf|demon)\b/.test(t) && /\b(1girl|1boy|girl|boy|child|man|woman)\b/.test(t)) out.push('fusion, merged body, hybrid, human-monster hybrid, centaur, girl with monster legs, girl with animal legs, claws on her body, fur on her body, monster body attached to person');
+    // 무기: 한 자루여야 하는데 두 자루로 그려지는 사고 (글에 두 자루라고 적히면 막지 않아요)
+    if (/\b(sword|greatsword|katana|blade|spear|staff|pistol|gun|rifle|axe|bokken|dagger)\b/.test(t) && !/\b(two|dual|pair|twin|2)\b/.test(t)) out.push('two swords, dual wielding, extra weapons, extra hands');
+    // 투구·헬멧: 머리카락·포니테일이 삐져나옴
+    if (/\b(helmet|helm|visor|full-face)\b/.test(t) && !/\b(bare head|no helmet|helmet off|helmet in hand)\b/.test(t)) out.push('hair, ponytail, long hair, plume, hair coming out of helmet');
+    // 아이·노인 체형
+    if (/\b(child|little girl|little boy|kid|toddler)\b/.test(t) && !/\b(adult|woman|man|mother|father|teacher)\s*$/.test(t)) out.push('mature, adult body, tall, large breasts, muscular');
+    if (/\b(elderly|old man|old woman|grandfather|grandmother|old age)\b/.test(t)) out.push('young face, youthful, smooth skin');
+    // 낮·밤
+    const night = /\b(night|moonlight|midnight|dark sky)\b/.test(t), day = /\b(daytime|sunlight|bright sunlight|noon|morning)\b/.test(t);
+    if (night && !day) out.push('daytime, bright sunlight, blue sky'); else if (day && !night && !/\b(sunset|evening|dusk|dawn)\b/.test(t)) out.push('night, dark sky, moonlight');
+    // 실내·실외
+    if (/\bindoors\b/.test(t) && !/\boutdoors\b/.test(t)) out.push('outdoors, sky, clouds'); else if (/\boutdoors\b/.test(t) && !/\bindoors\b/.test(t)) out.push('indoors, ceiling');
+    // 동물·사물이 사람으로 그려짐
+    if (/\b(dog|cat|poodle|puppy|kitten|bird|horse|rabbit|fox)\b/.test(t) && !/\b(ears|kemonomimi|catgirl|furry)\b/.test(t)) out.push('furry, kemonomimi, animal ears, animal girl, anthro, animal person');
+    // 인원수: 한 명인데 여럿 / 여럿인데 한 얼굴 복제
+    const ones = (t.match(/\b1(girl|boy)\b/g) || []).length;
+    if (ones === 1 && !/\b([2-9])(girls|boys|people|others?)\b|\bmultiple\b|\bcrowd\b/.test(t)) out.push('2girls, multiple girls, multiple boys, extra people, clone');
+    else if (ones >= 2) out.push('same face, clone, twins, identical faces, mixed clothes');
     return out.join(', ');
   };
   const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
