@@ -47,6 +47,8 @@ import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
 import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM } from './worldmap.js';
+ai.setRole('side', GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, gb.LOOK_SYSTEM, ib.ERA_LOOK_SYSTEM);
+ai.setRole('light', ib.PLACE_SYSTEM);
 
 // ---------- 작은 도구 ----------
 function h(tag, props = {}, ...kids) {
@@ -199,6 +201,24 @@ function touch() {
 async function saveNow() {
   clearTimeout(saveTimer);
   if (state.bot) { await db.putBot(state.bot); cloudPushSoon(state.bot.id); }
+}
+
+// ⚙ 일의 무게에 맞는 모델: 본 이야기는 가장 좋은 모델, 보조 작업은 더 빠른 모델 (Claude 구독일 때)
+function roleModelBox(s) {
+  const pick = (role) => {
+    const cur = () => { const v = (s.subModels || {})[role]; return v === undefined ? ai.SUB_MODEL_DEFAULT[role] : v; };
+    const opts = [['same', '본 이야기와 같게'], ['opus', 'Opus (가장 좋음)'], ['sonnet', 'Sonnet (빠름)'], ['haiku', 'Haiku (가장 빠름)']];
+    const known = opts.some(([k]) => k === cur());
+    const sel = h('select', { onchange: (e) => { (s.subModels ||= {})[role] = e.target.value; saveSettings(); } },
+      opts.map(([k, t]) => h('option', { value: k, selected: cur() === k }, t)), !known && h('option', { value: cur(), selected: true }, cur()));
+    return h('div', { style: { margin: '8px 0' } }, h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' } }, h('b', { class: 'grow' }, ai.ROLES[role].name), sel),
+      h('div', { class: 'hint', style: { margin: '2px 0 0' } }, ai.ROLES[role].what));
+  };
+  return h('details', { style: { marginTop: '10px' }, open: true },
+    h('summary', {}, '일마다 알맞은 모델 쓰기 (Claude 구독)'),
+    h('p', { class: 'hint' }, '이야기 답은 위의 본 이야기 모델이 쓰고, 뒤에서 도는 일은 더 빠른 모델이 맡아요. 그만큼 빨라지고 구독 사용량도 아껴요.'),
+    h('div', { style: { margin: '8px 0' } }, h('b', {}, ai.ROLES.main.name), h('div', { class: 'hint', style: { margin: '2px 0 0' } }, ai.ROLES.main.what)),
+    pick('side'), pick('light'));
 }
 
 // ---------- ☁️ 클라우드 저장: 폰·PC·Claude가 같은 봇을 봐요 ----------
@@ -5427,7 +5447,7 @@ function settingsSheet() {
   const test = h('button', { class: 'btn ai', style: { marginTop: '12px', width: '100%' } }, '연결 시험');
   test.onclick = async () => {
     busy(test, true);
-    try { const r = await ai.chat(s, '짧게 답해.', '안녕? 한 문장으로 인사해 줘.', { maxTokens: 200 }); toast('연결됨: ' + r.slice(0, 60), 5000); }
+    try { const r = await ai.chat(s, '짧게 답해.', '안녕? 한 문장으로 인사해 줘.', { maxTokens: 200, role: 'light' }); toast('연결됨: ' + r.slice(0, 60), 5000); }
     catch (e) { toast(e.message, 7000); }
     busy(test, false, '연결 시험');
   };
@@ -5454,8 +5474,9 @@ function settingsSheet() {
   const subBox = h('div', {},
     h('p', { class: 'hint' }, '내 PC에 깔린 공식 Claude Code나 Codex가 내 구독으로 글을 써요. 그 PC에서 연결 프로그램을 켜 둔 동안, 그 PC의 브라우저에서만 돼요. 폰에서는 Vertex를 쓰세요.'),
     engSeg,
-    h('label', { class: 'f' }, '모델', h('small', {}, ' · 비워 두면 기본 모델. 예) opus, sonnet / gpt-5.5')),
-    h('input', { type: 'text', value: s.subModel || '', placeholder: '비워 두면 기본', oninput: (e) => { s.subModel = e.target.value; saveSettings(); } }),
+    h('label', { class: 'f' }, '본 이야기 모델', h('small', {}, ' · 비워 두면 기본 모델. 예) opus, sonnet / gpt-5.5')),
+    h('input', { type: 'text', value: s.subModel || '', placeholder: '비워 두면 기본 (Claude Code가 고른 가장 좋은 모델)', oninput: (e) => { s.subModel = e.target.value; saveSettings(); } }),
+    roleModelBox(s),
     h('details', { style: { marginTop: '10px' } },
       h('summary', {}, '처음 한 번만: PC 준비하기'),
       h('ol', { class: 'hint', style: { paddingLeft: '18px' } },
