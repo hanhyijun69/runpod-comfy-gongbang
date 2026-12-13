@@ -43,6 +43,7 @@ import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip, PLAY_STYLE_DEFAULT, colorCss, styleOf } from './card.js';
 import * as ai from './ai.js';
+import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
@@ -541,6 +542,7 @@ function cardView() {
         h('div', { class: 'avatar', onclick: () => imagesSheet() }, icon ? h('img', { src: blobUrl(icon), alt: '' }) : '그림'),
         h('div', { class: 'grow' }, fcard('description', '설명'))),
       fcard('personality', '성격 요약'), fcard('scenario', '상황 설정'),
+      h('div', { class: 'fcard', onclick: () => calSheet() }, h('div', { class: 'fl' }, '📅 이야기 시작 날짜'), h('div', { class: 'fv' + (K.calOf(b) ? '' : ' none') }, K.calOf(b) ? `D+0 = ${K.fmtWhen(K.calOf(b), `D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}` : '아직 안 정했어요 · 정하면 연표·플레이에 \"2015년 3월 12일\"처럼 달력 날짜가 보여요')),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => lookSheet(null) }, '🎨 외형·의상 · 공방에서 그리기'))),
     !q && show('greet') && sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small ai', onclick: greetingsGenSheet }, '✨ 여러 개 뽑기')),
@@ -1040,13 +1042,13 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
       for (const t of (m.trail || {})[name] || []) { const x = gAt(t.where); if (x && !(trail.length && trail[trail.length - 1].lat === x.lat && trail[trail.length - 1].lng === x.lng)) trail.push({ lat: x.lat, lng: x.lng, world: x.world, where: t.where, when: t.when }); }
       out.push({ id: 'P:' + name, kind: 'person', name, img: mapImgOf(b, name), geo: gAt(c.where, name), where: c.where || '', sub: c.depth || '',
         state: DEAD_RE.test(c.state || '') ? 'dead' : HURT_RE.test(c.state || '') ? 'hurt' : '', trail,
-        lines: [['🎯 하는 일', c.doing], ['🩹 상태', c.state], ['👕 옷차림', lk.outfit && lk.outfit.ko], ['⚡ 변신·전투', lk.form && lk.form.ko], ['🕰 마지막', c.when]],
+        lines: [['🎯 하는 일', c.doing], ['🩹 상태', c.state], ['👕 옷차림', lk.outfit && lk.outfit.ko], ['⚡ 변신·전투', lk.form && lk.form.ko], ['🕰 마지막', cw(c.when)]],
         actions: onCast ? [{ label: '👥 근황 전체', fn: () => onCast(name) }] : [] });
     }
     for (const [name, s] of Object.entries(m.sites || {})) {
       const kind = SITE_KINDS.includes(s.kind) ? s.kind : 'event';
       out.push({ id: 'S:' + name, kind, name, img: kind === 'danger' ? mapImgOf(b, name) : '', geo: gAt(s.where), where: s.where || '', sub: [SITE_SUB[kind], s.state].filter(Boolean).join(' · '),
-        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', s.when]] });
+        dim: /닫힘|닫혔|소멸|토벌|정리됨|끝남|사라짐/.test(s.state || ''), lines: [['📝 무슨 일', s.note], ['🕰 언제', cw(s.when)]] });
     }
     // 봇 설정에 있는 장소·균열·출몰지도 같이 (인물 거점은 빼요: 이야기 속 지금 위치가 따로 있어요)
     const names = new Set(out.map((x) => x.name));
@@ -1202,6 +1204,8 @@ function activitySheet() {
     rows.length ? h('div', { class: 'actlog' }, rows.map((r) => h('div', { class: 'act ' + r.kind }, h('span', { class: 'when' }, tm(r.t)), h('span', {}, (r.task ? `[${r.task}] ` : '') + r.text))))
       : h('p', { class: 'hint' }, '아직 기록이 없어요.'));
 }
+// 📅 이야기 달력: 설정에서 시작 날짜를 정하면 "D+3 밤" 이 "2015년 3월 15일(일) 밤" 으로 보여요
+const cw = (w, o) => K.fmtWhen(K.calOf(state.bot), w, o);
 const FIELDS = { name: '이름', description: '설명', personality: '성격 요약', scenario: '상황 설정', first_mes: '첫 메시지', mes_example: '대화 예시', system_prompt: '시스템 프롬프트', post_history_instructions: '마지막 지시', creator_notes: '제작자 메모' };
 const HINTS = { description: '외모·성격·말투·배경·관계. {{char}}·{{user}} 쓸 수 있어요', mes_example: '<START>로 나눠요', system_prompt: '비우면 리스 기본값', creator_notes: '봇 소개글' };
 
@@ -1333,6 +1337,30 @@ function groupSheet(g) {
         b.lore.splice(b.lore.indexOf(l), 1); touch(); close();
       } }, '묶음 지우기')),
   );
+  onClose(redraw);
+}
+
+// 📅 이야기 시작 날짜: D+0 이 언제인지 정해요. 이 날짜로 모든 D+n 이 달력 날짜로 바뀌어 보여요
+function calSheet() {
+  const b = state.bot;
+  b.calendar = { ...K.DEFAULT_CAL, ...(b.calendar || {}) };
+  const c = b.calendar;
+  const prev = h('div', { class: 'hint', style: { margin: '8px 0' } });
+  const sched = h('div', {});
+  const paint = () => {
+    const cc = K.calOf(b);
+    const sc = cc ? scheduleOf(b) : [];
+    sched.replaceChildren(...(sc.length ? [h('h3', {}, `📌 설정에 적힌 앞날 일정 ${sc.length}개`), h('p', { class: 'hint' }, '로어북·상황 설정에 "D+n"으로 적힌 앞으로의 큰 사건이에요. 플레이 중 그날이 되기 전에는 먼저 일어나지 않게 지켜져요.'), ...sc.slice(0, 60).map((x) => h('div', { class: 'hint', style: { margin: '4px 0' } }, h('b', {}, K.fmtDay(cc, x.day)), ` (D+${x.day}) · ${x.who ? x.who + ' — ' : ''}${x.text}`))] : []));
+    prev.replaceChildren(cc ? h('div', {}, h('b', {}, `D+0 = ${K.fmtWhen(cc, `D+0 ${K.clock(cc.hour, cc.minute)}`, { keepD: false })}`), h('div', {}, `D+10 = ${K.fmtDay(cc, 10)} · D+100 = ${K.fmtDay(cc, 100)} · D+365 = ${K.fmtDay(cc, 365)}`)) : '꺼져 있어요. 켜면 아래 날짜가 D+0 이 돼요.');
+  };
+  const num = (key, label, min, max, w = '70px') => h('label', { class: 'f', style: { display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '8px' } }, h('input', { type: 'number', min, max, value: c[key], style: { width: w }, oninput: (e) => { c[key] = +e.target.value; touch(); paint(); } }), label);
+  sheet('📅 이야기 시작 날짜',
+    h('p', { class: 'hint' }, '이야기가 시작하는 날(D+0)이 달력으로 언제인지 정해요. 정하면 연표·플레이·이야기 기록·위키·사건 기록에 "2015년 3월 15일(일) 밤"처럼 보이고, 플레이 중 Claude도 지금 날짜·요일·계절·밤낮·인물 나이를 이 달력으로 지켜요. 설정에 적힌 D+n 글자는 그대로 두고 달력 날짜만 덧붙여요.'),
+    h('label', { class: 'f', style: { display: 'flex', gap: '8px', alignItems: 'center' } }, h('input', { type: 'checkbox', checked: !!c.on, onchange: (e) => { c.on = e.target.checked; touch(); paint(); } }), '달력 날짜 쓰기'),
+    h('div', { style: { margin: '8px 0' } }, num('year', '년', 1, 9999, '84px'), num('month', '월', 1, 12), num('day', '일', 1, 31), num('hour', '시', 0, 23), num('minute', '분', 0, 59)),
+    h('p', { class: 'hint' }, 'D+n 은 "시작한 날로부터 n번째 날"이에요. 몇 시에 시작했든 다음 날 0시가 되면 D+1이에요.'),
+    prev, sched);
+  paint();
   onClose(redraw);
 }
 
@@ -2522,7 +2550,38 @@ function scheduleLore(mem, b) {
   const today = dayOf(mem.when); if (today == null) return [];
   const up = scheduleOf(b).filter((s) => s.day > today).slice(0, 4);
   if (!up.length) return [];
-  return [{ name: '📅 앞날 일정', always: true, order: 860, content: `[설정에 적힌 앞날 일정 — 지금 이야기는 D+${today} 무렵이야. 아래는 아직 오지 않은 일이니 그날이 되기 전에 앞당겨 일어나게 하지 말고, 그날이 가까워지면 조짐만 자연스럽게 깔아 둬]\n${up.map((s) => `- D+${s.day}: ${s.text}`).join('\n')}` }];
+  const c = K.calOf(b);
+  return [{ name: '📅 앞날 일정', always: true, order: 860, content: `[설정에 적힌 앞날 일정 — 지금 이야기는 D+${today} 무렵이야. 아래는 아직 오지 않은 일이니 그날이 되기 전에 앞당겨 일어나게 하지 말고, 그날이 가까워지면 조짐만 자연스럽게 깔아 둬]\n${up.map((s) => `- D+${s.day}${c ? ` = ${K.fmtDay(c, s.day)}` : ''}: ${s.text}`).join('\n')}` }];
+}
+// 🕰 이야기 속 시계: 시작 날짜를 정한 봇은 지금 날짜·요일·계절·밤낮과 인물 나이를 달력으로 지키게 매 답 프롬프트에 넣어요 (AI 호출 없음)
+function clockLore(mem, b, query = '') {
+  const c = K.calOf(b); if (!c) return [];
+  const start = K.fmtWhen(c, `D+0 ${K.clock(c.hour, c.minute)}`, { keepD: false });
+  const p = K.parseWhen(mem.when);
+  const now = p.day == null ? '' : K.clockBrief(c, mem.when);
+  const low = String(query).toLowerCase();
+  const ages = [];
+  for (const l of b.lore || []) {
+    if (!l || groupIdOf(l) || kindOf(l) !== 'person') continue;
+    const names = [l.name, ...(l.keys || [])].filter((k) => k && String(k).length > 1);
+    const recent = (mem.cast || {})[l.name] && (mem.cast[l.name].at || 0) >= ((mem.recordedTo || 0) - 20);
+    if (!recent && !names.some((k) => low.includes(String(k).toLowerCase()))) continue;
+    const a = K.ageNow(c, plain(l.content || ''), p.day || 0); if (!a) continue;
+    ages.push(a.age < 0 ? `${l.name}: 아직 태어나기 전(${a.born}년생)` : `${l.name}: 지금 만 ${a.age}세 가량(${a.born}년생${a.start !== a.age ? ', 시작 때 ' + a.start + '세' : ''})`);
+    if (ages.length >= 8) break;
+  }
+  const body = [
+    `이야기 시작(D+0)은 ${start}이야. 설정·기록에 적힌 "D+n"은 시작한 날로부터 n번째 달력 날이야 (D+1 = ${K.fmtDay(c, 1)}).`,
+    now ? `지금 이야기 속 시각: ${now}.` : '지금 이야기 속 시각은 아직 기록되지 않았어. 첫 장면은 시작 시각에서 이어 가.',
+    '시간 지키기:',
+    '- 시간은 앞으로만 흐르고, 장면이 이어지면 시각도 이어져. 한 장면이 길면 밤→새벽→아침처럼 자연스럽게 흘러가게 쓰고, 날짜나 시간대가 바뀌는 장면(자고 일어남, 며칠 뒤, 이동 등)은 글에 한 줄로 분명히 드러내 줘.',
+    '- 밤낮·요일·계절·날씨에 맞게 써 (해가 진 시각에 밝은 햇빛, 평일 낮에 한적한 출근길 같은 어긋남 금지). 상점·관공서·교통 같은 일상은 요일과 시각을 따라.',
+    '- 인물 나이는 달력으로 계산해. 몇 해가 흐르면 나이를 한 살씩 더하고 생일·기념일도 지나가게 해.',
+    '- 회상이 아닌 이상 이미 지나간 날짜로 되돌아가지 마.',
+    `- 이야기 속 지금은 ${p.day == null ? c.year : K.ymdOf(c, p.day).y}년이야. 뉴스·기사·게시판·간판·달력·자막에 나오는 연도, "올해/작년/내년", 수능 학년도, 시대 유행·물건·기술·가격·정치·사회 분위기는 모두 이 시기 기준으로 써. 이보다 뒤의 연도나 그 뒤에 생긴 것(예: 2015년이면 2020년대 앱·기기·사건)은 나오면 안 돼. 설정에 이 세계만의 일이 따로 적혀 있으면 그 설정이 우선이야.`,
+    ages.length ? `지금 장면에 나올 만한 인물의 나이:\n${ages.map((x) => '- ' + x).join('\n')}` : '',
+  ].filter(Boolean).join('\n');
+  return [{ name: '🕰 이야기 속 시계', always: true, order: 865, content: `[이야기 속 달력과 시간]\n${body}` }];
 }
 // 기억 → 채팅 로어북 항목
 function memLore(mem, recall = '', extra = []) {
@@ -2604,7 +2663,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
     (mem.facts || []).length && `확정된 사실(이미 적힌 것 · facts에 다시 적지 마):\n${mem.facts.slice(-60).map((f) => `- [${FACT_KIND[f.kind] || '기타'}] ${f.text}`).join('\n')}`,
     (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean).slice(-30).join('\n')}`,
-    mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
+    mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
+    K.calOf(b) && `이야기 달력: D+0 = ${cw(`D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}. 이번 기록의 "when"은 반드시 "D+n HH:MM" 형식(24시간, 예: "D+3 20:10")으로 적어 — 대화 속 마지막 장면의 시각이야. 시각이 글에 안 나오면 분위기(밤·낮)와 앞 시점에서 가장 그럴듯하게 추정해. 시점은 앞 시점보다 앞서면 안 돼(회상 장면은 제외).`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
@@ -2663,7 +2723,9 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   }
   mem.eventAt ||= []; mem.eventWhen ||= [];
   // 🗓 세계 연표: 사건마다 이야기 속 시점을 같이 적어 둬요
-  const when = String(j.when || '').trim().slice(0, 30);
+  let when = String(j.when || '').trim().slice(0, 30);
+  // 달력을 쓰는 봇은 시점이 뒤로 가면(회상 제외) 예전 시점을 지켜요
+  if (when && K.calOf(b)) { const a = K.whenMin(when), o = K.whenMin(mem.when); if (a != null && o != null && a < o - 30) when = ''; }
   if (when) mem.when = when;
   mem.eventWhen ||= [];
   for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || ''; }
@@ -2977,7 +3039,7 @@ async function playScreen(p, fresh) {
     const rels = Object.values(m.rels || {}).filter((r) => r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 2);
     const line = (t) => h('div', { style: { margin: '2px 0' } }, t);
     recapEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
-      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `📅 지난 이야기${m.when ? ` · 지금은 ${m.when}` : ''}`), h('button', { class: 'btn small', onclick: () => recapEl.replaceChildren() }, '✕')),
+      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `📅 지난 이야기${m.when ? ` · 지금은 ${cw(m.when)}` : ''}`), h('button', { class: 'btn small', onclick: () => recapEl.replaceChildren() }, '✕')),
       m.now ? line(clip(m.now, 220)) : '',
       m.events.length ? line('최근: ' + m.events.slice(-3).map((e) => clip(e, 50)).join(' → ')) : '',
       recent.length ? line('근황: ' + recent.map(([nm, c]) => `${nm}(${[c.where, c.state].filter(Boolean).join(', ') || '?'})`).join(' · ')) : '',
@@ -3665,7 +3727,7 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : ''), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b)])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : ''), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : ''))])); }
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
@@ -3720,10 +3782,23 @@ async function playScreen(p, fresh) {
     if (hits.length) { plog(`⚠️ 기억에는 ${hits.join(', ')} 이(가) 사망·실종으로 적혀 있는데 새 답에 나와요`, 'error'); toast(`⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]); }
   };
   // ⚠️ 일정 어긋남: 이야기 시간이 뒤로 갔거나, 아직 오지 않은 설정 일정이 먼저 일어난 듯하면 알려 줘요 (AI 호출 없음)
+  // 🕰 시대 검사: 달력을 쓰는 봇인데 이야기 속 지금보다 한참 뒤의 연도(예: 2015년인데 "2027학년도 수능")가 나오면 알려요
+  const eraMsgs = (text) => {
+    const c = K.calOf(b); if (!c) return [];
+    const day = K.parseWhen(p.mem.when).day || 0; const cur = K.ymdOf(c, day).y; const out = [];
+    for (const m of String(text || '').matchAll(/(?<!\d)(19\d\d|20\d\d)\s*(학년도|년)/g)) {
+      const y = +m[1]; if (y <= cur + 1) continue;
+      if (/예정|계획|목표|오는|내년|후에|뒤에|전망|앞으로|까지|되면|미래|SF|예언/.test(text.slice(Math.max(0, m.index - 14), m.index + 16))) continue;
+      out.push(`지금 이야기는 ${cur}년인데 "${m[0]}"이 나왔어요`); break;
+    }
+    return out;
+  };
   const schedWarn = (text) => {
-    const today = dayOf(p.mem.when); if (today == null) return;
+    const eraM = eraMsgs(text);
+    const today = dayOf(p.mem.when);
+    if (today == null) { if (eraM.length) { plog('⚠️ 시대: ' + eraM.join(' / '), 'error'); toast('⚠️ ' + eraM[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); } return; }
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
-    const msgs = [];
+    const msgs = [...eraM];
     for (const m of clean.matchAll(/D\s*\+\s*(\d+)/gi)) { const n = +m[1]; if (n < today && !FLASH_RE.test(clean.slice(Math.max(0, m.index - 30), m.index + 40))) { msgs.push(`이야기 시간이 뒤로 갔어요 (기억은 D+${today}인데 답에 D+${n})`); break; } }
     const low = clean.toLowerCase();
     for (const s of scheduleOf(b).filter((x) => x.day > today).slice(0, 12)) {
@@ -3734,7 +3809,7 @@ async function playScreen(p, fresh) {
       const hit = toks.filter((t) => low.includes(t.toLowerCase()));
       if (hit.length >= Math.max(3, Math.ceil(toks.length * 0.7))) { msgs.push(`D+${s.day} 일정인 "${clip(s.text, 40)}"이 먼저 나온 듯해요 (지금은 D+${today})`); break; }
     }
-    if (msgs.length) { plog('⚠️ 일정: ' + msgs.join(' / '), 'error'); toast('⚠️ ' + msgs[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); }
+    if (msgs.length) { plog('⚠️ 일정·시대: ' + msgs.join(' / '), 'error'); toast('⚠️ ' + msgs[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); }
   };
   // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
@@ -4061,7 +4136,7 @@ async function playScreen(p, fresh) {
         ai.setTask('📰 세상 반응 펼쳐 보기');
         const before = o.msgs.slice(Math.max(0, idx - 2), Math.max(0, idx)).map((mm) => clip(msgText(mm, b, user), 500)).join('\n');
         const d = await ai.chatJson(state.settings, ai.PLAY_BUZZ_VIEW_SYSTEM,
-          `세계관: ${clip(b.scenario || b.description, 600)}\n지금 상황: ${clip(p.mem.now, 500)}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}방금 장면:\n${cut(o.raw.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' '), 3000)}\n\n그 장면 아래 붙은 세상 반응 카드 전체:\n${o.block}\n\n펼칠 것 (종류: ${o.isBoard ? 'board' : 'news'}):\n${o.line}${o.replies.length ? `\n이 글에 이미 달린 댓글(그대로 포함해):\n${o.replies.join('\n')}` : ''}`, { maxTokens: 2500 });
+          `세계관: ${clip(b.scenario || b.description, 600)}\n${K.calOf(b) ? `이야기 속 지금: ${K.clockBrief(K.calOf(b), p.mem.when || 'D+0')} — 기사·글의 연도·날짜·시대 배경(수능 학년도, 올해, 유행, 기기 등)은 이 시기에 맞게\n` : ''}지금 상황: ${clip(p.mem.now, 500)}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}방금 장면:\n${cut(o.raw.replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' '), 3000)}\n\n그 장면 아래 붙은 세상 반응 카드 전체:\n${o.block}\n\n펼칠 것 (종류: ${o.isBoard ? 'board' : 'news'}):\n${o.line}${o.replies.length ? `\n이 글에 이미 달린 댓글(그대로 포함해):\n${o.replies.join('\n')}` : ''}`, { maxTokens: 2500 });
         p.buzzViews[o.key] = { d, t: Date.now() };
         const ks = Object.keys(p.buzzViews);
         if (ks.length > 40) for (const k of ks.sort((a, c) => p.buzzViews[a].t - p.buzzViews[c].t).slice(0, ks.length - 40)) delete p.buzzViews[k];
@@ -4084,7 +4159,8 @@ async function playScreen(p, fresh) {
   const openBuzz = (idx, kind, title) => {
     const { f, isBoard, key } = buzzInfo(idx, kind, title);
     p.buzzViews ||= {};
-    const pic = (p.illust || []).find((x) => x.at === idx && x.state === 'done');
+    // 기사·게시글에는 장면 삽화를 표지로 쓰지 않아요 (기사 내용과 상관없는 그림이 붙어 이상했어요)
+    const pic = null;
     const body = h('div', { class: 'bv-body' });
     if (view) view.remove();
     view = h('div', { class: 'buzzview ' + (isBoard ? 'board' : 'news') },
@@ -4156,30 +4232,31 @@ async function playScreen(p, fresh) {
     if (el) { el.scrollIntoView({ block: 'start' }); host.scrollTop = Math.max(0, host.scrollTop - 10); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
   };
   const timelineSheet = () => {
-    const m = p.mem; const ew = m.eventWhen || [];
+    const m = p.mem; const ew = m.eventWhen || []; const calc = K.calOf(b);
     const groups = []; let last = '';
     m.events.forEach((e, i) => {
       if (ew[i]) last = ew[i];
       const day = dayOf(last) || '날짜를 적기 전';
       let g = groups[groups.length - 1];
-      if (!g || g.day !== day) groups.push(g = { day, items: [] });
+      if (!g || g.day !== day) groups.push(g = { day, items: [], year: K.yearOfWhen(calc, day) });
       g.items.push({ e, t: timeOf(last), at: (m.eventAt || [])[i] });
     });
     let newest = true, q = '';
     const list = h('div', { class: 'tl' });
     const paint = () => {
       const qq = q.trim().toLowerCase();
-      let gs = groups.map((g) => ({ day: g.day, items: qq ? g.items.filter((x) => (x.e + ' ' + g.day).toLowerCase().includes(qq)) : g.items })).filter((g) => g.items.length);
+      let gs = groups.map((g) => ({ day: g.day, year: g.year, items: qq ? g.items.filter((x) => (x.e + ' ' + g.day).toLowerCase().includes(qq)) : g.items })).filter((g) => g.items.length);
       if (newest) gs = gs.slice().reverse();
       const openN = qq ? 30 : 3;
-      list.replaceChildren(...(gs.length ? gs.map((g, gi) => h('details', { class: 'tl-day', open: gi < openN ? '' : null },
-        h('summary', {}, h('b', {}, g.day), h('span', {}, `${g.items.length}건`)),
-        h('ul', {}, g.items.map((x, k) => h('li', { class: Number.isInteger(x.at) ? 'go' : '', title: Number.isInteger(x.at) ? '누르면 그 대화로 가요' : '', onclick: () => { if (Number.isInteger(x.at)) { close(); jumpTo(x.at); } } }, x.t && (!k || g.items[k - 1].t !== x.t) ? h('span', { class: 'tl-t' }, x.t) : '', x.e)))))
+      let lastYear;
+      list.replaceChildren(...(gs.length ? gs.flatMap((g, gi) => [calc && g.year !== lastYear ? (lastYear = g.year, h('div', { class: 'tl-year' }, g.year ? `${g.year}년` : '날짜 기준 없음')) : '', h('details', { class: 'tl-day', open: gi < openN ? '' : null },
+        h('summary', {}, h('b', {}, calc && g.year ? K.fmtWhen(calc, g.day) : g.day), h('span', {}, `${g.items.length}건`)),
+        h('ul', {}, g.items.map((x, k) => h('li', { class: Number.isInteger(x.at) ? 'go' : '', title: Number.isInteger(x.at) ? '누르면 그 대화로 가요' : '', onclick: () => { if (Number.isInteger(x.at)) { close(); jumpTo(x.at); } } }, x.t && (!k || g.items[k - 1].t !== x.t) ? h('span', { class: 'tl-t' }, x.t) : '', x.e))))])
         : [h('p', { class: 'hint' }, qq ? '찾는 말이 들어간 사건이 없어요.' : '아직 적힌 사건이 없어요. 두 번 주고받을 때마다 일어난 일이 날짜와 함께 여기에 쌓여요.')]));
     };
     const ord = h('button', { class: 'btn small', onclick: () => { newest = !newest; ord.textContent = newest ? '최근 일부터 ⇅' : '처음부터 ⇅'; paint(); } }, '최근 일부터 ⇅');
     const close = sheet('🗓 세계 연표',
-      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${m.when} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜 · 사건을 누르면 그 대화로 가요`),
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${cw(m.when)} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜 · 사건을 누르면 그 대화로 가요`),
       h('div', { class: 'row', style: { gap: '6px', marginBottom: '8px' } }, h('input', { class: 'grow', placeholder: '사건·인물 찾기', oninput: (e) => { q = e.target.value; paint(); } }), ord),
       list);
     paint();
@@ -4267,11 +4344,11 @@ async function playScreen(p, fresh) {
     const ev = m.events.map((e, i) => `${(m.eventWhen || [])[i] ? `[${m.eventWhen[i]}] ` : ''}${e}`);
     const txt = [
       `■ 봇 설정\n${cut(fullContext(b, 9000).text, 9000)}`,
-      m.now && `■ 지금 상황\n${m.now}`, m.when && `■ 지금 시점: ${m.when}`,
+      m.now && `■ 지금 상황\n${m.now}`, m.when && `■ 지금 시점: ${cw(m.when)}`,
       [...m.arcs, ...m.chapters].length && `■ 지난 줄거리\n${cut([...m.arcs, ...m.chapters].map((x) => `${x.title}: ${x.text}`).join('\n'), 4000)}`,
       ev.length && `■ 사건 연표 (오래된 순)\n${cut(ev.slice(-120).join('\n'), 6000)}`,
-      Object.keys(m.cast || {}).length && `■ 인물 근황\n${Object.entries(m.cast).map(([n, c]) => `${n}: ${c.where || '?'} / ${c.doing || ''} / ${c.state || '멀쩡'}${c.when ? ` (${c.when})` : ''}`).join('\n')}`,
-      Object.keys(m.rels || {}).length && `■ 인물 사이 관계\n${Object.values(m.rels).map((r) => `${r.a}↔${r.b}: ${r.hist.map((x) => x.label + (x.when ? `(${x.when})` : '')).join(' → ')}`).join('\n')}`,
+      Object.keys(m.cast || {}).length && `■ 인물 근황\n${Object.entries(m.cast).map(([n, c]) => `${n}: ${c.where || '?'} / ${c.doing || ''} / ${c.state || '멀쩡'}${c.when ? ` (${cw(c.when)})` : ''}`).join('\n')}`,
+      Object.keys(m.rels || {}).length && `■ 인물 사이 관계\n${Object.values(m.rels).map((r) => `${r.a}↔${r.b}: ${r.hist.map((x) => x.label + (x.when ? `(${cw(x.when)})` : '')).join(' → ')}`).join('\n')}`,
       Object.keys(m.looks || {}).length && `■ 몸의 변화·시기\n${Object.entries(m.looks).map(([n, lk]) => `${n}: ${[lk.age && `시기 ${lk.age.label || ''} ${lk.age.ko || ''}`, lk.perm && lk.perm.ko].filter(Boolean).join(' / ')}`).filter((l) => l.length > 6).join('\n')}`,
       m.wiki.length && `■ 위키\n${cut(m.wiki.map((w) => `## ${w.name} [${w.kind}] ${clip(w.text, 320)}`).join('\n'), 9000)}`,
     ].filter(Boolean).join('\n\n');
@@ -4344,7 +4421,7 @@ async function playScreen(p, fresh) {
       list.map((r) => h('div', { class: 'diff', 'data-rel': r.a + '|' + r.b },
         h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { style: { fontWeight: 700, whiteSpace: 'nowrap', padding: '1px 8px', borderRadius: '999px', background: 'var(--accent, #7c5cff)', color: '#fff', fontSize: '.85em' } }, r.label)),
         [...r.hist].reverse().map((x, i) => h('div', { class: 'hint', style: { margin: '4px 0 0', paddingLeft: '10px', borderLeft: '2px solid ' + (i ? 'var(--line, #8884)' : 'var(--accent, #7c5cff)') } },
-          h('b', {}, x.label), x.when ? ` · ${x.when}` : '', x.why ? h('div', {}, x.why) : '')))),
+          h('b', {}, x.label), x.when ? ` · ${cw(x.when)}` : '', x.why ? h('div', {}, x.why) : '')))),
       can.length ? h('button', { class: 'btn small', style: { width: '100%', marginTop: '10px' }, onclick: () => {
         if (!confirm(`봇의 🕸 인물 관계도에 지금 관계 ${can.length}개를 반영할까요? (새 이야기를 시작해도 이 사이로 시작해요)`)) return;
         for (const r of can) { const o = relsOf(b).find((y) => (y.a === r.a && y.b === r.b) || (y.a === r.b && y.b === r.a)); if (o) o.label = r.label; else relsOf(b).push({ a: r.a, b: r.b, label: r.label }); }
@@ -4378,8 +4455,9 @@ async function playScreen(p, fresh) {
             return el;
           })(),
             h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
-              h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? c.when + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
+              h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? cw(c.when) + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
           c.where ? h('div', { class: 'cast-row' }, h('span', {}, '📍 있는 곳'), h('span', {}, c.where, ' ', h('button', { class: 'btn small', style: { padding: '1px 8px', marginLeft: '4px' }, onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(n); } }, '🗺 지도'))) : '', row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          row('🎂 나이 (달력)', (() => { const cc = K.calOf(b); if (!cc) return ''; const l = (b.lore || []).find((x) => x && x.name === n); const a = l && K.ageNow(cc, plain(l.content || ''), K.parseWhen(m.when).day || 0); return a ? (a.age < 0 ? `아직 태어나기 전 (${a.born}년생)` : `만 ${a.age}세 가량 · ${a.born}년생`) : ''; })()),
           row('🌱 시기', lk.age && lk.age.ko && `${lk.age.label ? `[${lk.age.label}] ` : ''}${lk.age.ko}`),
           row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
           row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
@@ -4481,7 +4559,7 @@ footer{margin-top:60px;text-align:center;color:#6f6c86;font-size:12.5px}
 @media print{.toc{display:none}.body,.body *{color:#111 !important}html,body{background:#fff;color:#111}.u .body{color:#333}header p,h2.day,.who{color:#555}section{break-inside:avoid-page}}`;
     const date = new Date().toLocaleDateString('ko-KR');
     const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.title || b.name)}</title><style>${css}${st.on ? colorCss(st) : ''}</style></head><body>${bg ? `<div>${bg}</div>` : ''}
-<header><h1>${esc(p.title || b.name)}</h1><p>${esc(b.name || '')}</p><p>${esc(date)} · 대화 ${msgs.length}개${nPic ? ` · 삽화 ${nPic}장` : ''}${p.mem.when ? ` · ${esc(p.mem.when)}까지` : ''}</p></header>
+<header><h1>${esc(p.title || b.name)}</h1><p>${esc(b.name || '')}</p><p>${esc(date)} · 대화 ${msgs.length}개${nPic ? ` · 삽화 ${nPic}장` : ''}${p.mem.when ? ` · ${esc(cw(p.mem.when))}까지` : ''}</p></header>
 ${days.length > 2 ? (() => { const links = `<nav>${days.map((d, i) => `<a href="#d${i + 1}">${esc(d)}</a>`).join('')}</nav>`; return days.length > 10 ? `<details class="toc"><summary>차례 (${days.length}개 날짜)</summary>${links}</details>` : `<div class="toc"><b>차례</b>${links}</div>`; })() : ''}
 ${out.join('\n')}
 <footer>공방 봇 만들기 ▶ 플레이에서 내보낸 이야기</footer></body></html>`;
@@ -4780,7 +4858,7 @@ function memSheet(p, ctx) {
       (m.facts || []).map((f) => h('div', { style: { margin: '6px 0', paddingBottom: '6px', borderBottom: '1px solid var(--line)' } },
         h('div', { class: 'row', style: { gap: '6px', alignItems: 'center', marginBottom: '3px' } },
           h('select', { style: { width: 'auto', flex: '0 0 auto' }, onchange: async (e) => { f.kind = e.target.value; await save(); } }, Object.entries(FACT_KIND).map(([v, t]) => { const o = h('option', { value: v }, t); if (f.kind === v) o.selected = true; return o; })),
-          h('span', { class: 'hint grow', style: { margin: 0 } }, f.when || ''),
+          h('span', { class: 'hint grow', style: { margin: 0 } }, cw(f.when || '')),
           h('button', { class: 'btn small', title: '잠그면 기록이 덮어쓰거나 지우지 못해요', onclick: async () => { f.locked = !f.locked; await save(); draw(); } }, f.locked ? '🔒' : '🔓'),
           h('button', { class: 'btn small danger', onclick: async () => { m.facts.splice(m.facts.indexOf(f), 1); await save(); draw(); } }, '✕')),
         h('input', { value: f.text, style: { width: '100%' }, onchange: async (e) => { f.text = e.target.value.trim().slice(0, 160); f.src = 'user'; await save(); } }))),
@@ -6383,7 +6461,7 @@ function eventsPane() {
     paneHead(`📜 연표 ${w.events.length}`, h('button', { class: 'btn small primary', onclick: () => eventSheet(b, null) }, '+ 추가'), aiBtn, chk),
     loreToggle(b, 'events', syncEventLore, '"📜 세계 연표" 항목이 생겨요. 역사·과거 이야기나 사건 이름이 나오면 켜져요'),
     w.events.length ? h('div', { class: 'tline' }, w.events.map((e, i) => h('div', { class: 'tev', onclick: () => eventSheet(b, e) },
-      h('div', { class: 'twhen' }, e.when || '언제?'),
+      h('div', { class: 'twhen' }, cw(e.when) || '언제?'),
       h('div', { class: 'tbody' },
         h('div', { class: 'row' }, h('b', { class: 'grow' }, e.title), h('button', { class: 'btn small', onclick: move(i, -1), 'aria-label': '위로' }, '↑'), h('button', { class: 'btn small', onclick: move(i, 1), 'aria-label': '아래로' }, '↓')),
         e.desc && h('div', {}, e.desc),
