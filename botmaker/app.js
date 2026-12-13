@@ -2059,23 +2059,42 @@ async function playPromptPull() {
     await saveSettings();
   } catch (e) { console.warn('프롬프트 설정 받기 실패', e); }
 }
-// 🎨 공방 주소·비밀번호: 한 기기에서 넣으면 다른 기기에서도 쓰이게 내 클라우드에 같이 둬요 (podSync 를 켠 경우만)
-async function podPush() {
+// 🎨 공방 주소: 팟을 새로 만들 때마다 주소가 바뀌어요. 지금 주소는 내 클라우드 'gongbangUrl' 에 적혀 있고(비밀번호 없음),
+// 앱이 열릴 때·돌아올 때·그림 그리기 전에 읽어서 알아서 따라가요. 비밀번호는 podSync 를 켠 경우만 'pod' 에 같이 둬요.
+const podClean = (u) => String(u || '').trim().replace(/\/+$/, '');
+async function podPush(urlToo = true) {
   const s = state.settings;
-  s.podAt = Date.now(); await saveSettings();
-  if (!s.podSync || !cloud.configured(s)) return;
-  try { await cloud.kvPut(s, 'pod', s.podAt, { url: s.podUrl || '', password: s.podPassword || '' }); } catch (e) { cloudMark('bad', e.message); }
+  s.podAt = Date.now(); if (urlToo) s.podUrlAt = s.podAt; await saveSettings();
+  if (!cloud.configured(s)) return;
+  try {
+    if (urlToo && podClean(s.podUrl)) await cloud.kvPut(s, 'gongbangUrl', s.podUrlAt, { url: podClean(s.podUrl) });
+    if (s.podSync) await cloud.kvPut(s, 'pod', s.podAt, { url: s.podUrl || '', password: s.podPassword || '' });
+  } catch (e) { cloudMark('bad', e.message); }
 }
-async function podPull() {
+let podPullAt = 0, podPulling = null;
+async function podPull(force = true) {
   const s = state.settings;
   if (!cloud.configured(s)) return false;
-  try {
-    const g = await cloud.kvGet(s, 'pod');
-    if (!g || !g.data || !g.data.url || g.updated <= (s.podAt || 0)) return false;
-    Object.assign(s, { podUrl: g.data.url, podPassword: g.data.password || '', podAt: g.updated, podSync: true });
-    await saveSettings();
-    return true;
-  } catch (e) { console.warn('공방 주소 받기 실패', e.message); return false; }
+  if (podPulling) return podPulling;
+  if (!force && Date.now() - podPullAt < 30000) return false;
+  podPulling = (async () => {
+    try {
+      const [g, u] = await Promise.all([cloud.kvGet(s, 'pod').catch(() => null), cloud.kvGet(s, 'gongbangUrl').catch(() => null)]);
+      podPullAt = Date.now();
+      const before = podClean(s.podUrl); let got = false;
+      if (g && g.data && g.data.url && g.updated > (s.podAt || 0)) {
+        if (g.updated > (s.podUrlAt || 0)) { s.podUrl = g.data.url; s.podUrlAt = g.updated; }
+        Object.assign(s, { podPassword: g.data.password || '', podAt: g.updated, podSync: true }); got = true;
+      }
+      if (u && u.data && u.data.url && u.updated > (s.podUrlAt || 0)) { s.podUrl = u.data.url; s.podUrlAt = u.updated; got = true; }
+      if (!got) return false;
+      await saveSettings();
+      if (before && podClean(s.podUrl) !== before) toast('🎨 공방 주소가 새 팟으로 바뀌어서 알아서 맞췄어요', 5000);
+      return true;
+    } catch (e) { console.warn('공방 주소 받기 실패', e.message); return false; }
+    finally { podPulling = null; }
+  })();
+  return podPulling;
 }
 // 공방 연결 창: 플레이 화면 등에서 바로 열어요. 저장하기 전에 연결을 확인해요.
 function podSheet(onDone) {
@@ -2689,7 +2708,7 @@ async function playScreen(p, fresh) {
     return (hit.length ? hit : all).slice(0, 8);
   };
   const illustrate = async (idx, quiet, single) => {
-    if (!state.settings.podUrl) await podPull(); // 다른 기기에서 넣어 둔 공방 주소가 있으면 받아 와요
+    await podPull(!state.settings.podUrl); // 팟이 바뀌었으면 새 공방 주소를 받아 와요 (30초에 한 번만)
     if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
     const msgs = E.messages();
     if (idx == null) idx = msgs.length - 1;
@@ -5256,12 +5275,12 @@ function settingsSheet() {
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
     h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
-      h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.'),
+      h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.' + (cloud.configured(s) ? ' 팟이 새로 만들어져 주소가 바뀌면 알아서 따라가요.' : '')),
       h('label', { class: 'f' }, '공방 주소'),
       h('input', { type: 'text', value: s.podUrl || '', placeholder: 'https://xxxx-8080.proxy.runpod.net', oninput: (e) => { s.podUrl = e.target.value.trim(); saveSettings(); }, onchange: () => podPush() }),
       h('label', { class: 'f' }, '공방 비밀번호'),
-      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); }, onchange: () => podPush() }),
-      cloud.configured(s) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.podSync, onchange: (e) => { s.podSync = e.target.checked; podPush(); } }), ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)'),
+      h('input', { type: 'password', value: s.podPassword || '', oninput: (e) => { s.podPassword = e.target.value; saveSettings(); }, onchange: () => podPush(false) }),
+      cloud.configured(s) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.podSync, onchange: (e) => { s.podSync = e.target.checked; podPush(false); } }), ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)'),
       h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
         const btn = e.currentTarget; busy(btn, true);
         try { const r = await gb.health(s); toast('공방 연결됨 (' + (r.version || 'ok') + ')'); }
@@ -5347,7 +5366,8 @@ window.addEventListener('hashchange', () => {
   }
   pollJobs();
   cloudSync();
+  podPull();
   // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { cloudSync(); podPull(false); } });
   setInterval(() => { if (document.visibilityState === 'visible') cloudSync(); }, 60000);
 })();
