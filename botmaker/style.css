@@ -625,7 +625,15 @@ html[data-theme=dark] .wm .maplibregl-ctrl-attrib-button { filter: invert(1) opa
 .wm-chip.off { opacity: .45; text-decoration: line-through; font-weight: 400; }
 .wm-note { position: absolute; left: 50%; transform: translateX(-50%); top: 112px; z-index: 7; background: #2b2550; color: #fff; border-radius: 999px; padding: 8px 14px; font-size: 13.5px; box-shadow: var(--wm-shadow); white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
 .wm-note .btn { color: var(--text); }
-.wm-when { position: absolute; left: 10px; bottom: 34px; z-index: 5; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; box-shadow: var(--wm-shadow); backdrop-filter: blur(8px); }
+.wm-bl { position: absolute; left: 10px; bottom: 34px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 90px); pointer-events: none; }
+.wm-bl > * { pointer-events: auto; }
+.wm-world { display: inline-flex; align-items: center; gap: 6px; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px 7px 10px; font: inherit; font-size: 14px; color: var(--text); box-shadow: var(--wm-shadow); backdrop-filter: blur(8px); cursor: pointer; max-width: 100%; }
+.wm-world b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-world .wm-world-s { color: var(--accent, #7b61ff); font-weight: 700; }
+.wm-world:active { transform: scale(.97); }
+.wm-row.on { background: color-mix(in srgb, var(--accent, #7b61ff) 12%, transparent); }
+.wm-empty .wm-acts { justify-content: center; }
+.wm-when { position: static; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; box-shadow: var(--wm-shadow); backdrop-filter: blur(8px); }
 .wm-ctrl { position: absolute; right: 10px; bottom: 34px; z-index: 5; display: flex; flex-direction: column; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--wm-shadow); overflow: hidden; backdrop-filter: blur(8px); }
 .wm-ctrl button { width: 44px; height: 42px; border: 0; background: none; font-size: 19px; cursor: pointer; color: var(--text); }
 .wm-ctrl button + button { border-top: 1px solid var(--line); }
@@ -705,7 +713,7 @@ html[data-theme=dark] .wm-pin.k-portal .wm-face { background: radial-gradient(ci
 
 /* 봇 작업판의 🗺 지도 탭 */
 .wm.wm-intab { height: calc(100dvh - 174px); min-height: 360px; }
-.wm.wm-intab .wm-ctrl, .wm.wm-intab .wm-when, .wm.wm-intab .wm-pick { bottom: calc(84px + env(safe-area-inset-bottom)); }
+.wm.wm-intab .wm-ctrl, .wm.wm-intab .wm-bl, .wm.wm-intab .wm-pick { bottom: calc(84px + env(safe-area-inset-bottom)); }
 @media (max-width: 899px) { .wm.wm-intab .wm-card { bottom: calc(76px + env(safe-area-inset-bottom)); max-height: 50%; } }
 .wm-view { align-self: flex-start; max-width: 100%; display: flex; gap: 6px; align-items: center; background: var(--wm-glass); border: 1px solid var(--line); border-radius: 999px; padding: 3px 4px 3px 12px; box-shadow: var(--wm-shadow); font-size: 13px; color: var(--dim); backdrop-filter: blur(8px); }
 .wm-view select { width: auto; max-width: 230px; border: 0; background: none; padding: 5px 6px; font-weight: 700; color: var(--text); font-size: 13.5px; }
@@ -716,7 +724,7 @@ html[data-theme=dark] .wm-pin.k-portal .wm-face { background: radial-gradient(ci
 .wmpage-h { display: flex; align-items: center; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .wmpage-h b { font-size: 16px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wmpage .wm { flex: 1; min-height: 0; }
-.wmpage .wm-ctrl, .wmpage .wm-when, .wmpage .wm-pick { bottom: calc(28px + env(safe-area-inset-bottom)); }
+.wmpage .wm-ctrl, .wmpage .wm-bl, .wmpage .wm-pick { bottom: calc(28px + env(safe-area-inset-bottom)); }
 .wm [hidden] { display: none !important; }
 .wm-top .wm-note { position: static; transform: none; align-self: center; }
 .wm-sbox { z-index: 2; }
