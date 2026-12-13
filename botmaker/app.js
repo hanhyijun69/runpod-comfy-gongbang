@@ -1521,6 +1521,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); autoTestSheet(); } }, h('b', {}, '🤖 자동 시험'), h('small', {}, 'AI가 유저 역할로 여러 턴 대화해 보고 무너진 곳 찾기')),
       h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
       h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
+      h('button', { onclick: () => { close(); moduleBundleSheet(); } }, h('b', {}, '📦 묶음 모듈로 내보내기'), h('small', {}, '도감·티어·세력·상태판을 리스 모듈 파일 하나로')),
       h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
       h('button', { onclick: () => { close(); activitySheet(); } }, h('b', {}, '🧾 AI 작업 기록'), h('small', {}, 'AI에게 언제 뭘 보냈고, 답이 왔는지·끊겼는지·실패했는지')),
       h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
@@ -2206,6 +2207,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
+    p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
@@ -2267,6 +2269,17 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const line = (v) => String(v || '').trim().slice(0, 80);
     mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), at: to, when: when || mem.when || '' };
   }
+  // 📦 도감: 이야기에 처음 나온 아이템·장비·스킬을 모아 둬요 (기록이 끝나면 봇 도감에 넣어요)
+  if (p.opts.autoItems !== false) {
+    const t = itemsOf(b); const nn = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+    mem.itemsNew ||= [];
+    for (const x of Array.isArray(j.items) ? j.items : []) {
+      const name = String((x && x.name) || '').trim().slice(0, 40);
+      if (!name || t.list.some((o) => nn(o.name) === nn(name) || (o.alias || []).some((a) => nn(a) === nn(name))) || mem.itemsNew.some((o) => nn(o.name) === nn(name))) continue;
+      const line = (v, n) => String(v || '').trim().slice(0, n);
+      mem.itemsNew.push({ name, type: ['아이템', '장비', '스킬'].includes(x.type) ? x.type : '아이템', grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: line(x.owner, 60), effect: line(x.effect, 200), desc: line(x.desc, 400), at: to, when: when || mem.when || '' });
+    }
+  }
   { const ks = Object.keys(mem.cast); if (ks.length > 400) ks.sort((x, y) => (mem.cast[x].at || 0) - (mem.cast[y].at || 0)).slice(0, ks.length - 400).forEach((k) => delete mem.cast[k]); }
   mem.recordedTo = to;
   // 사건이 20줄 쌓이면 한 장으로, 장이 10개 넘으면 오래된 6장을 한 부로
@@ -2320,7 +2333,7 @@ button.gsw.more{margin-left:auto;padding:0 9px;font-size:15px;line-height:20px;o
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
-.m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
+.m.flash .body{outline:2px solid #8f7bff;transition:outline-color .6s} .m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
 .illhint{font-size:11.5px;color:#7f79a8;text-align:center;margin-top:2px}
 @media (min-width:900px){.illstrip>*{flex-basis:44%}}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
@@ -2477,6 +2490,7 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
         h('button', { class: 'btn small', onclick: () => timelineSheet() }, '🗓 연표'),
         h('button', { class: 'btn small', onclick: () => castSheet() }, '👥 인물 근황'),
+        h('button', { class: 'btn small', onclick: () => playItemsSheet() }, '📦 도감'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
         h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
   };
@@ -2591,11 +2605,64 @@ async function playScreen(p, fresh) {
           await playRecordRange(p, b, user, msgs, a, Math.min(to, a + 12), greeting());
           applyMem(); await playSave(p); status();
         }
+        await itemsToBot();
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
       finally { recording--; status(); }
     });
     return recQ;
+  };
+  // 📦 이야기에 나온 새 아이템·장비·스킬을 봇 도감에 알아서 넣어요 (같은 이름은 건너뛰고, 그 대화를 지우면 같이 빠져요)
+  // 🎨 한 번에 그릴 장수 (1~6). 바꾸면 새 이야기에도 그 장수로 시작해요
+  const illN = () => Math.min(6, Math.max(1, Number(p.opts.illustCount || state.settings.illustCount) || 3));
+  const setIllN = async (n) => { p.opts.illustCount = Math.min(6, Math.max(1, n)); state.settings.illustCount = p.opts.illustCount; saveSettings(); await playSave(p); };
+  const illQuick = () => {
+    if (!state.settings.podUrl) return illustrate();
+    const num = h('b', { class: 'ill-n' }, `${illN()}장`);
+    const step = (d) => async () => { await setIllN(illN() + d); num.textContent = `${illN()}장`; };
+    const auto = h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } });
+    const c = sheet('🎨 삽화',
+      h('label', { class: 'chk', style: { margin: '4px 0 12px' } }, auto, ' 답이 올 때마다 자동으로 그리기'),
+      h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', marginBottom: '4px' } }, h('span', { class: 'grow' }, '한 번에 그릴 장수'),
+        h('button', { class: 'btn ill-step', 'aria-label': '줄이기', onclick: step(-1) }, '−'), num, h('button', { class: 'btn ill-step', 'aria-label': '늘리기', onclick: step(1) }, '+')),
+      h('p', { class: 'hint' }, '1장부터 6장까지예요. 장수가 많을수록 장면의 서로 다른 순간이 더 담기고, 그만큼 시간과 공방 비용이 더 들어요.'),
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { c(); illustrate(); } }, '지금 장면 그리기'));
+  };
+  const itemsToBot = async () => {
+    if (p.opts.autoItems === false) return;
+    const t = itemsOf(b); const nn = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+    const add = (p.mem.itemsNew || []).filter((x) => !x.done && !t.list.some((o) => nn(o.name) === nn(x.name)));
+    for (const x of p.mem.itemsNew || []) x.done = true;
+    if (!add.length) return;
+    for (const x of add) t.list.push({ id: crypto.randomUUID(), type: x.type, name: x.name, grade: x.grade, owner: x.owner, origin: '', history: [], effect: x.effect, desc: x.desc, fromPlay: p.id, fromAt: x.at, fromWhen: x.when });
+    try { syncItemLore(b); } catch (e) { console.warn('item sync', e); }
+    touch(); await saveNow(); await playSave(p);
+    plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`);
+    toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()]);
+  };
+  // 대화 n번째 이후를 지우면, 그 대화에서 생겨 도감에 들어간 것도 빼요 (손으로 고친 것은 남겨요)
+  const itemsUnwind = (n) => {
+    const t = itemsOf(b); const before = t.list.length;
+    t.list = t.list.filter((o) => !(o.fromPlay === p.id && (o.fromAt || 0) > n && !o.edited));
+    if (t.list.length !== before) { try { syncItemLore(b); } catch {} touch(); }
+  };
+  const playItemsSheet = () => {
+    const t = itemsOf(b);
+    const color = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
+    const mine = (o) => o.fromPlay === p.id;
+    const list = [...t.list].sort((x, y) => (mine(y) ? (y.fromAt || 0) + 1 : 0) - (mine(x) ? (x.fromAt || 0) + 1 : 0) || gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
+    const auto = h('input', { type: 'checkbox', checked: p.opts.autoItems !== false, onchange: async (e) => { p.opts.autoItems = e.target.checked; await playSave(p); } });
+    let c = () => {};
+    c = sheet('📦 도감',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${t.list.length}개 · 이 이야기에서 생긴 것 ${t.list.filter(mine).length}개. 누르면 고칠 수 있어요.`),
+      h('label', { class: 'chk', style: { margin: '0 0 10px' } }, auto, ' 이야기에 나온 새 아이템·장비·스킬을 알아서 도감에 넣기'),
+      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { c(); itemSheet(b, it, () => { it.edited = true; touch(); playItemsSheet(); }); } },
+        h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
+        mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it.fromWhen ? ' · ' + it.fromWhen : ''}`) : '',
+        h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
+        it.effect && h('div', {}, it.effect), it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
+        : h('p', { class: 'hint' }, '아직 도감이 비어 있어요. 이야기에 이름 붙은 아이템·장비·스킬이 나오면 여기에 알아서 들어와요.'),
+      t.list.length ? h('button', { class: 'btn small', style: { marginTop: '10px' }, onclick: () => { c(); moduleOutSheet('items'); } }, '📦 리스 모듈로 내보내기') : '');
   };
   // ---------- 🎨 장면 삽화 (런팟 공방) ----------
   p.illust ||= [];
@@ -2629,7 +2696,7 @@ async function playScreen(p, fresh) {
     if (!scene.trim()) return;
     // 같은 장면을 두 번 맡기지 않아요
     if (p.illust.some((y) => y.at === idx && y.state === 'wait')) { if (!quiet) toast('이 장면은 이미 그리는 중이에요'); return; }
-    const want = single ? 1 : Math.min(6, Math.max(1, p.opts.illustCount || 3));
+    const want = single ? 1 : illN();
     const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: idx, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 장면을 그릴지 고르는 중' }));
     p.illust.push(...xs);
     plog(`🎨 삽화 ${want}장 시작: 어떤 순간을 그릴지 고르는 중`);
@@ -2825,7 +2892,7 @@ async function playScreen(p, fresh) {
     for (const k of Object.keys(p.buzzViews || {})) if (Number(k.split(':')[0]) >= n) delete p.buzzViews[k];
     if (p.alts && p.alts.at >= n) p.alts = null;
     s0.message = s0.message.slice(0, n); E.restore(s0);
-    await rewindMem(n);
+    await rewindMem(n); itemsUnwind(n);
     applyMem();
   };
   const after = async () => { await persist(); await draw(); status(); };
@@ -2910,7 +2977,7 @@ async function playScreen(p, fresh) {
       h('h3', {}, '🎨 삽화'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
       h('label', { class: 'f' }, '한 번에 그릴 장수'),
-      h('select', { onchange: async (e) => { p.opts.illustCount = Number(e.target.value); await playSave(p); } }, [3, 4, 5].map((n) => h('option', { value: n, selected: (p.opts.illustCount || 3) === n }, `${n}장 (서로 다른 순간·인물)`))),
+      h('select', { onchange: async (e) => { await setIllN(Number(e.target.value)); } }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: illN() === n }, n === 1 ? '1장' : `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
       state.settings.podUrl && styleSel,
       h('h3', {}, '🎨 글자 색'),
@@ -2958,7 +3025,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn small', onclick: () => cueSheet() }, '🎬 개입'),
-      h('button', { class: 'btn small ai', onclick: () => illustrate() }, '🎨 삽화'),
+      h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
     h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
   document.body.append(page);
@@ -3099,7 +3166,18 @@ async function playScreen(p, fresh) {
   // 다른 기기에서 이 이야기를 더 진행했으면, 이 화면으로 돌아왔을 때 알려 줘요
   // ☰ 더보기: 자주 안 쓰는 것은 여기 모아 화면을 단순하게
   // ---------- 🗓 세계 연표 · 👥 인물 근황 · 🎬 작가 개입 · 📕 책으로 내보내기 ----------
-  const dayOf = (w) => { const d = /D\s*\+\s*\d+/i.exec(w || ''); return d ? d[0].replace(/\s/g, '').toUpperCase() : String(w || '').trim(); };
+  // 시점 글에서 '날'만 떼어요: "D+3 밤" → D+3, "둘째 날 아침" → 둘째 날 (같은 날의 아침·밤이 한 묶음이 되게)
+  const TIME_RE = /\s*(이른\s*|늦은\s*)?(새벽|아침|오전|정오|한낮|낮|오후|해 ?질 ?녘|저녁|밤|한밤중?|심야|자정)(\s*무렵|\s*즈음)?\s*$|\s*\d{1,2}\s*(시|:)\s*\d{0,2}\s*분?\s*(경|쯤)?\s*$/;
+  const dayOf = (w) => { w = String(w || '').trim(); const d = /D\s*\+\s*\d+/i.exec(w); if (d) return d[0].replace(/\s/g, '').toUpperCase(); let x = w; for (let i = 0; i < 3; i++) x = x.replace(TIME_RE, '').replace(/[\s,·]+$/, ''); return x || w; };
+  const timeOf = (w) => { w = String(w || '').trim(); const day = dayOf(w); return /D\s*\+\s*\d+/i.test(w) ? w.replace(/D\s*\+\s*\d+/i, '').trim() : (w.startsWith(day) ? w.slice(day.length).replace(/^[\s,·]+/, '') : ''); };
+  // 그 대화가 있는 자리로 가요 (오래된 대화면 거기까지 펼쳐서)
+  const jumpTo = async (idx) => {
+    const n = E.messages().length; idx = Math.max(0, Math.min(n - 1, idx));
+    if (n - idx + 2 > shown) shown = n - idx + 6;
+    await draw();
+    const el = root.querySelector(`.m[data-idx="${idx}"]`);
+    if (el) { el.scrollIntoView({ block: 'start' }); host.scrollTop = Math.max(0, host.scrollTop - 10); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
+  };
   const timelineSheet = () => {
     const m = p.mem; const ew = m.eventWhen || [];
     const groups = []; let last = '';
@@ -3108,7 +3186,7 @@ async function playScreen(p, fresh) {
       const day = dayOf(last) || '날짜를 적기 전';
       let g = groups[groups.length - 1];
       if (!g || g.day !== day) groups.push(g = { day, items: [] });
-      g.items.push({ e, t: last.replace(/D\s*\+\s*\d+/i, '').trim() });
+      g.items.push({ e, t: timeOf(last), at: (m.eventAt || [])[i] });
     });
     let newest = true, q = '';
     const list = h('div', { class: 'tl' });
@@ -3119,12 +3197,12 @@ async function playScreen(p, fresh) {
       const openN = qq ? 30 : 3;
       list.replaceChildren(...(gs.length ? gs.map((g, gi) => h('details', { class: 'tl-day', open: gi < openN ? '' : null },
         h('summary', {}, h('b', {}, g.day), h('span', {}, `${g.items.length}건`)),
-        h('ul', {}, g.items.map((x, k) => h('li', {}, x.t && (!k || g.items[k - 1].t !== x.t) ? h('span', { class: 'tl-t' }, x.t) : '', x.e)))))
+        h('ul', {}, g.items.map((x, k) => h('li', { class: Number.isInteger(x.at) ? 'go' : '', title: Number.isInteger(x.at) ? '누르면 그 대화로 가요' : '', onclick: () => { if (Number.isInteger(x.at)) { close(); jumpTo(x.at); } } }, x.t && (!k || g.items[k - 1].t !== x.t) ? h('span', { class: 'tl-t' }, x.t) : '', x.e)))))
         : [h('p', { class: 'hint' }, qq ? '찾는 말이 들어간 사건이 없어요.' : '아직 적힌 사건이 없어요. 두 번 주고받을 때마다 일어난 일이 날짜와 함께 여기에 쌓여요.')]));
     };
     const ord = h('button', { class: 'btn small', onclick: () => { newest = !newest; ord.textContent = newest ? '최근 일부터 ⇅' : '처음부터 ⇅'; paint(); } }, '최근 일부터 ⇅');
-    sheet('🗓 세계 연표',
-      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${m.when} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜`),
+    const close = sheet('🗓 세계 연표',
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${m.when} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜 · 사건을 누르면 그 대화로 가요`),
       h('div', { class: 'row', style: { gap: '6px', marginBottom: '8px' } }, h('input', { class: 'grow', placeholder: '사건·인물 찾기', oninput: (e) => { q = e.target.value; paint(); } }), ord),
       list);
     paint();
@@ -3223,7 +3301,7 @@ async function playScreen(p, fresh) {
     };
     // 대화 번호 → 그때의 날짜 (기록할 때 적어 둔 시점)
     const dayAt = []; { const ea = p.mem.eventAt || [], ew = p.mem.eventWhen || []; ea.forEach((at, i) => { if (ew[i]) dayAt.push([at, dayOf(ew[i])]); }); }
-    const out = []; let day = '', nPic = 0;
+    const out = []; const days = []; let day = '', nPic = 0;
     const first = greeting() ? -1 : 0;
     for (let idx = first; idx < msgs.length; idx++) {
       if ((idx - first) % 20 === 0) { say(`묶는 중… ${idx - first}/${msgs.length - first}`); await new Promise((r) => setTimeout(r)); }
@@ -3231,7 +3309,7 @@ async function playScreen(p, fresh) {
       const cue = role === 'user' && /^\s*🎬/.test(String(msgs[idx].data || ''));
       if (role === 'user' && !o.mine) continue;
       const d = (dayAt.filter(([at]) => at <= Math.max(0, idx)).slice(-1)[0] || [])[1] || '';
-      if (d && d !== day) { day = d; out.push(`<h2 class="day">${esc(d)}</h2>`); }
+      if (d && d !== day) { day = d; days.push(d); out.push(`<h2 class="day" id="d${days.length}">${esc(d)}</h2>`); }
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch(() => '');
       body.querySelectorAll('script, button, style').forEach((e) => e.remove());
@@ -3255,11 +3333,13 @@ h2.day{margin:44px 0 18px;font-size:15px;letter-spacing:.14em;color:#a9a3c9;text
 .m{margin:0 0 22px}.body p{margin:0 0 .9em}.who{font-size:12.5px;font-weight:700;color:#a9a3c9;margin-bottom:2px}
 .u .body{border-left:3px solid #6c5ce7;padding:2px 0 2px 14px;color:#cfcbe6}.u.cue .body{border:0;padding:0;text-align:center;font-style:italic;color:#a9a3c9}
 img{max-width:100%}img.ill{display:block;width:100%;height:auto;border-radius:12px;margin:10px 0 20px}mark{background:none;color:#ffd866}
+.toc{text-align:center;margin:0 0 30px;font-size:14px;color:#a9a3c9}.toc summary{cursor:pointer;margin-bottom:10px}.toc b{display:block;margin-bottom:8px}nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}nav a{color:#c9c4e6;text-decoration:none;border:1px solid #34343f;border-radius:14px;padding:2px 12px}
 footer{margin-top:60px;text-align:center;color:#6f6c86;font-size:12.5px}
-@media print{html,body{background:#fff;color:#111}.u .body{color:#333}header p,h2.day,.who{color:#555}section{break-inside:avoid-page}}`;
+@media print{.toc{display:none}.body,.body *{color:#111 !important}html,body{background:#fff;color:#111}.u .body{color:#333}header p,h2.day,.who{color:#555}section{break-inside:avoid-page}}`;
     const date = new Date().toLocaleDateString('ko-KR');
     const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.title || b.name)}</title><style>${css}${st.on ? colorCss(st) : ''}</style></head><body>${bg ? `<div>${bg}</div>` : ''}
 <header><h1>${esc(p.title || b.name)}</h1><p>${esc(b.name || '')}</p><p>${esc(date)} · 대화 ${msgs.length}개${nPic ? ` · 삽화 ${nPic}장` : ''}${p.mem.when ? ` · ${esc(p.mem.when)}까지` : ''}</p></header>
+${days.length > 2 ? (() => { const links = `<nav>${days.map((d, i) => `<a href="#d${i + 1}">${esc(d)}</a>`).join('')}</nav>`; return days.length > 10 ? `<details class="toc"><summary>차례 (${days.length}개 날짜)</summary>${links}</details>` : `<div class="toc"><b>차례</b>${links}</div>`; })() : ''}
 ${out.join('\n')}
 <footer>공방 봇 만들기 ▶ 플레이에서 내보낸 이야기</footer></body></html>`;
     return new Blob([html], { type: 'text/html' });
@@ -3270,6 +3350,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
@@ -4337,7 +4418,8 @@ function itemsView() {
       [['', '전체'], ...ITEM_TYPES.map(([ty, ic]) => [ty, `${ic} ${ty}`])].map(([ty, label]) => h('button', { class: itemFilterType === ty ? 'on' : '', onclick: () => { itemFilterType = ty; redraw(); } }, `${label} ${ty ? t.list.filter((x) => itemType(x) === ty).length : t.list.length}`))),
     h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn small primary', onclick: () => itemSheet(b, null, redraw) }, '+ 추가'), aiBtn,
-      h('button', { class: 'btn small', onclick: () => moduleOutSheet('items') }, '📦 리스 모듈로')),
+      h('button', { class: 'btn small', onclick: () => moduleOutSheet('items') }, '📦 리스 모듈로'),
+      h('button', { class: 'btn small', onclick: () => moduleBundleSheet() }, '📦 묶음으로')),
     h('div', { class: 'row', style: { marginBottom: '8px', gap: '6px' } }, lore, minSel, h('span', { class: 'hint' }, '만 로어북 항목으로')),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '10px' } },
       h('button', { class: 'btn small' + (itemFilter ? '' : ' on'), onclick: () => { itemFilter = ''; redraw(); } }, '전체'),
@@ -4405,6 +4487,31 @@ function moduleFor(b, kind, auto = false) {
       ...sorted.map((it) => entry(`[${itemType(it)}] ${it.name}`, [it.name, ...(it.alias || [])], itemText(it, main), { gongbang_item: { ...it } })),
     ],
   };
+}
+// 📦 묶음: 도감·티어·세력·상태판을 모듈 파일 하나로
+function moduleBundleSheet() {
+  const b = state.bot;
+  const av = availableModules(b);
+  if (!av.length) return toast('묶을 내용이 아직 없어요. 📦 도감·🏆 티어·🏛 세력·📋 상태판 중 하나를 먼저 채워 주세요', 6000);
+  const picks = av.map((x) => ({ ...x, box: h('input', { type: 'checkbox', checked: true }) }));
+  const close = sheet('📦 묶음 모듈로 내보내기',
+    h('p', { class: 'hint' }, '고른 것을 리스 모듈 파일 하나로 묶어요. 리스(포켓리스)에서 설정 → 모듈 → 가져오기로 넣고 채팅에서 켜면, 어느 봇과 놀든 이 세계의 도감·티어·세력이 같이 따라와요.'),
+    picks.map((x) => h('label', { class: 'chk', style: { margin: '6px 0' } }, x.box, ` ${x.label} · 로어북 ${x.mod.lorebook.length}개`)),
+    h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: async () => {
+      const on = picks.filter((x) => x.box.checked);
+      if (!on.length) return toast('하나 이상 골라 주세요');
+      try {
+        const main = b.name || '주인공';
+        const mod = { name: `${main} · 묶음`, description: `공방 봇 만들기 묶음: ${on.map((x) => x.label).join(', ')}`, id: ((b.moduleIds ||= {}).bundle ||= crypto.randomUUID()), lorebook: on.flatMap((x) => x.mod.lorebook), trigger: on.flatMap((x) => x.mod.trigger || []) };
+        if (!mod.trigger.length) delete mod.trigger;
+        touch();
+        const file = new File([await writeRisum(mod)], safeName(mod.name) + '.risum', { type: 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+          try { await navigator.share({ files: [file], title: mod.name }); close(); return; } catch (e) { if (e.name === 'AbortError') return; }
+        }
+        download(file, file.name); close(); toast('묶음 모듈 파일을 받았어요', 4000);
+      } catch (e) { toast(e.message, 5000); }
+    } }, '내보내기'));
 }
 function moduleOutSheet(kind) {
   const b = state.bot;

@@ -586,8 +586,9 @@ export const PLAY_RECORD_SYSTEM = `너는 긴 롤플레이 이야기의 기록 �
 - 각 칸은 {"ko":"한국어 한 줄","tags":"영어 Danbooru 태그, 쉼표로"}. tags 예: "missing left arm, mechanical right arm, prosthetic arm", "scar across face, eyepatch", "cybernetic eye, glowing left eye", "blood on face, blood on clothes, torn clothes", "black combat suit, katana".
 5) "when": 이번 대화가 일어난 이야기 속 시점 한 줄(예: "D+3 밤", "둘째 날 아침", "1998년 봄 저녁"). 이야기가 쓰는 날짜 표기를 그대로 따르고, 날짜가 넘어갔으면 마지막 시점을 적어. 알 수 없으면 빈 문자열.
 6) "cast": 이번 대화에 직접 나왔거나 소식이 전해진 인물의 근황. 인물마다 "where"(지금 있는 곳), "doing"(지금 하는 일·처지), "state"(부상·몸 상태. 죽었으면 "사망", 멀쩡하면 빈 문자열), "depth"(각성·경지·등급처럼 성장 단계가 있는 이야기일 때만, 없으면 빈 문자열)를 각각 40자 안쪽 한 줄로. 예전 근황이 주어지면 이어서 "지금 기준 전체"로 다시 써. 대화에 나온 것만.
+7) "items": 이번 대화에 처음 나온, 이름이 붙은 특별한 아이템·장비·스킬(기술·능력)만. 평범한 물건(휴대폰, 물병, 이름 없는 칼)과 "봇 도감에 이미 있는 것"은 넣지 마. 없으면 빈 배열. type은 "아이템"|"장비"|"스킬", grade는 주어진 등급 중 하나(애매하면 낮게), owner는 지금 가진(익힌) 인물 이름, effect는 효과 한 줄, desc는 생김새·내력 한두 줄. 대화에 나온 만큼만 적어.
 - 사용자 줄이 🎬 로 시작하면 사용자의 말이 아니라 작가가 세계에 던진 사건이야. 실제로 일어난 만큼만 사건으로 적어.
-JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","depth":""}],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
+JSON만 답해: {"now":"...","wiki":[{"name":"한도윤","kind":"person|place|thing|faction|event","keys":["한도윤","도윤"],"text":"..."}],"events":["..."],"when":"D+3 밤","cast":[{"name":"한도윤","where":"","doing":"","state":"","depth":""}],"items":[{"name":"","type":"장비","grade":"","owner":"","effect":"","desc":""}],"looks":[{"name":"한도윤","perm":{"ko":"","tags":""},"form":{"ko":"","tags":""},"outfit":{"ko":"","tags":""},"outfitName":"","temp":{"ko":"","tags":""}}]}`;
 
 export const PLAY_CHAPTER_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 주어진 사건 기록(시간순 한 줄씩)을 한 "장"으로 요약해.
 - 무슨 일이 어떤 순서로 있었는지, 누가 무엇을 했고 무엇이 바뀌었는지(관계·상태·소지품·알게 된 비밀), 남은 떡밥을 적어.
