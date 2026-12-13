@@ -412,7 +412,7 @@ def register(server) -> None:
             await enqueue(jid)
 
     async def health(_r):
-        return web.json_response({"ok": True, "version": VERSION, "reference": True})
+        return web.json_response({"ok": True, "version": VERSION, "reference": True, "scene": True})
 
     async def create(r):
         try:
@@ -492,6 +492,249 @@ def register(server) -> None:
     async def listing(_r):
         return web.json_response([{k: v for k, v in _view(j).items() if k != "items"} for j in _jobs.values()])
 
+    # ---- 여러 인물 장면 (공방 삽화 파이프라인) ----
+    # 에셋 생성은 한 사람만 그린다. 두세 사람이 한 장면에 나오면 공방 '삽화'의
+    # 영역 나누기(인물마다 다른 프롬프트) + 인물별 대표 이미지 참조 + 얼굴 보정을 써야
+    # 얼굴·옷이 섞이지 않는다. 그 파이프라인은 리스 채팅이 /prompt 로 들어올 때만 돌아서,
+    # 같은 모양의 요청을 안에서 만들어 큐에 넣는다. 인물은 공방 '봇'(영문 이름)에
+    # 등록돼 있어야 하고(대표 이미지 = data/bot/<봇>/<인물>/), 봇은 요청마다 고른다.
+    scene_dir = Path(data_root()) / "dusk" / "scenes"
+    scene_ids: dict[str, dict] = {}
+
+    def _clean(text: Any) -> str:
+        return " ".join(str(text or "").replace("|", ",").split())[:4000]
+
+    async def scene_create(r):
+        try:
+            body = await r.json()
+            bot = str(body.get("bot") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", bot):
+                return web.json_response({"success": False, "error": "봇 이름(영문)이 필요해요"}, status=400)
+            people = [c for c in (body.get("characters") or []) if isinstance(c, dict)]
+            if not 1 <= len(people) <= 3:
+                return web.json_response({"success": False, "error": "인물은 1~3명이어야 해요"}, status=400)
+            names, regions, chars = [], [], []
+            for i, c in enumerate(people):
+                name = str(c.get("name") or "").strip()
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+                    return web.json_response({"success": False, "error": f"인물 이름(영문)이 이상해요: {name!r}"}, status=400)
+                prompt = _clean(c.get("prompt"))
+                ref = c.get("ref") if c.get("ref") in ("body", "face") else "face"
+                n = len(people)
+                box = {k: float(c[k]) for k in ("x", "y", "width", "height") if isinstance(c.get(k), (int, float))}
+                if len(box) != 4:
+                    box = {"x": i / n, "y": 0.0, "width": 1.0 / n, "height": 1.0}
+                names.append(name)
+                chars.append({"name": name, "positive": prompt, "ref": ref})
+                region = {"name": name, "character_prompt": prompt, "ref": ref, **box}
+                if c.get("negative"):
+                    region["negative"] = _clean(c.get("negative"))
+                regions.append(region)
+            setup = _clean(body.get("scene"))
+            composition = _clean(body.get("composition"))
+            supplement = _clean(body.get("supplement"))
+            negative = _clean(body.get("negative"))
+            # style_preset: 공방 그림체(이름 또는 id)의 태그·부정 태그·style_loras.json LoRA 를 장면에 얹는다.
+            # 그 그림체에 LoRA 가 적혀 있으면 프리셋의 그림체 LoRA 는 빼고(Turbo 만 남김) 그 LoRA 로 바꾼다.
+            style_name = str(body.get("style_preset") or "").strip()
+            style_extra: list[dict] = []
+            if style_name:
+                preset_s = find_style(style_name)
+                if preset_s:
+                    plus, minus = apply_style({}, {}, style_name)
+                    if plus:
+                        setup = _clean(", ".join([", ".join(plus), setup] if setup else plus))
+                    if minus:
+                        negative = _clean(", ".join([negative, ", ".join(minus)] if negative else minus))
+                    style_extra = style_loras(preset_s)
+                    if style_extra and not body.get("style_lora_mode"):
+                        body["style_lora_mode"] = "replace"
+                else:
+                    print(f"[DUSK] 장면 그림체 '{style_name}' 를 찾지 못했어요", flush=True)
+            positive = (f"[NAME]\n{', '.join(names)}\n[SETUP]\n{setup}\n"
+                        f"[CHAR]\n{' | '.join(c['positive'] for c in chars)}\n[SUPPLEMENT]\n{supplement}")
+            prompt_data = {
+                "1": {"class_type": "CLIPTextEncode", "inputs": {"text": positive}, "_meta": {"title": "긍정프롬프트"}},
+                "2": {"class_type": "CLIPTextEncode", "inputs": {"text": negative}, "_meta": {"title": "부정프롬프트"}},
+                "3": {"class_type": "SaveImage", "inputs": {"filename_prefix": "dusk_scene"}, "_meta": {"title": "Save Image"}},
+            }
+            layout = {"regions": regions, "background_prompt": setup, "composition_prompt": composition}
+            multi = {"enable": True, "char_num": len(chars), "characters": chars, "character_order": names,
+                     "background_prompt": setup, "composition_prompt": composition, "layout": layout,
+                     "mask_location": "region_mask", "single_char_mask_skip_enabled": False,
+                     "single_char_mask_skip_area_percent": 0}
+            pid = uuid.uuid4().hex
+            raw_body = {"prompt": prompt_data, "client_id": "dusk", "extra_data": {}, "illustration_multi_char": multi}
+            config = json.loads(json.dumps(server.app_config))
+            config["bot_selected"] = bot
+            snapshot = server._capture_illustration_runtime_snapshot(config, workshop="illustration")
+            # 그림체 LoRA 는 인물별로 걸면 다중 인물 샘플러가 거부한다(Spatial LoRA). 장면 전체 공통
+            # LoRA(모델 프리셋의 STYLE_LORA_DATA)로 이 요청에만 얹는다. 공방 설정은 바꾸지 않는다.
+            scene_loras = [
+                {"lora_path": str(x["lora_path"]), "str": float(x.get("str", x.get("strength", 0.5))),
+                 "BASE": str(x.get("BASE") or "anima"), "trigger": str(x.get("trigger") or "")}
+                for x in (body.get("style_loras") or [])
+                if isinstance(x, dict) and isinstance(x.get("lora_path"), str)
+                and re.fullmatch(r"[A-Za-z0-9_.\- /]{1,200}\.safetensors", x["lora_path"])]
+            have_l = {l["lora_path"] for l in scene_loras}
+            scene_loras += [l for l in style_extra if l["lora_path"] not in have_l]
+            # style_lora_mode "replace": 프리셋의 그림체 LoRA(애니 스크린샷풍 등)를 빼고 속도용 Turbo 만 남긴 뒤 얹는다.
+            replace = str(body.get("style_lora_mode") or "add") == "replace"
+            if scene_loras:
+                preset = snapshot["illustration_model_preset"] = json.loads(
+                    json.dumps(snapshot.get("illustration_model_preset") or {}))
+                for entry in (preset.get("workflows") or {}).values():
+                    fields = entry.setdefault("fields", {}) if isinstance(entry, dict) else None
+                    if fields is None:
+                        continue
+                    data = fields.get("STYLE_LORA_DATA")
+                    if not isinstance(data, dict):
+                        data = fields["STYLE_LORA_DATA"] = {"list": []}
+                    if replace:
+                        data["list"] = [i for i in data.get("list") or []
+                                        if isinstance(i, dict) and "turbo" in str(i.get("lora_path", "")).lower()]
+                    have = {str(i.get("lora_path")) for i in data.setdefault("list", []) if isinstance(i, dict)}
+                    data["list"] += [l for l in scene_loras if l["lora_path"] not in have]
+            server.register_and_enqueue_illustration(
+                prompt_id=pid, prompt_data=prompt_data, raw_body=raw_body,
+                label=f"Dusk 장면: {', '.join(names)}", client_id="dusk", save_node_id="3",
+                illustration_flow_auto_open=False)
+            # 큐 작업은 다음 틱에 시작하므로 여기서 넣으면 고른 봇으로 그린다
+            server.prompts[pid]["_illustration_runtime_snapshot"] = snapshot
+            scene_ids[pid] = {"created": time.time(), "bot": bot, "names": names}
+            print(f"[DUSK] 장면 접수 {pid[:8]}: bot={bot}, 인물={names}", flush=True)
+            return web.json_response({"success": True, "id": pid})
+        except Exception as exc:
+            traceback.print_exc()
+            return web.json_response({"success": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    async def scene_status(r):
+        pid = r.match_info["pid"]
+        if pid not in scene_ids:
+            return web.json_response({"success": False, "error": "없는 장면"}, status=404)
+        entry = server.prompts.get(pid) or {}
+        out = {"success": True, "id": pid, "state": entry.get("status") or "gone",
+               "error": str(entry.get("error") or "")}
+        data = entry.get("image_bytes")
+        if out["state"] == "completed":
+            if data:
+                scene_dir.mkdir(parents=True, exist_ok=True)
+                f = scene_dir / f"{pid}.png"
+                if not f.exists():
+                    f.write_bytes(data)
+                out["file"] = str(f)
+                out["bytes"] = len(data)
+            else:
+                out["state"] = "error"
+                out["error"] = out["error"] or "그림이 나오지 않았어요 (공방 로그 확인)"
+        return web.json_response(out)
+
+    async def scene_image(r):
+        pid = r.match_info["pid"]
+        f = scene_dir / f"{pid}.png"
+        if pid not in scene_ids or not f.exists():
+            return web.json_response({"success": False, "error": "아직 그림이 없어요"}, status=404)
+        return web.Response(body=f.read_bytes(), content_type="image/png")
+
+    # ---- 장면용 봇·인물 등록 (앱이 대표 그림을 올려 두면 장면에서 그 얼굴을 참고) ----
+    bot_file = Path(data_root()) / "asset_data" / "bot.json"
+    bot_dir = Path(data_root()) / "bot"
+    name_ok = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+    def read_bots() -> dict:
+        try:
+            return json.loads(bot_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"bots": []}
+
+    def write_bots(data: dict) -> None:
+        tmp = bot_file.with_suffix(".json.dusk-tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, bot_file)
+
+    async def scene_bots(_r):
+        data = read_bots()
+        return web.json_response({"success": True, "bots": [
+            {"name": b.get("name"), "characters": [
+                {"name": c.get("name"), "rep_images": list(c.get("rep_images") or [])}
+                for c in b.get("characters") or []]}
+            for b in data.get("bots") or []]})
+
+    def _tagl(value: Any) -> list[str]:
+        if isinstance(value, list):
+            return [str(t).strip() for t in value if str(t).strip()]
+        return _tags(value)
+
+    async def scene_character(r):
+        try:
+            body = await r.json()
+            bot_name = str(body.get("bot") or "").strip()
+            name = str(body.get("name") or "").strip()
+            if not name_ok.fullmatch(bot_name) or not name_ok.fullmatch(name):
+                return web.json_response({"success": False, "error": "봇·인물 이름은 영문/숫자/_.- 만 돼요"}, status=400)
+            tags = _tagl(body.get("tags"))
+            outfit = _tagl(body.get("outfit"))
+            gender = next((t for t in tags if re.fullmatch(r"\d?(?:boy|girl|other)s?", t)), "") or str(body.get("gender") or "")
+            image = body.get("image") or {}
+            raw = b""
+            if image.get("b64"):
+                raw = base64.b64decode(str(image["b64"]).split(",")[-1])
+                if len(raw) > 12 * 1024 * 1024:
+                    return web.json_response({"success": False, "error": "그림이 너무 커요"}, status=400)
+            data = read_bots()
+            bots = data.setdefault("bots", [])
+            bot = next((b for b in bots if b.get("name") == bot_name), None)
+            if bot is None:
+                base = next((b for b in bots if b.get("illust_settings_solo")), {})
+                bot = {k: json.loads(json.dumps(v)) for k, v in base.items()
+                       if k not in ("name", "characters", "persona_character_name", "npc_lifetime_flows")}
+                bot.update(name=bot_name, persona_character_name="", genre="", characters=[])
+                bots.append(bot)
+            chars = bot.setdefault("characters", [])
+            char = next((c for c in chars if c.get("name") == name), None)
+            if char is None:
+                char = {"name": name}
+                chars.append(char)
+            reps = list(char.get("rep_images") or [])
+            if raw:
+                ext = re.sub(r"[^a-z0-9]", "", str(image.get("ext") or "webp").lower())[:5] or "webp"
+                folder = bot_dir / bot_name / name
+                folder.mkdir(parents=True, exist_ok=True)
+                for old in reps:
+                    try:
+                        (folder / old).unlink()
+                    except OSError:
+                        pass
+                    for cache in folder.glob("cache.*"):
+                        cache.unlink(missing_ok=True)
+                fname = f"rep-{uuid.uuid4().hex[:8]}.{ext}"
+                (folder / fname).write_bytes(raw)
+                reps = [fname]
+            face = ", ".join(_tagl(body.get("face_tags"))) or ", ".join(t for t in tags if "hair" in t)
+            eyes = ", ".join(_tagl(body.get("eye_tags"))) or ", ".join(t for t in tags if "eye" in t)
+            negative = ", ".join(_tagl(body.get("negative")))
+            card = {"id": "card_1", "label": "기본", "selection_guide": f"Default profile for {name}.",
+                    "visual_context": "", "aliases": [name] + [a for a in _tagl(body.get("aliases")) if a != name],
+                    "appearance": [{"tag": t} for t in tags], "default_outfit": [{"tag": t} for t in outfit],
+                    "outfit_presets": [], "skip_lb_extra_batch_refine": False, "absolute_tags": "",
+                    "character_negative": negative, "rep_images": reps, "gender_tag": gender,
+                    "eye_tags": eyes, "face_tags": face, "loras": []}
+            char.update(gender_tag=gender, visual_cards=[card], rep_images=reps, absolute_tags="",
+                        eye_tags=eyes, face_tags=face, character_negative=negative,
+                        use_profile_embedding=False, loras=[])
+            write_bots(data)
+            print(f"[DUSK] 장면 인물 등록: {bot_name}/{name} (그림 {'새로' if raw else '유지'})", flush=True)
+            return web.json_response({"success": True, "bot": bot_name, "name": name, "rep_images": reps})
+        except Exception as exc:
+            traceback.print_exc()
+            return web.json_response({"success": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    app.router.add_get("/api/dusk/scene/bots", scene_bots)
+    app.router.add_post("/api/dusk/scene/character", scene_character)
+    app.router.add_post("/api/dusk/scene", scene_create)
+    app.router.add_get("/api/dusk/scene/{pid}", scene_status)
+    app.router.add_get("/api/dusk/scene/{pid}/image", scene_image)
+
     app.on_startup.append(on_startup)
     app.router.add_get("/api/dusk/health", health)
     app.router.add_post("/api/dusk/batch", create)
@@ -507,8 +750,11 @@ def register(server) -> None:
 # ---------------------------------------------------------------- 설정 서버(28201) 쪽
 def allowed(path: str, method: str) -> bool:
     if method in ("GET", "HEAD"):
-        return path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
-    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
+        return (path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style")
+                or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
+                or path == "/api/dusk/scene/bots"
+                or bool(re.fullmatch(r"/api/dusk/scene/[0-9a-f]{32}(?:/image)?", path)))
+    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style", "/api/dusk/scene", "/api/dusk/scene/character") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
 
 
 def register_settings(app: web.Application, runtime) -> None:
