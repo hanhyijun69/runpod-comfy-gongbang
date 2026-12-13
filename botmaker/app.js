@@ -2315,7 +2315,7 @@ async function testChat() {
 const PLAY_TAG = '[기록] ';
 const playsKey = (botId) => 'plays:' + botId;
 const playKey = (id) => 'play:' + id;
-const KIND_LABEL = { person: '👤 인물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
+const KIND_LABEL = { person: '👤 인물', monster: '👹 괴물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
 const FACT_KIND = { death: '죽음·실종', promise: '약속·맹세', secret: '비밀', change: '영구 변화', rule: '금기·조건' };
 const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
@@ -2915,7 +2915,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     mem.itemsNew ||= [];
     for (const x of Array.isArray(j.items) ? j.items : []) {
       const name = String((x && x.name) || '').trim().slice(0, 40);
-      if (!name || t.list.some((o) => nn(o.name) === nn(name) || (o.alias || []).some((a) => nn(a) === nn(name))) || mem.itemsNew.some((o) => nn(o.name) === nn(name))) continue;
+      if (!name || t.list.some((o) => nn(o.name) === nn(name) || (o.alias || []).some((a) => nn(a) === nn(name))) || mem.itemsNew.some((o) => nn(o.name) === nn(name)) || ((p.dex && p.dex.items) || []).some((o) => nn(o.name) === nn(name))) continue;
       const line = (v, n) => String(v || '').trim().slice(0, n);
       mem.itemsNew.push({ name, type: ['아이템', '장비', '스킬'].includes(x.type) ? x.type : '아이템', grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: line(x.owner, 60), effect: line(x.effect, 200), desc: line(x.desc, 400), at: to, when: when || mem.when || '' });
     }
@@ -3314,6 +3314,7 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small', onclick: () => povSheet() }, '👁 인물 시점'),
         h('button', { class: 'btn small', onclick: () => duelSheet() }, '⚔️ 대결'),
         h('button', { class: 'btn small', onclick: () => mapPage() }, '🗺 세계 지도'),
+        h('button', { class: 'btn small', onclick: () => freshSheet() }, freshCount() ? `✨ 새로 생김 (${freshCount()})` : '✨ 새로 생김'),
         h('button', { class: 'btn small', onclick: () => playItemsSheet() }, '📦 도감'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
         h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
@@ -3485,33 +3486,8 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, '1장부터 6장까지예요. 장수가 많을수록 장면의 서로 다른 순간이 더 담기고, 그만큼 시간과 공방 비용이 더 들어요.'),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { c(); illustrate(); } }, '지금 장면 그리기'));
   };
-  const itemsToBot = async () => {
-    if (p.opts.autoItems === false) return;
-    const t = itemsOf(b); const nn = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
-    const add = (p.mem.itemsNew || []).filter((x) => !x.done && !t.list.some((o) => nn(o.name) === nn(x.name)));
-    for (const x of p.mem.itemsNew || []) x.done = true;
-    const moves = (p.mem.itemMoves || []).filter((x) => !x.done);
-    for (const x of p.mem.itemMoves || []) x.done = true;
-    if (!add.length && !moves.length) return;
-    for (const x of add) t.list.push({ id: crypto.randomUUID(), type: x.type, name: x.name, grade: x.grade, owner: x.owner, origin: '', history: [], effect: x.effect, desc: x.desc, fromPlay: p.id, fromAt: x.at, fromWhen: x.when });
-    const moved = [];
-    for (const m of moves) {
-      const it = t.list.find((o) => nn(o.name) === nn(m.item) || (o.alias || []).some((a) => nn(a) === nn(m.item)));
-      if (!it) continue;
-      const rec = { play: p.id, at: m.at, owner: it.owner || '', history: [...(it.history || [])], stored: !!it.stored };
-      if (m.to !== undefined && (m.to || !m.stored) && (m.to !== '' || m.stored === undefined)) {
-        if (!isSkill(it)) { for (const n of splitNames(it.owner)) if (n !== m.to) it.history = [...(it.history || []), n]; it.owner = m.to; }
-        else it.owner = [...new Set([...splitNames(it.owner), ...splitNames(m.to)])].join(', ');
-      }
-      if (typeof m.stored === 'boolean') it.stored = m.stored;
-      (it.moves ||= []).push(rec);
-      moved.push(`${it.name}${m.to ? ' → ' + m.to : m.stored ? ' (보관)' : ''}`);
-    }
-    try { syncItemLore(b); } catch (e) { console.warn('item sync', e); }
-    touch(); await saveNow(); await playSave(p);
-    if (add.length) { plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`); toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
-    if (moved.length) { plog(`🔁 주인이 바뀜: ${moved.join(', ')}`); toast(`🔁 도감 주인을 바꿨어요: ${moved.join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
-  };
+  // 📦 새 아이템·장비·스킬은 메인 봇 도감에 바로 넣지 않고 '✨ 새로 생김' 목록에 모아요 (확정한 것만 플레이 도감에, 메인 봇은 따로 보내기 전까지 그대로)
+  const itemsToBot = async () => { freshNotify(); };
   // 대화 n번째 이후를 지우면, 그 대화에서 생겨 도감에 들어간 것도 빼요 (손으로 고친 것은 남겨요)
   const itemsUnwind = (n) => {
     const t = itemsOf(b); const before = t.list.length;
@@ -3527,20 +3503,199 @@ async function playScreen(p, fresh) {
   const playItemsSheet = () => {
     const t = itemsOf(b);
     const color = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
-    const mine = (o) => o.fromPlay === p.id;
-    const list = [...t.list].sort((x, y) => (mine(y) ? (y.fromAt || 0) + 1 : 0) - (mine(x) ? (x.fromAt || 0) + 1 : 0) || gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
+    const mine = (o) => o.fromPlay === p.id || o._dex;
+    const effOwn = (o) => { const l = ((p.mem.itemOwn || {})[o.name] || {}).log; return l && l.length ? l[l.length - 1].owner : o.owner; };
+    const list = [...t.list, ...p.dex.items.filter((x) => !t.list.some((o) => dn(o.name) === dn(x.name))).map((x) => ({ ...x, _dex: true }))].sort((x, y) => (mine(y) ? (y.fromAt || 0) + 1 : 0) - (mine(x) ? (x.fromAt || 0) + 1 : 0) || gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
     const auto = h('input', { type: 'checkbox', checked: p.opts.autoItems !== false, onchange: async (e) => { p.opts.autoItems = e.target.checked; await playSave(p); } });
     let c = () => {};
     c = sheet('📦 도감',
-      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${t.list.length}개 · 이 이야기에서 생긴 것 ${t.list.filter(mine).length}개. 누르면 고칠 수 있어요.`),
-      h('label', { class: 'chk', style: { margin: '0 0 10px' } }, auto, ' 이야기에 나온 새 아이템·장비·스킬을 알아서 도감에 넣기'),
-      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { c(); itemSheet(b, it, () => { it.edited = true; touch(); playItemsSheet(); }); } },
+      h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${list.length}개 · 이 이야기에서 확정한 것 ${list.filter(mine).length}개. 새로 나온 장비는 ✨ 새로 생김에서 확정하면 여기에 들어와요.`),
+      h('label', { class: 'chk', style: { margin: '0 0 10px' } }, auto, ' 이야기에 나온 새 아이템·장비·스킬을 ✨ 새로 생김에 모으기'),
+      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { if (it._dex) return toast('플레이 도감에만 있는 장비예요. ✨ 새로 생김에서 메인 봇으로 보낼 수 있어요'); c(); itemSheet(b, it, () => { it.edited = true; touch(); playItemsSheet(); }); } },
         h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
-        mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it.fromWhen ? ' · ' + it.fromWhen : ''}`) : '',
-        h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
+        mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it._dex ? ' (플레이 도감)' : ''}${it.fromWhen || it.when ? ' · ' + (it.fromWhen || it.when) : ''}`) : '',
+        h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(effOwn(it)).join(', ') || '없음')),
         it.effect && h('div', {}, it.effect), it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
-        : h('p', { class: 'hint' }, '아직 도감이 비어 있어요. 이야기에 이름 붙은 아이템·장비·스킬이 나오면 여기에 알아서 들어와요.'),
+        : h('p', { class: 'hint' }, '아직 도감이 비어 있어요. 이름 붙은 아이템·장비·스킬이 나오면 ✨ 새로 생김에 모이고, 확정하면 여기에 들어와요.'),
       t.list.length ? h('button', { class: 'btn small', style: { marginTop: '10px' }, onclick: () => { c(); moduleOutSheet('items'); } }, '📦 리스 모듈로 내보내기') : '');
+  };
+  // ---------- ✨ 새로 생김 · 📚 플레이 도감 ----------
+  // 메인 봇은 그대로 두고, 이 이야기에서 새로 나온 인물·괴물·장소·세력·장비를 '새로 생김' 목록에 모아요.
+  // 마음에 들어 ✅ 확정하면 플레이 도감에 들어가고(인물·괴물은 얼굴·전신 그림 기준까지 만들어요), 원하는 것만 메인 봇으로 보내요.
+  p.dex ||= {}; p.dex.state ||= {}; p.dex.look ||= {}; p.dex.items ||= []; p.dex.sent ||= [];
+  const dn = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+  const DEX_KIND = { person: ['👤', '인물'], monster: ['👹', '괴물'], place: ['📍', '장소'], faction: ['🏛', '세력'], item: ['📦', '장비·아이템'] };
+  // 장면 그림에서 한 사람의 기준 외형 (메인 봇 인물 · 주인공 · 플레이 도감 인물)
+  const lookOfWho = (who) => (who && who.dex ? { appearance: who.dex.appearance || '', outfits: [{ name: '평소', tags: who.dex.outfit || '' }] } : who && who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {}));
+  const dexImg = async (who) => { const d = who && who.dex; const id = d && (d.face || d.body); if (!id) return null; const blob = await ageBlob(id); return blob ? { id, blob } : null; };
+  const inBotLore = (names) => names.filter((k) => k && String(k).trim().length >= 2).some((k) => dn(k) === dn(b.name) || b.lore.some((l) => !groupIdOf(l) && l.name && (dn(l.name) === dn(k) || (l.keys || []).some((kk) => dn(kk) === dn(k)))));
+  const freshList = () => {
+    const out = [];
+    for (const w of p.mem.wiki) {
+      if (!DEX_KIND[w.kind] || !w.name || dn(w.name) === dn(user)) continue;
+      if (inBotLore([w.name, ...(w.keys || [])])) continue;
+      const key = 'c:' + dn(w.name);
+      out.push({ key, kind: w.kind, name: w.name, keys: w.keys || [], text: String(w.text || ''), st: p.dex.state[key] || 'new', at: w.updatedAt || 0 });
+    }
+    const t = itemsOf(b);
+    for (const x of p.mem.itemsNew || []) {
+      if (!x || !x.name || t.list.some((o) => dn(o.name) === dn(x.name))) continue;
+      const key = 'i:' + dn(x.name);
+      out.push({ key, kind: 'item', name: x.name, item: x, text: [x.type, x.grade, x.owner && `가진 사람: ${x.owner}`, x.effect, x.desc].filter(Boolean).join(' · '), st: p.dex.state[key] || 'new', at: x.at || 0 });
+    }
+    return out;
+  };
+  const freshCount = () => freshList().filter((e) => e.st === 'new').length;
+  const freshNotify = () => {
+    const n = freshCount();
+    if (n > (p.dex.seenN || 0) && p.opts.autoItems !== false) toast(`✨ 새로 생긴 것이 ${n}개 있어요`, 6000, ['보기', () => freshSheet()]);
+    if (p.dex.seenN !== n) { p.dex.seenN = n; playSave(p).catch(() => {}); }
+    if (typeof status === 'function' && host.isConnected) status();
+  };
+  let dexRefresh = null;
+  const dexBusy = new Set();
+  const dexScene = async (args) => {
+    const r = await gb.startScene(state.settings, args);
+    const jid = r.id || (r.job && r.job.id);
+    if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
+    for (let n = 0; ; n++) {
+      if (n > 120) throw new Error('너무 오래 걸려요');
+      await new Promise((res) => setTimeout(res, 3000));
+      const js = await gb.jobStatus(state.settings, jid); const it = (js.items || [])[0];
+      if (it && it.state === 'done') return gb.fetchImage(state.settings, js.character || args.character, it);
+      if ((it && it.state === 'error') || ['error', 'cancelled'].includes(js.state)) throw new Error((it && it.error) || '공방에서 그리지 못했어요');
+    }
+  };
+  // 확정한 인물·괴물의 기준 외형(AI가 태그로 정리) + 얼굴·전신 그림 한 장씩
+  const dexMake = async (e, again) => {
+    const name = e.name;
+    if (dexBusy.has(name)) return;
+    dexBusy.add(name);
+    const d = (p.dex.look[name] ||= { name, kind: e.kind, keys: e.keys || [], text: e.text || '', state: 'ai' });
+    d.kind = e.kind; d.keys = e.keys || d.keys; d.text = e.text || d.text;
+    const ping = () => { if (dexRefresh) dexRefresh(); };
+    try {
+      if (!d.appearance || again === 'look') {
+        d.state = 'ai'; d.err = ''; ping();
+        const j = await ai.chatJson(state.settings, ai.PLAY_DEX_LOOK_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 300)}\n\n[${name}] (${(DEX_KIND[e.kind] || [])[1] || ''}) 위키:\n${cut(e.text, 1200)}\n\n최근 줄거리:\n${(p.mem.events || []).slice(-8).join('\n')}`, { maxTokens: 1500 });
+        d.ko = String(j.ko || '').trim().slice(0, 300); d.appearance = String(j.appearance || '').trim().slice(0, 400); d.outfit = String(j.outfit || '').trim().slice(0, 300);
+        if (!d.appearance) throw new Error('외형을 정리하지 못했어요');
+        d.face = ''; d.body = '';
+        await playSave(p);
+      }
+      if (!state.settings.podUrl) { d.state = 'noimg'; ping(); await playSave(p); return; }
+      d.seed = Number.isInteger(d.seed) ? d.seed : Math.floor(Math.random() * 2 ** 30);
+      const save = async (blob) => {
+        const id = 'dex-' + crypto.randomUUID();
+        await db.setKv('playimg:' + id, blob);
+        if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + id, blob).catch((er) => console.warn('도감 그림 올리기 실패', er));
+        return id;
+      };
+      const person = e.kind === 'person';
+      if (person && (!d.face || again === 'img')) {
+        d.state = 'draw'; d.err = ''; ping();
+        d.face = await save(await dexScene({ style: artStyleOf(b, 'portrait'), character: name, appearance: d.appearance, outfitTags: d.outfit || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: d.seed, meta: { bot: b.name, play: p.title, dex: name } }));
+        await playSave(p); ping();
+      }
+      if (!d.body || again === 'img') {
+        d.state = 'draw'; d.err = ''; ping();
+        d.body = await save(await dexScene({ style: artStyleOf(b, 'portrait'), character: name, appearance: d.appearance, outfitTags: person ? (d.outfit || 'casual clothes') : '', prompt: person ? 'full body, standing, looking at viewer, (face visible:1.1), simple background, white background' : 'full body, no humans, monster, simple background, white background', size: 'portrait', seed: d.seed, meta: { bot: b.name, play: p.title, dex: name } }));
+      }
+      d.state = 'ready'; d.err = '';
+      plog(`✨ 플레이 도감: ${name}의 얼굴·전신 기준 그림 완성`);
+    } catch (er) {
+      d.state = 'error'; d.err = er.stopped ? '멈췄어요' : (er.message || String(er));
+      plog(`✨ ${name} 도감 그림 실패: ${d.err}`, 'error');
+    } finally { dexBusy.delete(name); await playSave(p).catch(() => {}); ping(); if (host.isConnected) status(); }
+  };
+  const dexSet = async (e, st) => {
+    p.dex.state[e.key] = st;
+    if (e.kind === 'item') { p.dex.items = p.dex.items.filter((o) => dn(o.name) !== dn(e.name)); if (st === 'ok') p.dex.items.push({ ...e.item, id: crypto.randomUUID() }); }
+    await playSave(p);
+    if (st === 'ok' && (e.kind === 'person' || e.kind === 'monster')) dexMake(e);
+    if (host.isConnected) status();
+  };
+  const thumb = (id) => { const im = h('img', { class: 'dex-th', alt: '' }); ageBlob(id).then((bl) => { if (bl) im.src = URL.createObjectURL(bl); else im.remove(); }); return im; };
+  const freshSheet = () => {
+    const wrap = h('div', {});
+    const render = () => {
+      const all = freshList();
+      const news = all.filter((e) => e.st === 'new'), oks = all.filter((e) => e.st === 'ok'), nos = all.filter((e) => e.st === 'no');
+      const sent = p.dex.sent.length;
+      const one = (e) => h('div', { class: 'diff dex-card' },
+        h('div', { class: 'row', style: { gap: '6px', alignItems: 'center' } }, h('b', { class: 'grow' }, `${DEX_KIND[e.kind][0]} ${e.name}`), h('span', { class: 'hint' }, DEX_KIND[e.kind][1])),
+        e.text && h('div', { class: 'hint', style: { margin: '2px 0 6px' } }, clip(e.text.replace(/\s+/g, ' '), 140)),
+        h('div', { class: 'row', style: { gap: '6px' } },
+          h('button', { class: 'btn small primary', onclick: async () => { await dexSet(e, 'ok'); render(); toast(`✅ ${e.name}을(를) 플레이 도감에 넣었어요${e.kind === 'person' || e.kind === 'monster' ? '. 얼굴·전신 그림도 만들어요' : ''}`, 4000); } }, '✅ 확정'),
+          h('button', { class: 'btn small', onclick: async () => { await dexSet(e, 'no'); render(); } }, '✕ 빼기')));
+      const okCard = (e) => {
+        const d = p.dex.look[e.name];
+        const msg = !d ? '' : d.state === 'ai' ? '외형을 정리하는 중…' : d.state === 'draw' ? '🎨 그림 그리는 중…' : d.state === 'noimg' ? '공방이 꺼져 있어요 (켜면 그려요)' : d.state === 'error' ? `⚠️ ${d.err}` : d.state === 'ready' ? '그림 기준 완성 — 삽화에서 이 얼굴로 그려요' : '';
+        return h('div', { class: 'diff dex-card' },
+          h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } },
+            d && d.face ? thumb(d.face) : '', d && d.body ? thumb(d.body) : '',
+            h('div', { class: 'grow' }, h('b', {}, `${DEX_KIND[e.kind][0]} ${e.name}`), h('div', { class: 'hint', style: { margin: 0 } }, e.kind === 'item' ? clip(e.text, 80) : (d && d.ko) || clip(e.text.replace(/\s+/g, ' '), 80)), msg && h('div', { class: 'hint', style: { margin: 0 } }, msg))),
+          h('div', { class: 'row', style: { gap: '6px', marginTop: '4px' } },
+            d && (e.kind === 'person' || e.kind === 'monster') && !dexBusy.has(e.name) ? h('button', { class: 'btn small', onclick: () => { dexMake(e, 'img'); } }, '🎨 다시 그리기') : '',
+            h('button', { class: 'btn small', onclick: async () => { await dexSet(e, 'new'); render(); } }, '↩ 확정 취소')));
+      };
+      wrap.replaceChildren(h('div', {},
+        h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '이야기에서 새로 나온 인물·괴물·장소·세력·장비예요. 메인 봇은 건드리지 않아요. ✅ 확정하면 이 이야기의 플레이 도감에 들어가고, 인물은 얼굴·전신 그림 기준도 만들어서 삽화마다 같은 얼굴로 나와요.'),
+        news.length ? h('div', { class: 'row', style: { gap: '6px', margin: '0 0 8px' } }, h('b', { class: 'grow' }, `🆕 새로 생김 ${news.length}개`), h('button', { class: 'btn small', onclick: async () => { for (const e of news) await dexSet(e, 'ok'); render(); toast(`✅ ${news.length}개를 확정했어요`, 4000); } }, '모두 확정')) : h('p', { class: 'hint' }, '지금 새로 확인할 것이 없어요. 이야기가 진행되면 여기에 쌓여요.'),
+        news.map(one),
+        oks.length ? h('h3', {}, `📚 플레이 도감 ${oks.length}개`) : '',
+        oks.map(okCard),
+        sent ? h('p', { class: 'hint' }, `메인 봇으로 보낸 것 ${sent}개`) : '',
+        oks.length ? h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => dexToBotSheet() }, '🧩 고른 것 메인 봇으로 보내기') : '',
+        nos.length ? h('details', { style: { marginTop: '10px' } }, h('summary', { class: 'hint' }, `뺀 것 ${nos.length}개`), nos.map((e) => h('div', { class: 'row', style: { gap: '6px', alignItems: 'center', margin: '4px 0' } }, h('span', { class: 'grow' }, `${DEX_KIND[e.kind][0]} ${e.name}`), h('button', { class: 'btn small', onclick: async () => { await dexSet(e, 'new'); render(); } }, '되살리기')))) : ''));
+    };
+    sheet('✨ 새로 생김', wrap);
+    dexRefresh = () => { if (wrap.isConnected) render(); else dexRefresh = null; };
+    render();
+  };
+  // 🧩 확정한 것 중 고른 것을 메인 봇에 넣어요 (넣기 전 상태는 🕘 버전 기록에 남아요)
+  const dexToBotSheet = () => {
+    const ok = freshList().filter((e) => e.st === 'ok').map((e) => ({ e, on: true }));
+    if (!ok.length) return toast('메인 봇으로 보낼 확정한 것이 없어요');
+    const chk = (x) => h('input', { type: 'checkbox', checked: x.on, onchange: (ev) => { x.on = ev.target.checked; } });
+    const close = sheet('🧩 메인 봇으로 보내기',
+      h('p', { class: 'hint' }, `"${p.title}"에서 확정한 것 중 메인 봇(${b.name})에 넣을 것만 체크하세요. 인물은 로어북·외형 태그·얼굴/전신 그림까지, 장비는 도감으로 들어가요. 넣기 전 상태는 🕘 버전 기록에 남아요.`),
+      ok.map((x) => h('label', { class: 'diff row', style: { gap: '6px', alignItems: 'center' } }, chk(x), h('span', { class: 'grow' }, `${DEX_KIND[x.e.kind][0]} ${x.e.name}`, h('div', { class: 'hint', style: { margin: 0 } }, clip(x.e.text.replace(/\s+/g, ' '), 70))))),
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '10px' } },
+        h('button', { class: 'btn primary', onclick: async () => {
+          await addVersion(b, `✨ "${p.title}" 새로 생김 보내기 전`).catch(() => {});
+          const t = itemsOf(b); const names = []; let nImg = 0;
+          for (const { e, on } of ok) {
+            if (!on) continue;
+            if (e.kind === 'item') {
+              const x = e.item;
+              if (!t.list.some((o) => dn(o.name) === dn(x.name))) t.list.push({ id: crypto.randomUUID(), type: x.type, name: x.name, grade: x.grade, owner: x.owner || '', origin: '', history: [], effect: x.effect || '', desc: x.desc || '', fromPlay: p.id, fromAt: x.at, fromWhen: x.when });
+              p.dex.items = p.dex.items.filter((o) => dn(o.name) !== dn(x.name));
+              names.push(x.name); continue;
+            }
+            const wk = p.mem.wiki.find((w) => w.name === e.name);
+            const d = p.dex.look[e.name];
+            const l = newLore(); l.name = e.name; l.keys = [...new Set([e.name, ...(e.keys || [])].map((k) => String(k).trim()).filter(Boolean))];
+            l.content = String((wk && wk.text) || e.text || '').trim();
+            extOf(l).da_kind = e.kind === 'person' ? 'person' : e.kind === 'place' ? 'place' : 'setting';
+            if (d && d.appearance) extOf(l).gongbang_look = { appearance: d.appearance, outfits: [{ name: '평소', tags: d.outfit || '' }], ...(Number.isInteger(d.seed) ? { seed: d.seed } : {}) };
+            b.lore.push(l);
+            for (const [k, id, nm, shot] of [['face', d && d.face, `${e.name}_대표`, 'face'], ['body', d && d.body, `${e.name}_전신`, 'body']]) {
+              if (!id) continue;
+              const bl = await ageBlob(id); if (!bl) continue;
+              const ext = (bl.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+              b.images.push({ id: crypto.randomUUID(), kind: 'other', name: nm, ext, blob: bl, who: e.name, main: false, era: '', outfit: '평소', shot, ...(k === 'face' ? { face: true } : {}), ...(Number.isInteger(d.seed) ? { seed: d.seed } : {}) });
+              nImg++;
+            }
+            names.push(e.name);
+          }
+          p.dex.sent.push(...names);
+          for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (er) { console.warn('auto sync', er); } }
+          touch(); await saveNow(); await playSave(p); redraw(); close();
+          toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
+          if (dexRefresh) dexRefresh(); if (host.isConnected) status();
+        } }, '메인 봇에 넣기'),
+        h('button', { class: 'btn', onclick: () => close() }, '취소')));
   };
   // ---------- 🎨 장면 삽화 (런팟 공방) ----------
   p.illust ||= [];
@@ -3562,7 +3717,9 @@ async function playScreen(p, fresh) {
   const castForIllust = (text) => {
     const low = text.toLowerCase();
     const all = [{ name: b.name || '주인공', keys: [], t: null }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => ({ name: l.name, keys: l.keys || [], t: l }))];
-    const hit = all.filter((c) => [c.name, ...c.keys].some((k) => k && low.includes(String(k).toLowerCase())));
+    // ✨ 플레이 도감에서 확정한 인물(얼굴 기준이 있는 사람)도 장면에 나오면 같이 넘겨요
+    const dexAll = Object.values(p.dex.look || {}).filter((d) => d.kind === 'person' && d.appearance && !all.some((a) => a.name === d.name)).map((d) => ({ name: d.name, keys: d.keys || [], t: null, dex: d }));
+    const hit = [...all, ...dexAll].filter((c) => [c.name, ...c.keys].some((k) => k && low.includes(String(k).toLowerCase())));
     return (hit.length ? hit : all).slice(0, 8);
   };
   // 삽화 감독: 장면 글 → 그릴 순간들(shots). 플레이 삽화와 ⚔️ 대결 삽화가 같이 써요
@@ -3570,17 +3727,17 @@ async function playScreen(p, fresh) {
   const gearOf = (name) => {
     try {
       const eff = (o) => { const l = ((p.mem.itemOwn || {})[o.name] || {}).log; return l && l.length ? l[l.length - 1] : { owner: o.owner, stored: o.stored }; };
-      const mine = itemsOf(b).list.filter((o) => itemType(o) === '장비' && splitNames(eff(o).owner).includes(name)).map((o) => ({ ...o, stored: eff(o).stored }));
+      const mine = [...itemsOf(b).list, ...(p.dex.items || []), ...(p.mem.itemsNew || [])].filter((o, i, all) => all.findIndex((y) => y.name === o.name) === i).filter((o) => itemType(o) === '장비' && splitNames(eff(o).owner).includes(name)).map((o) => ({ ...o, stored: eff(o).stored }));
       if (!mine.length) return '';
       return '\n가진 장비(후보): ' + mine.slice(0, 6).map((o) => `${o.name}${o.stored ? ' [보관 중]' : o.hold ? ' [평소 손에 듦]' : ''}${o.look && o.look.appearance ? ` [그림 태그: ${String(o.look.appearance).replace(/no humans,?\s*|object focus,?\s*|still life,?\s*|simple background,?\s*/g, '').trim()}]` : ''}${o.desc || o.effect ? ` (${clip(o.desc || o.effect, 70)})` : ''}`).join(' / ');
     } catch { return ''; }
   };
   const directShots = async (plainScene, before, want, cast) => {
     const castText = cast.map((c) => {
-      const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
+      const lk = lookOfWho(c);
       const st = (p.mem.looks || {})[c.name];
       const ag = st && st.age && st.age.tags ? st.age : null;
-      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : c.dex ? `\n설정: ${clip(c.dex.ko || c.dex.text, 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
@@ -3798,7 +3955,7 @@ async function playScreen(p, fresh) {
     const job = (async () => {
       try {
         plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습을 그리는 중`); status();
-        const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
+        const lk = lookOfWho(who);
         const st = (p.mem.looks || {})[who.name] || {};
         // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
         // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
@@ -3836,6 +3993,7 @@ async function playScreen(p, fresh) {
       if (!lk || !lk.age || !lk.age.tags || lk.age.img) continue;
       const t = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
       if (t || name === b.name) ensureAge({ name, t: t || null });
+      else if (p.dex.look[name] && p.dex.look[name].appearance) ensureAge({ name, t: null, dex: p.dex.look[name] });
     }
   };
   // ---- 여러 인물이 함께 나오는 그림: 공방 '삽화' 통로로 인물마다 영역과 대표 그림을 따로 써요 (얼굴·옷이 안 섞이게) ----
@@ -3843,14 +4001,14 @@ async function playScreen(p, fresh) {
   const sceneBot = 'GB_' + String(b.id || 'bot').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
   const formRefOf = (who, form) => {
     const formName = normName(String(form || '').replace(/^\[|\]$/g, ''));
-    const imgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+    const imgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
     return imgs.find((im) => im.shot === 'face') || imgs[0] || null;
   };
   // 그 인물(그 모습)을 공방에 등록해요. 대표 그림이나 태그가 바뀌었을 때만 다시 올려요.
   const sceneRegister = async (who, form, tags, outfit) => {
     const fr = formRefOf(who, form);
     const ar = fr ? null : await ensureAge(who);
-    const img = fr || ar || faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main));
+    const img = fr || ar || (who.dex ? await dexImg(who) : (faceRef(b, who.name, { main: !who.t }) || (b.images || []).find((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name : !!im.main))));
     const name = 'P' + sceneId(who.name) + (fr ? '_' + sceneId(fr.outfit) : ar ? '_a' + sceneId(ar.id) : '');
     const sig = [img ? img.id : '', tags, outfit].join('|');
     const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot;
@@ -3880,7 +4038,7 @@ async function playScreen(p, fresh) {
         chars.push({ name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
         continue;
       }
-      const lk = who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {});
+      const lk = lookOfWho(who);
       const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
       const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
       chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
@@ -3929,7 +4087,7 @@ async function playScreen(p, fresh) {
         if (handled) { if (host.isConnected && !x.cancel) { await playSave(p); await draw(); status(); } if (handled instanceof Blob && x.state === 'done' && !x.cancel && (reviewOn() || (fix && fix.redo))) reviewShot(x, handled).catch((e) => console.warn('review', e)); return; }
       }
       const who = cast.find((c) => c.name === String(sh.who || '').trim());
-      const lk = who ? (who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {})) : {};
+      const lk = who ? (lookOfWho(who)) : {};
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
       // 괴물·사물이 핵심이고 인물은 곁다리면: 인물 외형·옷 태그를 빼고 멀리 작게만 둬요 (인물 태그가 많으면 인물이 화면을 차지하고 핵심 대상이 작게 잘려요 — 실제 사고)
       const thingOnly = !!sh.thing && who && !(Array.isArray(sh.others) && sh.others.length);
@@ -3940,10 +4098,10 @@ async function playScreen(p, fresh) {
       try {
         // 전투·변신 모습으로 그릴 때는 그 모습의 그림(얼굴 우선)을 참조해요. 평소 대표 그림을 쓰면 투구·갑옷이 풀려 버려요 (실제 팟 시험)
         const formName = normName(String(sh.form || '').replace(/^\[|\]$/g, ''));
-        const formImgs = who && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
+        const formImgs = who && !who.dex && formName ? (b.images || []).filter((im) => im.blob && im.blob.size > 0 && (who.t ? im.who === who.name && !im.main : !!im.main || !im.who) && im.outfit && /^(전투|변신)/.test(im.outfit) && (normName(im.outfit) === formName || normName(im.outfit).includes(formName) || formName.includes(normName(im.outfit)))) : [];
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
-        const refImg = formRef || (who && await ensureAge(who)) || (who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
+        const refImg = formRef || (who && await ensureAge(who)) || (who && who.dex ? await dexImg(who) : who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
         if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
@@ -5092,6 +5250,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
+      h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('div', { class: 'menu-h' }, '이야기 만지기'),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
