@@ -58,7 +58,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = v;
@@ -69,9 +69,10 @@ function h(tag, props = {}, ...kids) {
 }
 const $app = document.getElementById('app');
 let toastTimer;
-function toast(msg, ms = 2500, action) {
+function toast(msg, ms = 2500, action, kind) {
   const t = document.getElementById('toast');
-  t.replaceChildren(msg, action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
+  t.className = kind === 'ach' ? 'ach' : '';
+  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [msg]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -749,13 +750,14 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const pathOf = new Map(groupTree(b).map((t) => [t.g.id, t.path]));
   const where = l && pathOf.get(parentOf(l));
   const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
-    h('div', { class: 'wk-info-h' }, name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
+    h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}` }, top.rowName.slice(0, 3)) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
       h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
       where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
       infoRows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, link(v)))),
       crits.map((c) => h('tr', {}, h('th', {}, c.label), h('td', {}, h('span', { class: 'wk-badge', style: { background: c.row.color } }, c.rowName), c.note ? h('small', {}, ' ' + c.note) : ''))))),
+    crits.length ? h('div', { class: 'wk-stats' }, crits.map((c) => h('div', { class: 'wk-stat', title: c.rowName }, h('span', {}, c.label), h('div', { class: 'wk-bar' }, h('i', { style: { '--c': c.row.color, width: Math.round(8 + c.score * 92) + '%' } })), h('b', {}, c.rowName)))) : '',
     crits.length >= 3 ? h('div', { class: 'wk-radar-box' }, wikiRadar(crits), h('small', {}, '티어표 순위로 그린 모양이에요')) : '');
   showForm(0);
   // 본문 구역
@@ -763,7 +765,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const taken = new Set([...usedInfo]);
   const abil = (e) => h('div', { class: 'wk-abil' },
     e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
-    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => h('div', { class: 'wk-ac' }, abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))))) : '');
+    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
   const kvBlock = (e) => {
     if (e.k === '약점') return h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 약점'), h('div', {}, link(e.v)));
     if (e.k === '위험도') return h('div', { class: 'wk-call danger' }, h('b', {}, '☠ 위험도'), h('div', {}, link(e.v)));
@@ -3513,8 +3515,8 @@ async function playScreen(p, fresh) {
     }
     try { syncItemLore(b); } catch (e) { console.warn('item sync', e); }
     touch(); await saveNow(); await playSave(p);
-    if (add.length) { plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`); toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
-    if (moved.length) { plog(`🔁 주인이 바뀜: ${moved.join(', ')}`); toast(`🔁 도감 주인을 바꿨어요: ${moved.join(', ')}`, 6000, ['보기', () => playItemsSheet()]); }
+    if (add.length) { plog(`📦 도감에 추가: ${add.map((x) => x.name).join(', ')}`); toast(`📦 도감에 추가했어요: ${add.map((x) => x.name).join(', ')}`, 6000, ['보기', () => playItemsSheet()], 'ach'); }
+    if (moved.length) { plog(`🔁 주인이 바뀜: ${moved.join(', ')}`); toast(`🔁 도감 주인을 바꿨어요: ${moved.join(', ')}`, 6000, ['보기', () => playItemsSheet()], 'ach'); }
   };
   // 대화 n번째 이후를 지우면, 그 대화에서 생겨 도감에 들어간 것도 빼요 (손으로 고친 것은 남겨요)
   const itemsUnwind = (n) => {
@@ -5314,7 +5316,7 @@ async function mergeToBot(p, btn, label = '🧩 이 이야기를 봇에 합치�
         }
         for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } }
         touch(); await saveNow(); redraw(); close();
-        toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
+        toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000, null, 'ach');
       } }, '합치기'),
       h('button', { class: 'btn', onclick: () => close() }, '취소')));
 }
