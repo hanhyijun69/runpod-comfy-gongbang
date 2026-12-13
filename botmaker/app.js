@@ -2473,9 +2473,60 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '') {
 const LOOK_PARTS = [['age', '시기(자라거나 늙은 지금 모습)'], ['perm', '몸의 변화(계속 남음)'], ['form', '변신·각성 상태'], ['outfit', '지금 옷차림'], ['held', '지금 손에 든 장비'], ['temp', '지금 상태(곧 사라짐)']];
 const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k].ko || '').trim() ? `- ${t}: ${k === 'outfit' && lk[k].name ? `[${lk[k].name}] ` : ''}${k === 'age' && lk[k].label ? `[${lk[k].label}] ` : ''}${lk[k].ko.trim()}` : '')).filter(Boolean).join('\n')
   + (lk && (lk.wardrobe || []).length > 1 ? `\n- 이 이야기에서 입었던 다른 옷차림: ${lk.wardrobe.filter((o) => !lk.outfit || o.name !== lk.outfit.name).slice(-8).map((o) => o.name).join(', ')}` : '');
-// 기억 → 채팅 로어북 항목
-function memLore(mem, recall = '') {
+// 🔁 오랜만에 다시 나온 인물: 한참 안 나오다 지금 말·직전 답에 다시 나오면, 그 인물의 마지막 상태·위치·관계·말투를 이번 턴에만 짧게 다시 알려 줘요 (최대 4명 · AI 호출 없음)
+const BACK_GAP = 24; // 마지막 기록에서 이만큼(메시지 수) 지나 있어야 "오랜만"
+const personKeys = (mem, b, name) => {
+  const wk = (mem.wiki || []).find((y) => y.name === name); const lo = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
+  const ks = new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2));
+  if (/^[가-힣]{3}$/.test(name)) ks.add(name.slice(1)); // 한국 이름은 이름만 불러도
+  return [...ks];
+};
+function returnLore(mem, b, msgs, query) {
+  const low = String(query || '').toLowerCase();
+  if (!low || !Object.keys(mem.cast || {}).length) return [];
+  const older = msgs.slice(-40, -2).map((m) => String(m.data || '').toLowerCase());
   const out = [];
+  for (const [name, c] of Object.entries(mem.cast)) {
+    if (!c || msgs.length - (c.at || 0) < BACK_GAP) continue;
+    const ks = personKeys(mem, b, name).map((k) => k.toLowerCase());
+    if (!ks.some((k) => low.includes(k))) continue; // 지금 말에 안 나오면 건너뜀
+    if (older.some((t) => ks.some((k) => t.includes(k)))) continue; // 최근에도 나왔으면 오랜만이 아님
+    const rels = Object.values(mem.rels || {}).filter((r) => r && r.label && (r.a === name || r.b === name)).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 3).map((r) => `${r.a === name ? r.b : r.a}: ${r.label}`);
+    const lk = lookText((mem.looks || {})[name]);
+    out.push({ at: c.at || 0, line: `- ${name} — 마지막으로 나온 때 ${c.when || '?'} / 있던 곳 ${c.where || '?'} / 하던 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.mood ? ' / 표정 ' + c.mood : ''}${c.depth ? ' / 단계 ' + c.depth : ''}${rels.length ? ' / 사이 ' + rels.join(', ') : ''}${c.voice ? ' / 말투 ' + clip(c.voice, 60) : ''}${lk ? '\n  ' + lk.split('\n').slice(0, 3).join('; ') : ''}` });
+  }
+  if (!out.length) return [];
+  const pick = out.sort((x, y) => x.at - y.at).slice(0, 4); // 가장 오래 안 나온 사람부터
+  return [{ name: '🔁 오랜만에 다시 나온 인물', always: true, order: 690, content: `[오랜만에 다시 나온 인물 — 마지막으로 나왔을 때의 모습이야. 그 사이 이야기 속 시간이 지났다면 자연스럽게 달라졌을 수 있지만, 아래 상태·관계·말투를 이어 쓰고 어기지 마]\n${pick.map((x) => x.line).join('\n')}` }];
+}
+// 📅 일정 지키기: 설정(로어북·시나리오)에 "D+10 …" 처럼 적힌 앞날 일정을 뽑아, 이야기 속 지금 날짜와 비교해요 (AI 호출 없음)
+const dayOf = (t) => { const x = String(t || ''); const m = x.match(/D\s*\+\s*(\d+)/i) || x.match(/(\d+)\s*일\s*(?:차|째)/); return m ? +m[1] : null; };
+function scheduleOf(b) {
+  const out = []; const seen = new Set();
+  const srcs = [['시나리오', b.scenario || ''], ...b.lore.filter((l) => l && !groupIdOf(l)).map((l) => [l.name || '', plain(l.content || '')])];
+  for (const [who, text] of srcs) {
+    if (!/D\s*\+\s*\d/i.test(text)) continue;
+    for (const seg of text.split(/\n|(?<=[.。!?])\s+/)) {
+      if (!/D\s*\+\s*\d/i.test(seg) || /^\s*\[?(?:관계|티어|소지|소속|장소)·자동/.test(seg)) continue;
+      const m = seg.match(/D\s*\+\s*(\d+)/i); const day = +m[1];
+      if (!day || /기준(?:일|점)?|정의|D\s*\+\s*0\b/.test(seg)) continue;
+      const k = day + seg.slice(0, 40); if (seen.has(k)) continue; seen.add(k);
+      out.push({ day, who, text: clip(seg.replace(/\s+/g, ' ').trim(), 90) });
+    }
+  }
+  return out.sort((x, y) => x.day - y.day);
+}
+const FLASH_RE = /회상|기억|떠올|예전|그날|그때|전에|이었|였던|했던|꿈|과거|옛/;
+// 지금 이야기 날짜 뒤에 올 일정 몇 개를 이번 턴 프롬프트에 알려 줘요 (일정 목록 전체가 아니라 가까운 4개 · 크기 일정)
+function scheduleLore(mem, b) {
+  const today = dayOf(mem.when); if (today == null) return [];
+  const up = scheduleOf(b).filter((s) => s.day > today).slice(0, 4);
+  if (!up.length) return [];
+  return [{ name: '📅 앞날 일정', always: true, order: 860, content: `[설정에 적힌 앞날 일정 — 지금 이야기는 D+${today} 무렵이야. 아래는 아직 오지 않은 일이니 그날이 되기 전에 앞당겨 일어나게 하지 말고, 그날이 가까워지면 조짐만 자연스럽게 깔아 둬]\n${up.map((s) => `- D+${s.day}: ${s.text}`).join('\n')}` }];
+}
+// 기억 → 채팅 로어북 항목
+function memLore(mem, recall = '', extra = []) {
+  const out = [...extra];
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
   out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
@@ -2626,7 +2677,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     name = (lo && lo.name) || (wk && wk.name) || name;
     const line = (v) => String(v || '').trim().slice(0, 80);
     const prevWhere = (mem.cast[name] || {}).where || '';
-    mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), voice: String(c.voice || '').trim().slice(0, 90) || ((mem.cast[name] || {}).voice || ''), at: to, when: when || mem.when || '' };
+    mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), mood: String(c.mood || '').trim().slice(0, 40), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), voice: String(c.voice || '').trim().slice(0, 90) || ((mem.cast[name] || {}).voice || ''), at: to, when: when || mem.when || '' };
     // 🗺 지나온 길: 있는 곳이 바뀌면 한 칸씩 쌓아요
     const nowWhere = mem.cast[name].where;
     if (nowWhere && geoKey(nowWhere) !== geoKey(prevWhere)) {
@@ -2896,6 +2947,17 @@ async function playScreen(p, fresh) {
   const root = host.attachShadow({ mode: 'open' });
   const plogs = []; // 이 화면의 진행 기록 (답 쓰기·기록·삽화). 상태 줄을 누르면 보여요
   const plog = (text, kind = 'info') => { plogs.push({ t: Date.now(), text, kind }); if (plogs.length > 150) plogs.shift(); };
+  // 📊 AI 호출 횟수(이 이야기): 본 이야기 · 보조 · 가벼움 별로 세요. 기록에 같이 저장돼요
+  const todayStr = () => new Date().toLocaleDateString('sv-SE');
+  p.usage ||= { main: 0, side: 0, light: 0, day: todayStr(), today: { main: 0, side: 0, light: 0 } };
+  let usageTimer = 0;
+  ai.setOnCall((role) => {
+    if (!host.isConnected) return;
+    const u = p.usage; const r = ['main', 'side', 'light'].includes(role) ? role : 'main';
+    if (u.day !== todayStr()) { u.day = todayStr(); u.today = { main: 0, side: 0, light: 0 }; }
+    u[r]++; u.today[r]++;
+    clearTimeout(usageTimer); usageTimer = setTimeout(() => { playSave(p); status(); }, 4000);
+  });
   const info = h('button', { class: 'pp-status', title: '눌러서 진행 기록 보기', onclick: () => logSheet() }, '이야기 여는 중…');
   const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기 · 비워 두고 보내면 이야기가 이어져요` });
   const send = h('button', { class: 'btn primary' }, '보내기');
@@ -2920,11 +2982,16 @@ async function playScreen(p, fresh) {
       recent.length ? line('근황: ' + recent.map(([nm, c]) => `${nm}(${[c.where, c.state].filter(Boolean).join(', ') || '?'})`).join(' · ')) : '',
       rels.length ? line('사이: ' + rels.map((r) => `${r.a}↔${r.b} ${r.label}`).join(' · ')) : ''));
   };
+  const usageShort = () => { const u = p.usage; const n = u ? u.main + u.side + u.light : 0; return n ? `🔢 AI ${n}회` : ''; };
+  const usageLines = () => { const u = p.usage || { main: 0, side: 0, light: 0, today: {} }; const t = u.today || {}; const row = (nm, k, tip) => h('div', { class: 'row', style: { gap: '8px', padding: '3px 0' } }, h('span', { class: 'grow' }, nm, h('span', { class: 'hint' }, ' ' + tip)), h('b', {}, `${u[k] || 0}회`), h('span', { class: 'hint' }, `오늘 ${t[k] || 0}`));
+    return h('div', { style: { margin: '6px 0 10px', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--line, #8884)' } }, h('b', {}, '🔢 이 이야기에서 AI를 부른 횟수'),
+      row('✍️ 본 이야기', 'main', '답 쓰기·초안'), row('🧰 보조', 'side', '기억 기록·삽화 장면·세상 반응'), row('⚡ 가벼움', 'light', '짧은 보조'),
+      h('p', { class: 'hint', style: { margin: '4px 0 0' } }, '이 기기에서 센 횟수예요(구독 사용량의 대략적인 가늠용).')); };
   const status = () => {
     const m = p.mem;
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
-      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)'].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
+      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
     side();
   };
   // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
@@ -2967,6 +3034,7 @@ async function playScreen(p, fresh) {
     const tm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     sheet('🧾 진행 기록',
       h('p', { class: 'hint' }, '이 이야기에서 방금 한 일이에요. 답 쓰기, 기억 기록, 삽화가 어디까지 됐는지 볼 수 있어요.'),
+      usageLines(),
       plogs.length ? h('div', { class: 'actlog' }, [...plogs].reverse().map((r) => h('div', { class: 'act ' + r.kind }, h('span', { class: 'when' }, tm(r.t)), h('span', {}, r.text)))) : h('p', { class: 'hint' }, '아직 기록이 없어요.'),
       h('button', { class: 'btn small', style: { marginTop: '10px' }, onclick: () => activitySheet() }, '🧾 AI와 주고받은 기록 자세히'));
   };
@@ -3200,7 +3268,7 @@ async function playScreen(p, fresh) {
       const lk = c.t ? (extOf(c.t).gongbang_look || {}) : (b.look || {});
       const st = (p.mem.looks || {})[c.name];
       const ag = st && st.age && st.age.tags ? st.age : null;
-      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want);
@@ -3482,7 +3550,8 @@ async function playScreen(p, fresh) {
     if (text && E.messages().length - p.mem.recordedTo >= 4) recordUpTo(E.messages().length);
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '', b, user, last ? clip(last.data, 1500) : ''))); }
+      const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : ''), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b)])); }
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
@@ -3500,7 +3569,7 @@ async function playScreen(p, fresh) {
     busyNow = false; send.disabled = false;
     await draw(); status();
     const mm = E.messages();
-    if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); }
+    if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
     if (auto.on) { if (failed) autoStop('답을 못 받아서 멈췄어요: ' + failed); else autoNext(); }
   };
@@ -3535,6 +3604,23 @@ async function playScreen(p, fresh) {
       if (bad) hits.push(name);
     }
     if (hits.length) { plog(`⚠️ 기억에는 ${hits.join(', ')} 이(가) 사망·실종으로 적혀 있는데 새 답에 나와요`, 'error'); toast(`⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]); }
+  };
+  // ⚠️ 일정 어긋남: 이야기 시간이 뒤로 갔거나, 아직 오지 않은 설정 일정이 먼저 일어난 듯하면 알려 줘요 (AI 호출 없음)
+  const schedWarn = (text) => {
+    const today = dayOf(p.mem.when); if (today == null) return;
+    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
+    const msgs = [];
+    for (const m of clean.matchAll(/D\s*\+\s*(\d+)/gi)) { const n = +m[1]; if (n < today && !FLASH_RE.test(clean.slice(Math.max(0, m.index - 30), m.index + 40))) { msgs.push(`이야기 시간이 뒤로 갔어요 (기억은 D+${today}인데 답에 D+${n})`); break; } }
+    const low = clean.toLowerCase();
+    for (const s of scheduleOf(b).filter((x) => x.day > today).slice(0, 12)) {
+      if (new RegExp(`D\\s*\\+\\s*${s.day}\\b`, 'i').test(clean)) continue;
+      const own = new Set(String(s.who).split(/[^가-힣A-Za-z0-9]+/).filter(Boolean));
+      const toks = [...new Set(s.text.replace(/D\s*\+\s*\d+(?:\s*[~\-–]\s*\d+)?/gi, ' ').split(/[^가-힣A-Za-z0-9]+/).filter((t) => t.length >= 2 && !own.has(t)))];
+      if (toks.length < 3) continue;
+      const hit = toks.filter((t) => low.includes(t.toLowerCase()));
+      if (hit.length >= Math.max(3, Math.ceil(toks.length * 0.7))) { msgs.push(`D+${s.day} 일정인 "${clip(s.text, 40)}"이 먼저 나온 듯해요 (지금은 D+${today})`); break; }
+    }
+    if (msgs.length) { plog('⚠️ 일정: ' + msgs.join(' / '), 'error'); toast('⚠️ ' + msgs[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); }
   };
   // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
