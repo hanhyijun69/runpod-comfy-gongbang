@@ -1393,6 +1393,14 @@ function calSheet() {
   onClose(redraw);
 }
 
+const ILLUST_GUIDE_BASE = `[찐빠 방지 기본 문구]
+- 글에 나오는 사람은 한 명도 빼지 말고 그려(다친 사람·아이·적 포함). 글에 없는 사람·동물은 그리지 마.
+- 서 있는 사람과 쓰러진 사람의 자세를 섞지 마. 지키는 사람은 서 있어.
+- 직업복·제복은 정확히(간호복은 스크럽, 군복은 전투복). 교복·세일러복으로 그리지 마.
+- 아이·노인은 나이대 체형으로, 글에 적힌 옷 그대로.
+- 괴물이 핵심인 장면은 괴물을 크게 가운데에, 사람은 작게.
+- 한 사람이 손에 든 것은 글에 나온 것만, 하나씩.
+- 시간·장소는 글 맨 앞 [시기][장소] 그대로.`;
 function illustGuideSheet() {
   const b = state.bot;
   const ta = h('textarea', { rows: 9, placeholder: '예) 모든 그림은 어두운 톤. 한도윤이 나오면 늘 헬멧을 벗은 모습. 괴물이 나오는 장면은 인물을 작게. 목욕·잠자리 장면은 그리지 마.', oninput: (e) => { b.illustGuide = e.target.value; touch(); } });
@@ -1400,6 +1408,7 @@ function illustGuideSheet() {
   sheet('🎨 삽화 지침',
     h('p', { class: 'hint' }, '▶ 플레이에서 그림을 그릴 때 그림 감독 AI가 늘 읽는 이 봇만의 규칙이에요. 한국어로 편하게 적으면 돼요. 기본 구도 규칙(전투·괴물 등장·발밑·대화 등)과 부딪히면 여기 적은 게 먼저예요.'),
     ta,
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small primary', onclick: () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, '\n') : '') + ILLUST_GUIDE_BASE; b.illustGuide = ta.value; touch(); } }, '＋ 찐빠 방지 기본 문구 넣기')),
     h('div', { class: 'row', style: { marginTop: '8px', gap: '6px', flexWrap: 'wrap' } },
       ['늘 같은 분위기: ', '이 인물은 늘: ', '이런 장면은 그리지 마: ', '괴물이 나오면: '].map((t) => h('button', { class: 'btn small', onclick: () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, '\n') : '') + t; ta.focus(); b.illustGuide = ta.value; touch(); } }, '+ ' + t.replace(/: $/, '')))));
   onClose(redraw);
@@ -3771,6 +3780,15 @@ async function playScreen(p, fresh) {
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
   };
   // 🩹 연출 결과를 그리기 전에 한 번 더 바로잡아요 (실제 사고 두 건: 핵심 대상이 인물 등에 붙어 그려짐 / 인물 없는 그림에 엉뚱한 소녀가 끼어듦)
+  // 헷갈리기 쉬운 옷을 자동으로 네거티브에 (간호복→세일러복, 군복→교복 사고). 장면 태그에 그 옷이 직접 있으면 막지 않아요
+  const autoNeg = (...texts) => {
+    const t = texts.join(' ').toLowerCase(); const out = [];
+    const sailor = 'school uniform, sailor uniform, serafuku, sailor collar, pleated skirt';
+    if (/scrubs|nurse|stethoscope/.test(t) && !/school uniform|sailor/.test(t)) out.push(sailor);
+    if (/camouflage|fatigues|military uniform|tactical vest|soldier/.test(t) && !/school uniform|sailor/.test(t)) out.push('school uniform, sailor uniform');
+    if (/coveralls|work clothes|jumpsuit/.test(t) && !/school uniform|sailor/.test(t)) out.push('school uniform, sailor uniform');
+    return out.join(', ');
+  };
   const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
   const repairShot = (sh, plainScene, cast) => {
     const hasOthers = Array.isArray(sh.others) && sh.others.length;
@@ -4069,6 +4087,7 @@ async function playScreen(p, fresh) {
       const lk = lookOfWho(who);
       const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
       const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
+      if (!reg.hasRef) plog(`⚠️ ${who.name}: 얼굴 참조 그림이 없어서 얼굴이 흔들릴 수 있어요 (대표 그림을 먼저 만들어 두면 맞아요)`);
       chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
       if (reg.form) x.form = reg.form;
     }
@@ -4080,7 +4099,7 @@ async function playScreen(p, fresh) {
     const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
     const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
     x.mid = r.id;
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
     for (let k = 0, miss = 0; ; k++) {
@@ -4138,7 +4157,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative, autoNeg(x.tags.appearance, x.tags.outfit, x.tags.scene)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       x.jid = jid;
       if (x.cancel) { gb.cancelJob(state.settings, jid).catch(() => {}); return; }
