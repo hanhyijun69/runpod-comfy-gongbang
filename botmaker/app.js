@@ -1695,7 +1695,11 @@ const ILLUST_GUIDE_BASE = `[찐빠 방지 기본 문구]
 - 아이·노인은 나이대 체형으로, 글에 적힌 옷 그대로.
 - 괴물이 핵심인 장면은 괴물을 크게 가운데에, 사람은 작게.
 - 한 사람이 손에 든 것은 글에 나온 것만, 하나씩.
-- 시간·장소는 글 맨 앞 [시기][장소] 그대로.`;
+- 시간·장소는 글 맨 앞 [시기][장소] 그대로.
+- 사람과 괴물이 같이 나오면 둘을 따로 그려: 사람은 앞쪽 한쪽, 괴물은 반대쪽 멀리, 사이에 빈 공간. 괴물 다리·털·발톱 태그는 사람에게 붙이지 마. 가능하면 괴물도 한 명으로 세어 칸을 나눠 그려.
+- 자세는 태그로 정확히: 공중에 뜬 = mid-air, feet off the ground, 바닥에 그림자. 뛰어오름 = leaping, airborne. 굳음 = frozen mid-motion. 기어감 = crawling on all fours.
+- 합체 방지 네거티브: fusion, merged body, hybrid, human-monster hybrid, centaur, extra limbs, overlapping bodies.
+- 새 찐빠를 발견하면 이 칸 맨 아래에 한 줄씩 쌓아 가: "어떤 장면에서 → 무엇이 이렇게 그려짐 → 이렇게 그려". 예) 체육관에서 → 아이와 괴물이 한 몸으로 합쳐짐 → 둘을 좌우로 떼고 사이에 빈 공간.`;
 function illustGuideSheet() {
   const b = state.bot;
   const ta = h('textarea', { rows: 9, placeholder: '예) 모든 그림은 어두운 톤. 한도윤이 나오면 늘 헬멧을 벗은 모습. 괴물이 나오는 장면은 인물을 작게. 목욕·잠자리 장면은 그리지 마.', oninput: (e) => { b.illustGuide = e.target.value; touch(); } });
@@ -4572,7 +4576,8 @@ async function playScreen(p, fresh) {
         const name = 'X' + sceneId(who.name + '|' + app);
         const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot; const done = (await db.getKv(key)) || {}; const sig = app + '|' + fit;
         if (done[name] !== sig) { await gb.sceneCharacter(state.settings, { bot: sceneBot, name, tags: app, outfit: fit, aliases: [who.name] }); done[name] = sig; await db.setKv(key, done); }
-        chars.push({ name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
+        const creature = /\b(monster|creature|beast|eyeless|claws?|fangs|tentacles?|demon)\b/i.test(app);
+        chars.push({ name, prompt: [app, fit, creature ? '' : '(face visible:1.2)'].filter(Boolean).join(', '), ref: creature ? '' : 'face' });
         continue;
       }
       const lk = lookOfWho(who);
