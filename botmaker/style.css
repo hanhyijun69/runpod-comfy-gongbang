@@ -987,3 +987,12 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 .wk-nopic.stage { display: flex; align-items: center; flex-direction: column; gap: 6px; font-size: 15px; }
 .wk-nopic.stage b { font-size: 40px; }
 .wk-stage-note { margin: 4px 0 10px; }
+
+/* ▶ 플레이 홈 */
+.playresume { display: block; width: 100%; text-align: left; border: 0; border-radius: 16px; padding: 16px 18px; margin: 4px 0 6px; background: linear-gradient(135deg, #7c5cff, #b06cff); color: #fff; cursor: pointer; font: inherit; box-shadow: 0 4px 14px #7c5cff44; }
+.playresume .pr-big { font-size: 22px; font-weight: 800; }
+.playresume .pr-sub { font-size: 15px; font-weight: 600; margin-top: 4px; opacity: .95; }
+.playresume .pr-scene { font-size: 14px; line-height: 1.5; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #ffffff26; word-break: keep-all; overflow-wrap: anywhere; }
+.playresume .pr-meta { font-size: 12px; margin-top: 8px; opacity: .85; }
+.playh { margin: 16px 0 6px; font-size: 15px; }
+.playsnip { color: var(--ink); opacity: .8; margin: 2px 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
