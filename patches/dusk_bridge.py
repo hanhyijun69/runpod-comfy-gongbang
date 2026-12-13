@@ -559,8 +559,11 @@ def register(server) -> None:
                 for x in (body.get("style_loras") or [])
                 if isinstance(x, dict) and isinstance(x.get("lora_path"), str)
                 and re.fullmatch(r"[A-Za-z0-9_.\- /]{1,200}\.safetensors", x["lora_path"])]
+            # style_lora_mode "replace": 프리셋의 그림체 LoRA(애니 스크린샷풍 등)를 빼고 속도용 Turbo 만 남긴 뒤 얹는다.
+            replace = str(body.get("style_lora_mode") or "add") == "replace"
             if style_loras:
-                preset = snapshot.get("illustration_model_preset") or {}
+                preset = snapshot["illustration_model_preset"] = json.loads(
+                    json.dumps(snapshot.get("illustration_model_preset") or {}))
                 for entry in (preset.get("workflows") or {}).values():
                     fields = entry.setdefault("fields", {}) if isinstance(entry, dict) else None
                     if fields is None:
@@ -568,6 +571,9 @@ def register(server) -> None:
                     data = fields.get("STYLE_LORA_DATA")
                     if not isinstance(data, dict):
                         data = fields["STYLE_LORA_DATA"] = {"list": []}
+                    if replace:
+                        data["list"] = [i for i in data.get("list") or []
+                                        if isinstance(i, dict) and "turbo" in str(i.get("lora_path", "")).lower()]
                     have = {str(i.get("lora_path")) for i in data.setdefault("list", []) if isinstance(i, dict)}
                     data["list"] += [l for l in style_loras if l["lora_path"] not in have]
             server.register_and_enqueue_illustration(
