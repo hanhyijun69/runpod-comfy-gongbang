@@ -2784,7 +2784,7 @@ async function playScreen(p, fresh) {
     const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.scene || ''), 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
     const composition = [String(sh.composition || '').trim(), n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies', characters: chars });
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies', characters: chars });
     x.mid = r.id;
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
     for (let k = 0; ; k++) {
