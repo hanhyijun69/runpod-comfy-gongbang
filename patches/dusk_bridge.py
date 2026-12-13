@@ -526,7 +526,10 @@ def register(server) -> None:
                     box = {"x": i / n, "y": 0.0, "width": 1.0 / n, "height": 1.0}
                 names.append(name)
                 chars.append({"name": name, "positive": prompt, "ref": ref})
-                regions.append({"name": name, "character_prompt": prompt, "ref": ref, **box})
+                region = {"name": name, "character_prompt": prompt, "ref": ref, **box}
+                if c.get("negative"):
+                    region["negative"] = _clean(c.get("negative"))
+                regions.append(region)
             setup = _clean(body.get("scene"))
             composition = _clean(body.get("composition"))
             supplement = _clean(body.get("supplement"))
@@ -589,6 +592,101 @@ def register(server) -> None:
             return web.json_response({"success": False, "error": "아직 그림이 없어요"}, status=404)
         return web.Response(body=f.read_bytes(), content_type="image/png")
 
+    # ---- 장면용 봇·인물 등록 (앱이 대표 그림을 올려 두면 장면에서 그 얼굴을 참고) ----
+    bot_file = Path(data_root()) / "asset_data" / "bot.json"
+    bot_dir = Path(data_root()) / "bot"
+    name_ok = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+    def read_bots() -> dict:
+        try:
+            return json.loads(bot_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"bots": []}
+
+    def write_bots(data: dict) -> None:
+        tmp = bot_file.with_suffix(".json.dusk-tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, bot_file)
+
+    async def scene_bots(_r):
+        data = read_bots()
+        return web.json_response({"success": True, "bots": [
+            {"name": b.get("name"), "characters": [
+                {"name": c.get("name"), "rep_images": list(c.get("rep_images") or [])}
+                for c in b.get("characters") or []]}
+            for b in data.get("bots") or []]})
+
+    def _tagl(value: Any) -> list[str]:
+        if isinstance(value, list):
+            return [str(t).strip() for t in value if str(t).strip()]
+        return _tags(value)
+
+    async def scene_character(r):
+        try:
+            body = await r.json()
+            bot_name = str(body.get("bot") or "").strip()
+            name = str(body.get("name") or "").strip()
+            if not name_ok.fullmatch(bot_name) or not name_ok.fullmatch(name):
+                return web.json_response({"success": False, "error": "봇·인물 이름은 영문/숫자/_.- 만 돼요"}, status=400)
+            tags = _tagl(body.get("tags"))
+            outfit = _tagl(body.get("outfit"))
+            gender = next((t for t in tags if re.fullmatch(r"\d?(?:boy|girl|other)s?", t)), "") or str(body.get("gender") or "")
+            image = body.get("image") or {}
+            raw = b""
+            if image.get("b64"):
+                raw = base64.b64decode(str(image["b64"]).split(",")[-1])
+                if len(raw) > 12 * 1024 * 1024:
+                    return web.json_response({"success": False, "error": "그림이 너무 커요"}, status=400)
+            data = read_bots()
+            bots = data.setdefault("bots", [])
+            bot = next((b for b in bots if b.get("name") == bot_name), None)
+            if bot is None:
+                base = next((b for b in bots if b.get("illust_settings_solo")), {})
+                bot = {k: json.loads(json.dumps(v)) for k, v in base.items()
+                       if k not in ("name", "characters", "persona_character_name", "npc_lifetime_flows")}
+                bot.update(name=bot_name, persona_character_name="", genre="", characters=[])
+                bots.append(bot)
+            chars = bot.setdefault("characters", [])
+            char = next((c for c in chars if c.get("name") == name), None)
+            if char is None:
+                char = {"name": name}
+                chars.append(char)
+            reps = list(char.get("rep_images") or [])
+            if raw:
+                ext = re.sub(r"[^a-z0-9]", "", str(image.get("ext") or "webp").lower())[:5] or "webp"
+                folder = bot_dir / bot_name / name
+                folder.mkdir(parents=True, exist_ok=True)
+                for old in reps:
+                    try:
+                        (folder / old).unlink()
+                    except OSError:
+                        pass
+                    for cache in folder.glob("cache.*"):
+                        cache.unlink(missing_ok=True)
+                fname = f"rep-{uuid.uuid4().hex[:8]}.{ext}"
+                (folder / fname).write_bytes(raw)
+                reps = [fname]
+            face = ", ".join(_tagl(body.get("face_tags"))) or ", ".join(t for t in tags if "hair" in t)
+            eyes = ", ".join(_tagl(body.get("eye_tags"))) or ", ".join(t for t in tags if "eye" in t)
+            negative = ", ".join(_tagl(body.get("negative")))
+            card = {"id": "card_1", "label": "기본", "selection_guide": f"Default profile for {name}.",
+                    "visual_context": "", "aliases": [name] + [a for a in _tagl(body.get("aliases")) if a != name],
+                    "appearance": [{"tag": t} for t in tags], "default_outfit": [{"tag": t} for t in outfit],
+                    "outfit_presets": [], "skip_lb_extra_batch_refine": False, "absolute_tags": "",
+                    "character_negative": negative, "rep_images": reps, "gender_tag": gender,
+                    "eye_tags": eyes, "face_tags": face, "loras": []}
+            char.update(gender_tag=gender, visual_cards=[card], rep_images=reps, absolute_tags="",
+                        eye_tags=eyes, face_tags=face, character_negative=negative,
+                        use_profile_embedding=False, loras=[])
+            write_bots(data)
+            print(f"[DUSK] 장면 인물 등록: {bot_name}/{name} (그림 {'새로' if raw else '유지'})", flush=True)
+            return web.json_response({"success": True, "bot": bot_name, "name": name, "rep_images": reps})
+        except Exception as exc:
+            traceback.print_exc()
+            return web.json_response({"success": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    app.router.add_get("/api/dusk/scene/bots", scene_bots)
+    app.router.add_post("/api/dusk/scene/character", scene_character)
     app.router.add_post("/api/dusk/scene", scene_create)
     app.router.add_get("/api/dusk/scene/{pid}", scene_status)
     app.router.add_get("/api/dusk/scene/{pid}/image", scene_image)
@@ -610,8 +708,9 @@ def allowed(path: str, method: str) -> bool:
     if method in ("GET", "HEAD"):
         return (path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style")
                 or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
+                or path == "/api/dusk/scene/bots"
                 or bool(re.fullmatch(r"/api/dusk/scene/[0-9a-f]{32}(?:/image)?", path)))
-    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style", "/api/dusk/scene") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
+    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style", "/api/dusk/scene", "/api/dusk/scene/character") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
 
 
 def register_settings(app: web.Application, runtime) -> None:
