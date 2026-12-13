@@ -3522,6 +3522,76 @@ async function playScreen(p, fresh) {
       if (want) setTimeout(() => hd.focus('P:' + want), 300);
     });
   };
+  // ---------- 🧠 기억 점검: 오래전 대화에서 문제를 내고, Claude가 "기억만 보고" 맞히는지 확인해요. 틀린 건 기억에 채워요 ----------
+  const memCheckRun = async (say) => {
+    await recQ;
+    const msgs = E.messages(); const keep = p.opts.keep || 0;
+    const cutAt = keep > 0 ? msgs.length - keep : 0;
+    if (cutAt < 8) throw new Error(keep > 0 ? `아직 점검할 만큼 길지 않아요. 최근 ${keep}개는 원문 그대로 보내서 잊을 일이 없어요 (지금 ${msgs.length}개)` : '설정에서 "전부 (기억 안 씀)"을 골라서, 대화를 모두 원문으로 보내고 있어요. 점검할 기억이 없어요');
+    // 문제를 낼 자리: 사건이 적힌 곳을 이야기 전체에서 고르게 5곳 (없으면 4번째 말마다)
+    let spots = [...new Set((p.mem.eventAt || []).filter((a) => Number.isInteger(a) && a >= 0 && a < cutAt - 1))].sort((x, y) => x - y);
+    if (spots.length < 3) { spots = []; for (let i = 0; i < cutAt - 1; i += 4) spots.push(i); }
+    const N = Math.min(5, spots.length);
+    const picks = Array.from({ length: N }, (_, k) => spots[Math.min(spots.length - 1, Math.floor((k + Math.random()) * spots.length / N))]).filter((v, i, a) => a.indexOf(v) === i);
+    const excerpt = (at) => msgs.slice(at, Math.min(cutAt, at + 4)).map((m) => clip(msgText(m, b, user).replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ''), 900)).join('\n');
+    say(`오래전 대화 ${picks.length}곳에서 문제를 만드는 중… (1/3)`);
+    const qz = await ai.chatJson(state.settings, ai.PLAY_QUIZ_SYSTEM, picks.map((at, i) => `### 발췌 ${i} (${at + 1}번째 말 무렵)\n${excerpt(at)}`).join('\n\n'), { maxTokens: 2500 });
+    const quiz = (Array.isArray(qz.quiz) ? qz.quiz : []).filter((x) => x && picks[+x.i] != null && String(x.q || '').trim() && String(x.a || '').trim()).map((x) => ({ at: picks[+x.i], q: String(x.q).trim(), truth: String(x.a).trim() }));
+    if (!quiz.length) throw new Error('문제를 만들지 못했어요. 다시 해 주세요');
+    // 응시: 이야기를 쓸 때 Claude가 실제로 받는 기억(늘 넣는 기억 + 그 질문에 걸리는 위키 + 옛 기억 찾기)만 보여 줘요
+    const base = memLore(p.mem).filter((l) => l.always && !/작가 개입/.test(l.name));
+    const view = (q) => { const low = q.toLowerCase(); const hit = memLore(p.mem).filter((l) => !l.always && String(l.key || '').split(',').some((k) => k.trim() && low.includes(k.trim().toLowerCase()))).slice(0, 8); const rc = recallOld(p.mem, msgs, keep, q, b, user); return [...hit.map((l) => l.content), rc && `[관련된 옛 기억]\n${rc}`].filter(Boolean).join('\n\n') || '(떠오르는 기억 없음)'; };
+    say('기억만 보고 답하게 하는 중… (2/3)');
+    const an = await ai.chatJson(state.settings, ai.PLAY_QUIZ_ANSWER_SYSTEM, `[늘 아는 기억]\n${cut(base.map((l) => l.content).join('\n\n'), 14000) || '(없음)'}\n\n${quiz.map((x, i) => `### 질문 ${i}\n${x.q}\n이 질문에서 떠오르는 기억:\n${cut(view(x.q), 3500)}`).join('\n\n')}`, { maxTokens: 2000 });
+    for (const x of Array.isArray(an.answers) ? an.answers : []) if (quiz[+x.i]) quiz[+x.i].got = String(x.a || '').trim();
+    say('채점하는 중… (3/3)');
+    const gr = await ai.chatJson(state.settings, ai.PLAY_QUIZ_GRADE_SYSTEM, `위키 문서 이름: ${p.mem.wiki.map((w) => w.name).slice(0, 150).join(', ') || '(없음)'}\n\n${quiz.map((x, i) => `### ${i}\n질문: ${x.q}\n정답: ${x.truth}\n응시자의 답: ${x.got || '모름'}`).join('\n\n')}`, { maxTokens: 2500 });
+    for (const g of Array.isArray(gr.grades) ? gr.grades : []) { const x = quiz[+g.i]; if (!x) continue; x.ok = ['yes', 'part', 'no'].includes(g.ok) ? g.ok : 'no'; x.note = String(g.note || '').trim().slice(0, 160); const f = g.fix || {}; if (x.ok !== 'yes' && String(f.line || '').trim()) x.fix = { name: String(f.name || '').trim().slice(0, 40), keys: (Array.isArray(f.keys) ? f.keys : []).map((k) => String(k).trim()).filter((k) => k.length >= 2).slice(0, 4), line: String(f.line).trim().slice(0, 300) }; }
+    for (const x of quiz) if (!x.ok) { x.ok = 'no'; x.note ||= '채점을 받지 못했어요'; }
+    p.memCheck = { time: Date.now(), total: msgs.length, items: quiz };
+    plog(`🧠 기억 점검: ${quiz.length}문제 중 ${quiz.filter((x) => x.ok === 'yes').length}개 기억함`);
+    await persist();
+  };
+  const memCheckFix = async () => {
+    await recQ;
+    let n = 0;
+    for (const x of (p.memCheck || {}).items || []) {
+      if (x.ok === 'yes' || !x.fix || x.fixed) continue;
+      const f = x.fix;
+      const cur = p.mem.wiki.find((w) => w.name === f.name || (w.keys || []).includes(f.name));
+      if (cur && cur.locked) continue;
+      if (cur) { if (!cur.text.includes(f.line)) cur.text = (cur.text.trim() + '\n- ' + f.line).slice(0, 1400); cur.keys = [...new Set([...(cur.keys || []), ...f.keys])].slice(0, 6); cur.updatedAt = E.messages().length; if (cur.policy === 'off') cur.policy = 'auto'; }
+      else p.mem.wiki.push({ id: crypto.randomUUID(), name: f.name || clip(f.line, 14), kind: 'event', keys: [...new Set([f.name, ...f.keys].filter(Boolean))].slice(0, 5), text: '- ' + f.line, policy: 'auto', updatedAt: E.messages().length });
+      x.fixed = true; n++;
+    }
+    if (n) { applyMem(); await persist(); status(); plog(`🧠 빠진 기억 ${n}개를 채웠어요`); }
+    return n;
+  };
+  const memCheckSheet = () => {
+    const r = p.memCheck; const keep = p.opts.keep || 0;
+    const mark = { yes: '✅', part: '🟡', no: '❌' };
+    const todo = r ? r.items.filter((x) => x.ok !== 'yes' && x.fix && !x.fixed).length : 0;
+    const info2 = h('p', { class: 'hint' }, '');
+    let c = () => {};
+    c = sheet('🧠 기억 점검',
+      h('p', { class: 'hint' }, `오래전 대화에서 문제를 내고, Claude가 이야기를 쓸 때 받는 "기억"만 보고 맞히는지 확인해요. 틀린 건 한 번 눌러 기억에 채울 수 있어요. 최근 ${keep || '모든'}개는 원문 그대로 보내니 그보다 앞의 대화만 물어봐요. 보조 모델을 3번 불러요 (이야기 답 한 번보다 적게 써요).`),
+      h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try { await memCheckRun((t) => info2.replaceChildren(h('span', { class: 'spin' }), ' ' + t)); c(); memCheckSheet(); }
+        catch (er) { btn.disabled = false; info2.textContent = '못 했어요: ' + (er.message || er); }
+      } }, r ? '🧠 다시 점검하기 (다른 문제로)' : '🧠 점검 시작'),
+      info2,
+      r ? h('div', { 'data-memcheck': '1' },
+        h('p', {}, h('b', {}, `${r.items.length}문제 중 ${r.items.filter((x) => x.ok === 'yes').length}개 기억함`), h('span', { class: 'hint' }, ` · ${new Date(r.time).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} · 대화 ${r.total}개일 때`)),
+        r.items.map((x) => h('div', { class: 'diff' },
+          h('div', {}, h('b', {}, `${mark[x.ok] || '❌'} ${x.q}`), h('span', { class: 'hint' }, ` (${x.at + 1}번째 말 무렵)`)),
+          h('div', { class: 'hint', style: { margin: '4px 0 0' } }, '실제: ' + x.truth),
+          h('div', { class: 'hint', style: { margin: '2px 0 0' } }, '기억으로 한 답: ' + (x.got || '모름')),
+          x.ok !== 'yes' && x.note ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, '➜ ' + x.note) : '',
+          x.fixed ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, `🩹 기억에 채웠어요${x.fix && x.fix.name ? ` (📖 ${x.fix.name})` : ''}`) : '')),
+        todo ? h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: async () => { const n = await memCheckFix(); c(); toast(`🩹 빠진 기억 ${n}개를 채웠어요. 이제 그 이름이 나오면 Claude가 떠올려요`, 6000); memCheckSheet(); } }, `🩹 빠진 기억 ${todo}개 채우기`) : '',
+        r.items.every((x) => x.ok === 'yes') ? h('p', { class: 'hint' }, '모두 기억하고 있어요.') : '') : '');
+  };
   // ---------- 💞 관계 변화: 두 사람 사이가 언제, 왜, 어떻게 달라졌는지 한눈에 ----------
   const relSheet = (who = '') => {
     const all = Object.values(p.mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0));
@@ -3906,6 +3976,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요')),
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),

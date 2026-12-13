@@ -715,6 +715,24 @@ export const PLAY_MERGE_SYSTEM = `너는 롤플레이 봇 편집자야. 한 이�
 JSON만 답해: {"lore":[{"name":"","update":"","kind":"person","keys":[""],"content":"","why":""}],"relations":[{"a":"","b":"","label":""}],"items":[{"type":"장비","name":"","grade":"","owner":"","effect":"","desc":""}]}`;
 
 // 👁 인물 시점 보기: 이미 일어난 장면을 한 인물의 눈으로 다시 써요 (이야기 기억에는 안 들어가요)
+// 🧠 기억 점검: 오래전 대화에서 문제를 내고, "기억만 보고" 답하게 한 뒤, 채점해서 빠진 기억을 채워요
+export const PLAY_QUIZ_SYSTEM = `너는 긴 롤플레이 이야기의 '기억 점검' 출제자야. 오래전 대화 발췌가 번호와 함께 주어져.
+발췌마다 문제 하나와 정답을 만들어.
+- 그 발췌에 분명히 나온 구체적 사실만 물어: 누가 무엇을 했나·말했나, 무엇을 주고받았나, 약속·비밀, 이름·장소·물건, 다친 곳, 숫자.
+- 나중에 이야기를 이어 쓸 때 틀리면 티가 나는 사실을 골라. 분위기·감상·사소한 몸짓은 묻지 마.
+- 질문에는 누구·무엇에 대한 것인지 이름을 넣어서, 발췌 없이도 알아들을 수 있게 써. "위 장면에서" 같은 말은 쓰지 마.
+- 정답은 한 문장.
+JSON만 답해: {"quiz":[{"i":0,"q":"","a":""}]}`;
+export const PLAY_QUIZ_ANSWER_SYSTEM = `너는 긴 롤플레이 이야기의 '기억 점검' 응시자야. 주어진 "기억"만 보고 질문에 답해.
+- 기억에 적힌 것만으로 답해. 짐작하거나 지어내지 마. 기억에 없으면 정확히 "모름"이라고 답해.
+- 일부만 알면 아는 만큼만 답해.
+- 답은 한 문장.
+JSON만 답해: {"answers":[{"i":0,"a":""}]}`;
+export const PLAY_QUIZ_GRADE_SYSTEM = `너는 긴 롤플레이 이야기의 '기억 점검' 채점자야. 질문마다 정답(원래 대화에서 뽑은 사실)과 응시자의 답(기억만 보고 한 답)이 주어져.
+- ok: 핵심 사실이 맞으면 "yes", 일부만 맞거나 흐리면 "part", 틀렸거나 "모름"이면 "no". 표현이 달라도 뜻이 같으면 맞은 거야.
+- note: 무엇이 빠졌거나 달랐는지 한국어 한 줄(맞았으면 빈 문자열).
+- fix: ok가 "part"나 "no"일 때만. 기억에 채워 넣을 내용이야. name은 그 사실을 적어 둘 위키 문서 이름(주어진 "위키 문서 이름" 중에 알맞은 인물·물건·장소가 있으면 그 이름 그대로, 없으면 짧은 새 이름), keys는 대화에서 그 일을 부를 때 쓸 말 2~4개(이름·물건·장소), line은 정답의 사실을 한 문장으로(누가·무엇을·결과).
+JSON만 답해: {"grades":[{"i":0,"ok":"yes","note":"","fix":{"name":"","keys":[],"line":""}}]}`;
 export const PLAY_POV_SYSTEM = `너는 롤플레이 소설의 '시점 바꿔 쓰기' 작가야. 이미 쓰인 장면을, 정해 준 인물 한 명의 눈과 머릿속으로 다시 써.
 [지킬 것]
 - 일어난 일은 바꾸지 마. 누가 무엇을 했고 무슨 말을 했는지, 순서와 결과는 원래 장면 그대로. 그 인물이 들은 대사는 글자 그대로 옮겨.
@@ -745,6 +763,6 @@ export const PLAY_DUEL_SYSTEM = `너는 액션 소설가이자 냉정한 전투 
 JSON만 답해: {"title":"짧은 대결 제목","place":"싸운 곳","analysis":{"A이름":"싸우기 전 강점·약점·노릴 수 한두 문장","B이름":"..."},"text":"전투 장면 본문","winner":"이긴 사람 이름 또는 무승부","result":"어떻게 끝났는지 한 줄","aftermath":{"A이름":"싸운 뒤 상태 한 줄","B이름":"..."}}`;
 
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
-setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM,
+setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
