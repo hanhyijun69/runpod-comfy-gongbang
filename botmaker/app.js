@@ -311,6 +311,75 @@ function backupLine() {
   }).catch(() => { p.textContent = '🛟 백업 상태를 못 불러왔어요 (인터넷 확인)'; });
   return p;
 }
+// ---- 🛟 백업에서 되살리기 ----
+function backupName(sn) {
+  const d = new Date(sn.at), t = `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}시 ${String(d.getMinutes()).padStart(2, '0')}분`;
+  if (/^d-/.test(sn.label)) return { icon: '📅', title: `${t} 자동 백업`, sub: '매일 새벽 3시에 찍혀요' };
+  if (/^pre-restore-/.test(sn.label)) return { icon: '↩️', title: `${t} · 되살리기 직전 모습`, sub: '되살리기를 하기 바로 전에 자동으로 저장된 거예요' };
+  return { icon: '🏷', title: `${sn.label.replace(/^before-/, '').replace(/-/g, ' ')} (${t})`, sub: '이름 붙여 저장해 둔 백업이에요' };
+}
+async function backupRestoreSheet() {
+  const s = state.settings;
+  const body = h('div', {}, h('p', { class: 'hint' }, '백업 목록을 불러오는 중…'));
+  const close = sheet('🛟 백업에서 되살리기', h('p', { class: 'hint' }, '실수로 지웠거나 망가졌을 때, 예전 모습으로 되돌려요. 되살리기 직전 모습도 자동으로 따로 저장돼서, 마음에 안 들면 그걸로 다시 되돌릴 수 있어요.'), body);
+  let data;
+  try { data = await cloud.backupList(s); } catch (e) { body.replaceChildren(h('p', { class: 'hint', style: { color: 'var(--bad, #c0392b)' } }, e.message)); return; }
+  const nowBy = new Map((data.now || []).map((b) => [b.id, b]));
+  const snaps = (data.snaps || []).filter((x) => (x.bots || []).length);
+  if (!snaps.length) { body.replaceChildren(h('p', { class: 'hint' }, '되살릴 백업이 아직 없어요.')); return; }
+  body.replaceChildren(...snaps.map((sn) => {
+    const nm = backupName(sn);
+    return h('div', { class: 'card' },
+      h('b', {}, `${nm.icon} ${nm.title}`),
+      h('p', { class: 'hint' }, nm.sub),
+      ...sn.bots.map((b) => {
+        const cur = nowBy.get(b.id);
+        const cmp = (a, c) => (c == null ? `${a}` : a === c ? `${a} (지금과 같아요)` : `${a} (지금 ${c})`);
+        return h('div', { style: { marginTop: '8px' } },
+          h('b', {}, '📖 ' + (b.name || '이름 없는 봇')),
+          h('p', { class: 'hint', style: { margin: '2px 0' } }, `그때: 로어북 ${cmp(b.lore, cur && cur.lore)} · 그림 ${cmp(b.images, cur && cur.images)} · 플레이 이야기 ${cmp(b.plays, cur && cur.plays)}개`),
+          !cur && h('p', { class: 'hint', style: { margin: '2px 0', color: 'var(--bad, #c0392b)' } }, '지금은 클라우드에 없는 봇이에요 (지워졌어요). 되살리면 다시 생겨요.'),
+          h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+            h('button', { class: 'btn', onclick: () => doBackupRestore(close, sn, b, 'bot') }, '이 봇 되살리기 (글+그림)'),
+            b.plays > 0 && h('button', { class: 'btn', onclick: () => doBackupRestore(close, sn, b, 'plays') }, `플레이 이야기 ${b.plays}개 되살리기`)));
+      }));
+  }));
+}
+async function doBackupRestore(close, sn, b, what) {
+  const nm = backupName(sn);
+  const isBot = what === 'bot';
+  const msg = [
+    `⚠️ "${b.name || '봇'}"의 ${isBot ? '글(로어북·설정)과 그림' : `플레이 이야기 ${b.plays}개`}을(를)`,
+    `「${nm.title}」 때의 모습으로 되돌려요.`,
+    '',
+    isBot ? '• 그 뒤에 이 봇에 한 수정(새로 만든 인물·그림 등)은 사라져요.' : '• 이야기 ' + b.plays + '개가 그때 모습으로 덮여요. 그 뒤에 이어 쓴 부분은 사라져요. (이 백업에 없던 이야기는 그대로예요)',
+    '• 바로 직전 모습은 자동으로 저장돼서, 마음에 안 들면 다시 되돌릴 수 있어요.',
+    '• 폰·PC 모두 이 모습으로 바뀌어요.',
+    '',
+    '정말 되살릴까요?'].join('\n');
+  if (!confirm(msg)) return;
+  close();
+  toast('🛟 되살리는 중… (이미지가 많으면 조금 걸려요)', 20000);
+  try {
+    // 되살리기 전에 이 기기의 최신 상태를 클라우드에 올려 두면, 직전 저장본에도 담겨요
+    if (cloudBusy) { for (let i = 0; i < 40 && cloudBusy; i++) await new Promise((r) => setTimeout(r, 500)); }
+    if (playPending.size) { clearTimeout(playPushTimer); await playFlush(); }
+    await cloudSync(true);
+    await cloud.backupRestore(state.settings, sn.label, b.id, what);
+    if (isBot) {
+      for (let i = 0; i < 40 && cloudBusy; i++) await new Promise((r) => setTimeout(r, 500));
+      await cloudSync(true);
+      const fresh = await db.getBot(b.id);
+      if (fresh && state.bot && state.bot.id === b.id) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
+      else if (!state.bot) home();
+    } else {
+      // 열려 있던 이야기 화면을 닫고, 목록을 클라우드 모습으로 다시 맞춰요
+      await playCloudMerge(b.id);
+      if (state.bot && state.bot.id === b.id) renderBot(); else home();
+    }
+    toast(`🛟 "${b.name || '봇'}" ${isBot ? '글과 그림을' : '플레이 이야기를'} ${nm.title} 모습으로 되살렸어요`, 9000);
+  } catch (e) { toast('되살리기에 실패했어요: ' + e.message + ' (아무것도 안 바뀌었을 수 있어요. Claude에게 알려 주세요)', 12000); }
+}
 // 앱을 열 때 하루 한 번, 백업이 이틀 넘게 멈췄으면 눈에 띄게 알려요
 async function backupWatch() {
   try {
@@ -7820,6 +7889,7 @@ function settingsSheet() {
       cloud.configured(s) && backupLine(),
       cloud.configured(s) && h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => cloudSync(false) }, '지금 맞추기'),
+        h('button', { class: 'btn', onclick: () => backupRestoreSheet() }, '🛟 백업에서 되살리기'),
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
     h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
