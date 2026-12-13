@@ -64,7 +64,7 @@ export const LEVELS = [
   { n: '상급', at: 16, adj: 'bright, strong' },
   { n: '숙련', at: 32, adj: 'intense, large, refined' },
   { n: '달인', at: 60, adj: 'dramatic, huge, powerful' },
-  { n: '극', at: 100, adj: 'overwhelming, massive, radiant, perfect control' },
+  { n: '정점', at: 100, adj: 'overwhelming, massive, radiant, perfect control' },
 ];
 export const lvIdx = (it) => Math.min(LEVELS.length - 1, Math.max(0, Number(it && it.lv) || 0)); // 도감에 적어 둔 시작 숙련도
 // 시작 숙련도 + 이야기에서 쌓은 횟수 → 지금 단계
@@ -78,7 +78,7 @@ export function mastery(it, uses = 0) {
 export const masteryKey = (owner, skill) => `${String(owner || '').replace(/\s+/g, '').toLowerCase()}|${String(skill || '').replace(/\s+/g, '').toLowerCase()}`;
 // 숙련도 배지 + 막대 (작은 칸용·카드용)
 export function masteryEl(h, m, opts = {}) {
-  const wrap = h('span', { class: 'mst lv' + m.i + (opts.big ? ' big' : ''), title: m.next ? `다음 ${m.nextName}까지 ${m.next}번 더` : '더 오를 곳이 없는 극의 경지' },
+  const wrap = h('span', { class: 'mst lv' + m.i + (opts.big ? ' big' : ''), title: m.next ? `다음 ${m.nextName}까지 ${m.next}번 더` : '더 오를 곳이 없는 정점의 경지' },
     h('b', {}, m.name), h('i', { class: 'mbar' }, h('s', { style: { width: Math.max(6, m.pct) + '%' } })));
   return wrap;
 }

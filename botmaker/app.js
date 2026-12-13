@@ -2761,7 +2761,7 @@ function memLore(mem, recall = '', extra = []) {
     out.push({ name: '🗣 ' + name, key: keys.join(','), order: 310, content: `[${name}의 말투 — 대사를 쓸 때 이 결을 지켜]\n${c.voice.trim()}` });
   }
   const mst = Object.values(mem.mastery || {}).filter((e) => e && e.log && e.log.length).sort((x, y) => (y.log[y.log.length - 1].at || 0) - (x.log[x.log.length - 1].at || 0)).slice(0, 24);
-  if (mst.length) out.push({ name: '🎓 스킬 숙련도', always: true, order: 846, content: `[이야기에서 쌓인 스킬 숙련도 — 단계에 맞게 묘사해. 초급·중급은 서툴거나 불안정하고 시간·집중이 더 들며, 상급·숙련은 능숙하고, 달인·극은 군더더기 없이 정확해. 숙련이 높아도 설정에 없는 새 힘이 생기지는 않아]\n${mst.map((e) => { const m = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill)); return `- ${e.who}의 ${e.skill}: ${m.name}`; }).join('\n')}` });
+  if (mst.length) out.push({ name: '🎓 스킬 숙련도', always: true, order: 846, content: `[이야기에서 쌓인 스킬 숙련도 — 단계에 맞게 묘사해. 초급·중급은 서툴거나 불안정하고 시간·집중이 더 들며, 상급·숙련은 능숙하고, 달인·정점은 군더더기 없이 정확해. 숙련이 높아도 설정에 없는 새 힘이 생기지는 않아]\n${mst.map((e) => { const m = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill)); return `- ${e.who}의 ${e.skill}: ${m.name}`; }).join('\n')}` });
   const own = Object.entries(mem.itemOwn || {}).map(([name, io]) => ({ name, io, c: io.log[io.log.length - 1] })).filter((x) => x.c).slice(-24);
   if (own.length) out.push({ name: '🎒 지금 소지품', always: true, order: 845, content: `[이야기에서 주인이 바뀐 물건·장비의 지금 주인 — 이 소유를 어기지 말고 이어 써. 주인이 아닌 사람이 들고 있으려면 글에 넘겨받은 일이 나와야 해]\n${own.map((x) => `- ${x.name}${x.io.type === '스킬' ? ' (스킬)' : ''}: ${x.c.owner ? '지금 ' + x.c.owner : '주인 없음(잃음)'}${x.c.stored ? ' · 보관 중' : ''}${x.c.from && x.c.from !== x.c.owner ? ` (이전: ${x.c.from})` : ''}`).join('\n')}` });
   const story = [];
@@ -6728,7 +6728,7 @@ function itemWiki(b, it, opts = {}) {
   if (cost) body.push(h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 대가'), h('div', {}, link(cost))));
   if (sk && showMst(it)) {
     const os = splitNames(it.owner);
-    body.push(sec('🎓 숙련도', h('div', { class: 'mst-list' }, (os.length ? os : ['']).map((o) => { const m = skillMst(it, o); return h('div', { class: 'mst-row' }, h('span', { class: 'mst-who' }, o || '아직 익힌 사람 없음'), SK.masteryEl(h, m, { big: true }), h('small', {}, m.next ? `다음 ${m.nextName}까지 ${m.next}번` : '극의 경지')); }), h('p', { class: 'hint' }, masteryUses ? '이야기에서 이 스킬을 쓰는 장면이 기록될 때마다 쌓여요.' : '▶ 플레이에서 쓸수록 올라가요. 시작 숙련도는 ✎ 고치기에서 정해요.'))));
+    body.push(sec('🎓 숙련도', h('div', { class: 'mst-list' }, (os.length ? os : ['']).map((o) => { const m = skillMst(it, o); return h('div', { class: 'mst-row' }, h('span', { class: 'mst-who' }, o || '아직 익힌 사람 없음'), SK.masteryEl(h, m, { big: true }), h('small', {}, m.next ? `다음 ${m.nextName}까지 ${m.next}번` : '정점의 경지')); }), h('p', { class: 'hint' }, masteryUses ? '이야기에서 이 스킬을 쓰는 장면이 기록될 때마다 쌓여요.' : '▶ 플레이에서 쓸수록 올라가요. 시작 숙련도는 ✎ 고치기에서 정해요.'))));
   }
   if (sk && SK.fxLabel(it)) body.push(h('p', { class: 'hint fxline', title: SK.fxTags(it) }, '💥 삽화 이펙트: ', h('b', {}, SK.fxLabel(it)), ' — 이 스킬을 쓰는 장면의 그림에 들어가요'));
   if (desc) body.push(sec('설명', h('p', { class: 'pf-p' }, link(desc))));
