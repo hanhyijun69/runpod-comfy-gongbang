@@ -59,3 +59,36 @@ select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
 
 Claude 가 직접 쓸 때(앱 대신): 이 함수에 `{"k":"<코드>","action":"start"}` 를 POST 하면 같은 일이 일어나요.
 고친 뒤 다시 올리기: 같은 이름으로 `deploy_edge_function` (verify_jwt=false). 시험: `/tmp` 에 index.ts 를 .mjs 로 복사해 fetch 를 흉내 내서 돌려요.
+
+## 🛟 자동 백업 (매일 새벽 3시 KST)
+
+수파베이스 `pg_cron` 작업 `gongbang-daily-backup`(UTC 18:00)이 `backup.take_snapshot()` 을 돌려요.
+백업은 앱·anon 이 접근 못 하는 별도 스키마 `backup` 에 들어가요(RLS 켬, 권한 없음). Claude 가 `execute_sql` 로만 다뤄요.
+
+- **무엇을**: 봇(`botmaker_bots`), 플레이(`botmaker_plays`), 설정(`botmaker_kv`), 이미지(`botmaker_blobs`). 런팟 키(`botmaker_runpod`)·접속 코드는 일부러 뺐어요.
+- **얼마나**: 매일 스냅샷 `d-YYYY-MM-DD` 최근 7개. 복원 직전 자동 스냅샷 `pre-restore-…` 최근 5개.
+- **용량 절약**: 글(봇·플레이)은 매일 통째로(≈1MB), 이미지는 `backup.blob_store` 에 내용(md5)이 바뀐 것만 한 벌씩 저장해요. 어떤 스냅샷도 안 쓰는 옛 이미지는 자동 정리.
+- **내 맘대로 지금 찍기**: `select backup.take_snapshot();` 또는 이름 붙여서 `select backup.take_snapshot('before-big-edit');` (이름 붙인 건 자동으로 안 지워져요.)
+
+### 🕘 앱 버전 기록과 차이
+| | 앱 🕘 버전 기록 | 자동 백업 |
+|---|---|---|
+| 어디 | 각 기기 안(브라우저) | 클라우드 DB 별도 공간 |
+| 범위 | 봇 하나의 글, 최대 20개 | 모든 봇+플레이+설정+이미지, 7일치 |
+| 쓸 때 | "방금 고친 걸 되돌리기" | 앱이 빈 화면이 됐거나 데이터가 날아갔을 때 |
+
+### 복원 (Claude 가 해 줘요 / SQL 로 직접도 가능)
+```sql
+select label, taken_at, bots, plays, blobs from backup.snapshots order by taken_at desc;  -- 어떤 날짜가 있나
+select label, id, name, jsonb_array_length(coalesce(data->'lore','[]')) lore from backup.bots; -- 그날 봇 확인
+select backup.restore_bot('d-2026-12-13', '<bot id>');   -- 봇 글+이미지 되살리기 (현재 상태는 pre-restore 로 먼저 저장됨)
+select backup.restore_plays('d-2026-12-13', '<bot id>'); -- 그 봇의 플레이 기록 되살리기(같은 id 는 덮어씀)
+```
+복원하면 `edited_by='restore'`, `updated=지금` 이라 앱이 다음에 열 때/60초마다 받아 가요(앱은 받기 전 상태를 "☁️ 받기 전" 버전으로 남겨요).
+복원이 마음에 안 들면 `restore_bot('pre-restore-…', id)` 로 직전으로 되돌려요.
+삭제된 이미지가 아직 `blob_store` 에 있으면 그대로 되살아나요.
+기존 수동 백업(`backup_botmaker_*_20261213`, public 스키마, RLS 켬)은 그대로 둬요.
+
+### 한계
+- 같은 DB 안이라 프로젝트 자체가 날아가면 같이 사라져요. 큰 작업 전 앱의 "책 내보내기/내려받기"로 파일 한 벌 받아 두면 안전.
+- 무료 플랜은 일주일 안 쓰면 일시정지 → 이때 cron 도 멈춰요(복구하면 다시 돌아요).
