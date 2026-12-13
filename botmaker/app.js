@@ -46,7 +46,7 @@ import * as ai from './ai.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
-import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM } from './worldmap.js';
+import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, WORLD_GEN_SYSTEM, GEO_WORLDS_RULE, worldsBrief, wxy2ll, W_PALETTES } from './worldmap.js';
 ai.setRole('side', GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, gb.LOOK_SYSTEM, ib.ERA_LOOK_SYSTEM);
 ai.setRole('light', ib.PLACE_SYSTEM);
 
@@ -666,7 +666,91 @@ function loreMapItems(b, { people = true } = {}) {
   }
   return out;
 }
-const lorePending = (b) => { const g = geoOf(b); return mapLoreList(b).filter((l) => !g.lore[bidOf(l)]).length; };
+const loreTodo = (b) => { const g = geoOf(b); return mapLoreList(b).filter((l) => geoStale(b, g.lore[bidOf(l)])); };
+const lorePending = (b) => loreTodo(b).length;
+// ---- 지구 밖 세계 지도 (b.geo.worlds) ----
+const worldsOf = (b) => (geoOf(b).worlds ||= []);
+const worldByName = (b, name) => { const n = String(name || '').trim(); if (!n) return null; const ws = worldsOf(b); return ws.find((w) => w.name === n) || ws.find((w) => n.includes(w.name) || w.name.includes(n)) || null; };
+// 다시 찾아야 하는 위치: 없음 · 세계 지도 전에 '못 놓음'으로 남은 것 · 그 세계 지도가 새로 생긴 것
+function geoStale(b, x) {
+  if (!x) return true;
+  if (x.src === 'manual' || !x.none) return false;
+  if (!x.v) return true;
+  const w = x.worldHint && worldByName(b, x.worldHint);
+  return !!(w && x.wtry !== w.id + ':' + (w.gen || 0));
+}
+// AI가 준 위치 하나 → 지구 좌표 / 세계 지도 좌표 / 못 놓음
+function geoFromAI(b, r, base) {
+  if (r && r.real !== false && hasGeo(r)) return { ...base, lat: +r.lat, lng: +r.lng, zoom: +r.zoom || 10, src: 'ai' };
+  const name = r && typeof r.world === 'string' && r.world !== 'fictional' && r.world !== 'earth' ? r.world.trim().slice(0, 30) : '';
+  const w = name && worldByName(b, name);
+  if (w && Number.isFinite(+r.x) && Number.isFinite(+r.y)) {
+    const x = Math.max(4, Math.min(96, +r.x)), y = Math.max(4, Math.min(96, +r.y));
+    return { ...base, ...wxy2ll(x, y), x, y, world: w.id, zoom: 5, src: 'aiw' };
+  }
+  return { none: true, v: 2, label: base.label, worldHint: name || undefined, wtry: w ? w.id + ':' + (w.gen || 0) : undefined };
+}
+const worldsPromptPart = (b) => { const ws = worldsOf(b); return `[지구 밖 세계]${GEO_WORLDS_RULE}${ws.length ? '\n\n' + worldsBrief(ws) : ''}\n- JSON 맨 위에 "worlds": [이 설정에 나오는 지구 밖 세계 이름들] 도 적어(없으면 []).`; };
+const noteWorldNames = (b, j) => { if (!Array.isArray(j.worlds)) return; const g = geoOf(b); const set = new Set(g.worldNames || []); for (const n of j.worlds) if (typeof n === 'string' && n.trim() && n.length <= 30) set.add(n.trim()); g.worldNames = [...set].slice(0, 20); };
+// 지도가 아직 없는 세계: 이름과 기다리는 핀 수
+function worldHints(b, extra = []) {
+  const cnt = new Map();
+  for (const n of geoOf(b).worldNames || []) cnt.set(n, 0);
+  for (const x of [...Object.values(geoOf(b).lore), ...extra]) if (x && x.none && x.worldHint) cnt.set(x.worldHint, (cnt.get(x.worldHint) || 0) + 1);
+  return [...cnt].filter(([n]) => !worldByName(b, n)).map(([name, count]) => ({ name, count })).sort((a, c) => c.count - a.count);
+}
+const WORLD_TYPES = ['continent', 'island', 'sea', 'lake', 'mountains', 'forest', 'crystal', 'desert', 'ice', 'waste', 'city', 'village', 'tower', 'ruin', 'portal', 'landmark'];
+async function genWorld(b, name, old) {
+  const words = [name, ...(old ? (old.regions || []).map((r) => r.name) : [])];
+  const rel = b.lore.filter((l) => l.name && !/^(🔗|🎬|🧍|\[기록\]|공방 )/.test(l.name)).map((l) => {
+    const t = `${l.name} ${plain(l.content)}`; const hit = t.includes(name) ? 3 : words.some((w) => w && w.length > 1 && t.includes(w)) ? 1 : 0; return { l, hit };
+  }).filter((x) => x.hit).sort((a, c) => c.hit - a.hit).slice(0, 30);
+  const prompt = [`지을 세계: ${name}`, `봇: ${b.name || ''}`, `봇 설정 요약: ${clip(b.scenario || b.description, 1200)}`,
+    rel.length && `이 세계와 관련된 로어북:\n${rel.map(({ l }) => `- ${l.name}: ${clip(plain(l.content), 320)}`).join('\n')}`,
+    old && `전에 지은 지도(이름은 되도록 유지하고 모양·배치는 더 좋게): ${(old.regions || []).map((r) => `${r.name}[${r.type}]`).join(', ')}`].filter(Boolean).join('\n\n');
+  const j = await ai.chatJson(state.settings, WORLD_GEN_SYSTEM, prompt, { maxTokens: 7000 });
+  const num = (v, d, lo, hi) => { const n = +v; return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const regions = (Array.isArray(j.regions) ? j.regions : []).filter((r) => r && r.name && WORLD_TYPES.includes(r.type)).slice(0, 48)
+    .map((r) => ({ name: String(r.name).slice(0, 20), type: r.type, x: num(r.x, 50, 2, 98), y: num(r.y, 50, 2, 98), w: num(r.w, 6, 1, 40), h: num(r.h, 5, 1, 40), desc: String(r.desc || '').slice(0, 60) }));
+  if (!regions.some((r) => r.type === 'continent' || r.type === 'island')) throw new Error('AI가 땅을 그리지 않았어요. 다시 해 주세요');
+  const rivers = (Array.isArray(j.rivers) ? j.rivers : []).slice(0, 6).map((r) => ({ name: String(r.name || '').slice(0, 20), path: (Array.isArray(r.path) ? r.path : []).filter((q) => Array.isArray(q)).slice(0, 8).map(([x, y]) => [num(x, 50, 0, 100), num(y, 50, 0, 100)]) })).filter((r) => r.path.length >= 2);
+  return { name: old ? old.name : name.slice(0, 20), icon: String(j.icon || '🗺').slice(0, 4), blurb: String(j.blurb || '').slice(0, 60),
+    palette: W_PALETTES.includes(j.palette) ? j.palette : 'lavender', sea: ['ocean', 'void', 'mist'].includes(j.sea) ? j.sea : 'ocean', seed: Math.floor(Math.random() * 1e9), regions, rivers };
+}
+// 지도 화면에 넘겨줄 세계 관련 기능. play 가 있으면 그 이야기의 장소도 같이 다시 놓아요.
+function worldModel(b, { play, save } = {}) {
+  const pgeo = () => (play && play.mem && play.mem.geo) || {};
+  const unplace = (pred) => { // 그 세계에 AI가 놓은 핀을 다시 찾게
+    const g = geoOf(b);
+    for (const [k, x] of Object.entries(g.lore)) if (x && pred(x) && x.src !== 'manual') delete g.lore[k];
+    for (const [k, x] of Object.entries(pgeo())) if (x && pred(x) && x.src !== 'manual') delete pgeo()[k];
+  };
+  const viewKey = 'gbWmWorld:' + b.id;
+  return {
+    worlds: () => worldsOf(b),
+    worldHints: () => worldHints(b, Object.values(pgeo())),
+    initialWorld: () => { const v = localStorage.getItem(viewKey); return v && (v === 'earth' || worldsOf(b).some((w) => w.id === v)) ? v : null; },
+    onWorld: (id) => localStorage.setItem(viewKey, id),
+    newWorld: async (name, note) => {
+      const old = worldByName(b, name);
+      if (old) return old.id;
+      note(`✨ ${name} 지도를 짓는 중… (AI가 설정을 읽고 있어요)`);
+      const w = { id: 'w' + Date.now().toString(36), ...(await genWorld(b, name)), gen: 1 };
+      worldsOf(b).push(w);
+      touch(); if (save) await save();
+      return w.id;
+    },
+    worldAct: async (id, act, note = () => {}) => {
+      const ws = worldsOf(b); const i = ws.findIndex((w) => w.id === id); if (i < 0) return;
+      const w = ws[i];
+      if (act === 'regen') { note(`↻ ${w.name} 지도를 다시 짓는 중…`); ws[i] = { ...w, ...(await genWorld(b, w.name, w)), id: w.id, gen: (w.gen || 0) + 1 }; unplace((x) => x.world === id); }
+      if (act === 'color') { const k = W_PALETTES.indexOf(w.palette); ws[i] = { ...w, palette: W_PALETTES[(k + 1) % W_PALETTES.length] }; }
+      if (act === 'delete') { ws.splice(i, 1); for (const st of [geoOf(b).lore, pgeo()]) for (const [k, x] of Object.entries(st)) if (x && x.world === id) st[k] = { none: true, v: 2, label: x.label, worldHint: w.name }; }
+      touch(); if (save) await save();
+      return id;
+    },
+  };
+}
 // 거리·건물 수준으로 놓은 곳은 OpenStreetMap 검색으로 한 번 더 맞춰요 (한 번만)
 async function refineGeo(store, note) {
   const fine = Object.entries(store).filter(([, x]) => x && x.src === 'ai' && (x.zoom || 0) >= 13 && x.q);
@@ -676,19 +760,18 @@ async function refineGeo(store, note) {
 }
 async function resolveLore(b, note = () => {}, update = () => {}) {
   const g = geoOf(b);
-  const todo = mapLoreList(b).filter((l) => !g.lore[bidOf(l)]);
+  const todo = loreTodo(b);
   for (let i = 0; i < todo.length; i += 50) {
     const part = todo.slice(i, i + 50);
     note(`📍 로어북에서 지도 위치 찾는 중… ${Math.min(i + 50, todo.length)}/${todo.length}`);
-    const prompt = `봇: ${b.name || ''}\n봇 설정 요약: ${clip(b.scenario || b.description, 800)}\n\n로어북 항목:\n${part.map((l, k) => `${k}. [${KINDS[kindOf(l)] || '설정'}] ${l.name}: ${clip(plain(l.content), 260)}`).join('\n')}`;
+    const prompt = `봇: ${b.name || ''}\n봇 설정 요약: ${clip(b.scenario || b.description, 800)}\n\n${worldsPromptPart(b)}\n\n로어북 항목:\n${part.map((l, k) => `${k}. [${KINDS[kindOf(l)] || '설정'}] ${l.name}: ${clip(plain(l.content), 260)}`).join('\n')}`;
     const j = await ai.chatJson(state.settings, GEO_LORE_SYSTEM, prompt, { maxTokens: 6000 });
     if (j.world === 'fictional' || j.world === 'earth') g.world = j.world;
+    noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.items) ? j.items : []).map((x) => [+x.i, x]));
     part.forEach((l, k) => {
       const x = got.get(k);
-      g.lore[bidOf(l)] = x && x.real !== false && hasGeo(x)
-        ? { lat: +x.lat, lng: +x.lng, zoom: +x.zoom || 10, q: String(x.q || '').slice(0, 80), where: String(x.where || '').slice(0, 40), kind: ['person', 'place', 'portal', 'danger', 'faction', 'event'].includes(x.kind) ? x.kind : 'place', src: 'ai' }
-        : { none: true };
+      g.lore[bidOf(l)] = geoFromAI(b, x, x ? { q: String(x.q || '').slice(0, 80), where: String(x.where || '').slice(0, 40), kind: ['person', 'place', 'portal', 'danger', 'faction', 'event'].includes(x.kind) ? x.kind : 'place' } : {});
     });
     touch();
     update();
@@ -700,10 +783,10 @@ const DEAD_RE = /사망|죽었|죽음|숨졌|숨짐|전사|시신|유해/;
 const SITE_KINDS = ['portal', 'danger', 'battle', 'event'];
 const SITE_SUB = { portal: '균열·관문', danger: '출몰', battle: '전투', event: '사건' };
 // 아직 좌표가 없는 이야기 속 장소: [{where, who:[...]}]
-function playGeoMissing(m) {
+function playGeoMissing(b, m) {
   m.geo ||= {};
   const ks = new Map();
-  const add = (where, who) => { const k = geoKey(where); if (!k || m.geo[k]) return; if (!ks.has(k)) ks.set(k, { where, who: [] }); if (who) ks.get(k).who.push(who); };
+  const add = (where, who) => { const k = geoKey(where); if (!k || !geoStale(b, m.geo[k])) return; if (!ks.has(k)) ks.set(k, { where, who: [] }); if (who) ks.get(k).who.push(who); };
   for (const [n, c] of Object.entries(m.cast || {})) add(c.where, n);
   for (const [n, s] of Object.entries(m.sites || {})) add(s.where, `${n}(${SITE_SUB[s.kind] || '사건'})`);
   for (const [n, t] of Object.entries(m.trail || {})) for (const x of t || []) add(x.where, n + '(전에)');
@@ -711,24 +794,23 @@ function playGeoMissing(m) {
 }
 async function resolvePlayPlaces(b, p, note = () => {}, update = async () => {}) {
   const m = p.mem; m.geo ||= {};
-  const list = playGeoMissing(m);
-  const known = Object.values(m.geo).filter(hasGeo).slice(-15).map((x) => `${x.label || x.q}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`);
+  const list = playGeoMissing(b, m);
+  const known = Object.values(m.geo).filter((x) => hasGeo(x) && !x.world).slice(-15).map((x) => `${x.label || x.q}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`);
   for (let i = 0; i < list.length; i += 40) {
     const part = list.slice(i, i + 40);
     note(`📍 이야기 속 장소를 지도에서 찾는 중… ${Math.min(i + 40, list.length)}/${list.length}곳`);
     const prompt = [`봇: ${b.name || ''}`, `봇 설정 요약: ${clip(b.scenario || b.description, 800)}`, m.now && `지금 상황: ${clip(m.now, 500)}`,
-      known.length && `이미 지도에 놓은 곳(같은 이야기 안이니 서로 맞게): ${known.join(', ')}`,
+      known.length && `이미 지도에 놓은 곳(같은 이야기 안이니 서로 맞게): ${known.join(', ')}`, worldsPromptPart(b),
       `장소:\n${part.map((x, k) => `${k}. ${x.where}${x.who.length ? ` — 여기 있는 것: ${x.who.slice(0, 5).join(', ')}` : ''}`).join('\n')}`].filter(Boolean).join('\n\n');
     const j = await ai.chatJson(state.settings, GEO_PLACES_SYSTEM, prompt, { maxTokens: 5000 });
     if (j.world === 'fictional' || j.world === 'earth') m.geoWorld = j.world;
+    noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.places) ? j.places : []).map((x) => [+x.i, x]));
     part.forEach((x, k) => {
       const r = got.get(k);
-      m.geo[geoKey(x.where)] = r && r.real !== false && hasGeo(r)
-        ? { lat: +r.lat, lng: +r.lng, zoom: +r.zoom || 10, q: String(r.q || '').slice(0, 80), label: String(r.label || x.where).slice(0, 30), src: 'ai' }
-        : { none: true, label: x.where };
+      m.geo[geoKey(x.where)] = geoFromAI(b, r, { q: String((r && r.q) || '').slice(0, 80), label: String((r && r.label) || x.where).slice(0, 30) });
     });
-    known.push(...part.map((x) => m.geo[geoKey(x.where)]).filter(hasGeo).map((x) => `${x.label}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`));
+    known.push(...part.map((x) => m.geo[geoKey(x.where)]).filter((x) => hasGeo(x) && !x.world).map((x) => `${x.label}(${(+x.lat).toFixed(3)}, ${(+x.lng).toFixed(3)})`));
   }
   await update();
   if (await refineGeo(m.geo, note)) await update();
@@ -742,7 +824,7 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
     for (const [name, c] of Object.entries(m.cast || {})) {
       const lk = (m.looks || {})[name] || {};
       const trail = [];
-      for (const t of (m.trail || {})[name] || []) { const x = gAt(t.where); if (x && !(trail.length && trail[trail.length - 1].lat === x.lat && trail[trail.length - 1].lng === x.lng)) trail.push({ lat: x.lat, lng: x.lng, where: t.where, when: t.when }); }
+      for (const t of (m.trail || {})[name] || []) { const x = gAt(t.where); if (x && !(trail.length && trail[trail.length - 1].lat === x.lat && trail[trail.length - 1].lng === x.lng)) trail.push({ lat: x.lat, lng: x.lng, world: x.world, where: t.where, when: t.when }); }
       out.push({ id: 'P:' + name, kind: 'person', name, img: mapImgOf(b, name), geo: gAt(c.where, name), where: c.where || '', sub: c.depth || '',
         state: DEAD_RE.test(c.state || '') ? 'dead' : HURT_RE.test(c.state || '') ? 'hurt' : '', trail,
         lines: [['🎯 하는 일', c.doing], ['🩹 상태', c.state], ['👕 옷차림', lk.outfit && lk.outfit.ko], ['⚡ 변신·전투', lk.form && lk.form.ko], ['🕰 마지막', c.when]],
@@ -759,12 +841,12 @@ function playMapModel(b, p, { save, onCast, head } = {}) {
     return out;
   };
   return {
-    items, head,
+    items, head, ...worldModel(b, { play: p, save }),
     when: () => m.when || '',
-    pending: () => playGeoMissing(m).length + lorePending(b),
+    pending: () => playGeoMissing(b, m).length + lorePending(b),
     fictional: () => (m.geoWorld || geoOf(b).world) === 'fictional',
     empty: () => '두 번 주고받을 때마다 기록하면서 인물이 있는 곳도 같이 적어요. 이야기가 진행되면 여기에 얼굴 핀이 나타나고, 움직이면 핀도 따라 움직여요.',
-    resolve: async (note, update = () => {}) => { if (playGeoMissing(m).length) await resolvePlayPlaces(b, p, note, async () => { await save(); update(); }); if (lorePending(b)) await resolveLore(b, note, update); },
+    resolve: async (note, update = () => {}) => { if (playGeoMissing(b, m).length) await resolvePlayPlaces(b, p, note, async () => { await save(); update(); }); if (lorePending(b)) await resolveLore(b, note, update); },
     setPin: async (it, g) => {
       if (it.id.startsWith('L:')) { const k = it.id.slice(2); geoOf(b).lore[k] = { ...(geoOf(b).lore[k] || {}), ...g, src: 'manual' }; touch(); return; }
       const key = it.where ? geoKey(it.where) : '@' + it.name;
@@ -811,7 +893,7 @@ async function mountMapTab(b, host) {
     model = playMapModel(b, p, { save: () => playSave(p), head });
   } else {
     model = {
-      items: () => loreMapItems(b), head,
+      items: () => loreMapItems(b), head, ...worldModel(b),
       pending: () => lorePending(b), resolve: (note, update) => resolveLore(b, note, update),
       fictional: () => geoOf(b).world === 'fictional',
       empty: () => '로어북에 지구 위의 장소·인물·균열이 생기면 여기에 핀으로 나타나요.',
