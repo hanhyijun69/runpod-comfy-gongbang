@@ -709,7 +709,8 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 7) 아이·노인·동물(목록에 없는 사람): 나이대와 체형을 태그로(child, small body, short height, round face / elderly, hunched), 입은 옷은 글에 적힌 색·종류를 그대로 구체적으로(예: "green pajama pants, padded jacket with hood") — 평범한 옷으로 얼버무리지 마. 글에 옷이 없으면 그 시기·장소에 맞는 구체 옷을 하나 정해. 동물은 others에 넣지 말고(사람 수가 늘어나 그림이 이상해져) scene 태그에 종·털색·크기·위치로("1dog, small brown poodle, held in the boy's arms") 써.
 8) 시간·장소·날씨: 글 맨 앞의 [시기: …] [장소: …] 표기와 본문을 그대로 따라(오전 10시 → daytime, 한밤 → night, 실내/실외). 지어내지 마.
 9) 같은 사람 둘로·쌍둥이 얼굴: 한 사람은 한 번만. 여럿이 나올 때 각자 머리색·머리 길이·옷 색을 서로 다르게 분명히 써서 얼굴·옷이 섞이지 않게.
-10) 글자·말풍선: 대사를 말풍선이나 글자로 그리지 마(그림에 글자 없음).`;
+10) 글자·말풍선: 대사를 말풍선이나 글자로 그리지 마(그림에 글자 없음).
+11) 사람과 괴물이 한 몸으로 합쳐짐(실제 사고: 아이 상체에 괴물 뒷다리·털·발톱이 붙은 합성체): 사람과 괴물이 한 그림에 같이 나오면 한 프롬프트 안에서 서로 섞여. 반드시 ①사람은 앞쪽 한쪽, 괴물은 반대쪽 멀리·떨어져 있다고 위치를 갈라 쓰고("the girl stands in the foreground on the left" / "the monster is a separate creature far away on the right side, small in the distance"), ②"(two separate subjects:1.4), a wide gap of empty floor between them, (full body of the monster visible:1.2)"를 넣고, ③"in front of the girl", "touching", "behind her" 같이 몸이 겹쳐 보이는 위치말은 쓰지 마(닿는 장면이 핵심일 때만 닿는 부분 하나로). ④negative에 "fusion, merged body, hybrid, human-monster hybrid, centaur, girl with monster legs, claws on her body, fur on her body"를 써. 괴물 외형 태그(다리·털·발톱)는 괴물 문장 안에만 두고 인물 appearance·outfit에는 넣지 마.`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
