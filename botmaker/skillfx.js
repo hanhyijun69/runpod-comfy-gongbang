@@ -90,3 +90,20 @@ export function fxLine(it, uses) {
   const m = mastery(it, uses);
   return `${it.name} → ${t}${m.adj ? ', ' + m.adj : ''} (숙련 ${m.name})`;
 }
+
+// ---------- 분야 (도감 스킬을 묶어 보는 칸) ----------
+export const FIELDS = [
+  ['전투', '⚔️', ['fire', 'water', 'ice', 'wind', 'thunder', 'earth', 'fist', 'blade', 'spear', 'claw', 'blood', 'poison', 'shadow', 'sound']],
+  ['방어·보조', '🛡', ['shield', 'chain', 'weight', 'wing', 'dash', 'light', 'gear', 'mark']],
+  ['감지·정신', '👁', ['eye', 'mind', 'sleep', 'time', 'book', 'song']],
+  ['회복·생명', '💗', ['heal', 'plant']],
+  ['소환·변신', '🌀', ['summon', 'gate', 'morph', 'clone', 'skull']],
+];
+export function fieldOf(it) {
+  const k = abilKind(it.name, `${it.effect || ''} ${it.desc || ''}`, 'star');
+  const f = FIELDS.find((x) => x[2].includes(k));
+  if (f) return f[0];
+  return /일격|공격|타격|강타|때리|파괴|폭발|쏘|쏜다|죽인|해친|찌르|찢|부수|싸우/.test(`${it.name} ${it.effect || ''}`) ? '전투' : '기타';
+}
+export const FIELD_NAMES = [...FIELDS.map((f) => f[0]), '기타'];
+export const fieldIcon = (n) => (FIELDS.find((f) => f[0] === n) || [0, '✦'])[1];

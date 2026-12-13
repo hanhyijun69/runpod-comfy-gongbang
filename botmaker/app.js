@@ -6522,9 +6522,24 @@ function loreAbilities(l) {
   }
   return out;
 }
+// 능력 위력으로 등급 정하기: 주인의 티어표(전투력 → 위험도 → 첫 기준) 순위가 높을수록 높게, 궁극기 말투면 한 단계 위
+function skillGradeFor(b, t, ownerName, a) {
+  let score = 0.4;
+  try {
+    if (b.tiers) {
+      const cs = tierCrits(tiersOf(b));
+      const c = cs.find((x) => /전투력/.test(x.title)) || cs.find((x) => /위험도/.test(x.title)) || cs[0];
+      const v = c && c.items && c.items[ownerName];
+      const i = v ? c.rows.findIndex((r) => r.name === v.tier) : -1;
+      if (i >= 0 && c.rows.length > 1) score = 1 - i / (c.rows.length - 1);
+    }
+  } catch {}
+  let idx = Math.round(score * Math.min(3, t.grades.length - 1));
+  if (/궁극|비기|최후|온전한|완전한|한계 돌파/.test(`${a.name} ${a.effect}`)) idx += 1;
+  return t.grades[Math.max(0, Math.min(t.grades.length - 1, idx))].name;
+}
 function syncLoreSkills(b) {
   const t = itemsOf(b);
-  const grade = (t.grades[1] || t.grades[0] || { name: '일반' }).name;
   const want = new Map();
   for (const l of b.lore) {
     if (groupIdOf(l) || !l.name || !['person', 'monster'].includes(kindOf(l)) || extOf(l).gongbang_item) continue;
@@ -6540,10 +6555,11 @@ function syncLoreSkills(b) {
   const have = new Map(t.list.filter((it) => it.auto).map((it) => [it.id, it]));
   for (const [id, { l, nm, a }] of want) {
     const desc = [a.cat && `분류: ${a.cat}`, a.cost && `대가: ${a.cost}`, a.weak && `약점: ${a.weak}`].filter(Boolean).join('\n');
+    const grade = skillGradeFor(b, t, l.name, { name: nm, effect: a.effect });
     const cur = have.get(id);
     if (!cur) { t.list.push({ id, type: '스킬', name: nm, grade, owner: l.name, origin: '', history: [], effect: a.effect, desc, auto: true, src: l.id }); changed = true; continue; }
     if (cur.manual) continue;
-    if (cur.name !== nm || cur.effect !== a.effect || cur.desc !== desc || cur.owner !== l.name) { Object.assign(cur, { name: nm, effect: a.effect, desc, owner: l.name }); changed = true; }
+    if (cur.name !== nm || cur.effect !== a.effect || cur.desc !== desc || cur.owner !== l.name || cur.grade !== grade) { Object.assign(cur, { name: nm, effect: a.effect, desc, owner: l.name, grade }); changed = true; }
   }
   const before = t.list.length;
   t.list = t.list.filter((it) => !(it.auto && !it.manual && !want.has(it.id)));
@@ -6683,12 +6699,22 @@ function itemWiki(b, it, opts = {}) {
 }
 let itemFilterType = '';
 let itemFilter = '';
+let itemFilterField = '', itemFilterOwner = '';
 function itemsView() {
   const b = state.bot;
   const t = itemsOf(b);
   const main = b.name || '주인공';
   const sorted = [...t.list].sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade) || x.name.localeCompare(y.name));
-  const shown = sorted.filter((it) => (!itemFilter || it.grade === itemFilter) && (!itemFilterType || itemType(it) === itemFilterType));
+  // 분류 칩은 서로 겹쳐서 걸러요 (종류 → 분야 → 인물 → 등급). 등급 칩의 숫자도 지금 고른 분류 안에서 세요.
+  const fieldOfIt = (it) => (isSkill(it) ? SK.fieldOf(it) : '');
+  const ownersOf = (it) => (splitNames(it.owner).length ? splitNames(it.owner) : ['(주인 없음)']);
+  const inType = sorted.filter((it) => !itemFilterType || itemType(it) === itemFilterType);
+  const skillMode = itemFilterType === '스킬';
+  if (!skillMode) { itemFilterField = ''; itemFilterOwner = ''; }
+  const inField = inType.filter((it) => !itemFilterField || fieldOfIt(it) === itemFilterField);
+  const inOwner = inField.filter((it) => !itemFilterOwner || ownersOf(it).includes(itemFilterOwner));
+  const shown = inOwner.filter((it) => !itemFilter || it.grade === itemFilter);
+  const resetFilters = () => { itemFilter = ''; itemFilterField = ''; itemFilterOwner = ''; redraw(); };
   const color = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
   const aiBtn = h('button', { class: 'btn small ai' }, '✨ 설정에서 찾기');
   aiBtn.onclick = async () => {
@@ -6718,14 +6744,25 @@ function itemsView() {
     h('div', { class: 'row', style: { marginBottom: '8px', gap: '6px' } }, lore, minSel, h('span', { class: 'hint' }, '만 로어북 항목으로')),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '10px' } },
       h('button', { class: 'btn small' + (itemFilter ? '' : ' on'), onclick: () => { itemFilter = ''; redraw(); } }, '전체'),
-      t.grades.slice().reverse().map((g) => h('button', { class: 'btn small gradebtn' + (itemFilter === g.name ? ' on' : ''), style: { borderColor: g.color }, onclick: () => { itemFilter = itemFilter === g.name ? '' : g.name; redraw(); } }, `${g.name} ${t.list.filter((x) => x.grade === g.name).length}`))),
+      t.grades.slice().reverse().map((g) => h('button', { class: 'btn small gradebtn' + (itemFilter === g.name ? ' on' : ''), style: { borderColor: g.color }, onclick: () => { itemFilter = itemFilter === g.name ? '' : g.name; redraw(); } }, `${g.name} ${inOwner.filter((x) => x.grade === g.name).length}`))),
+    skillMode ? h('div', { class: 'row skfilter', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '10px', alignItems: 'center' } },
+      h('button', { class: 'btn small' + (itemFilterField ? '' : ' on'), onclick: () => { itemFilterField = ''; redraw(); } }, '모든 분야'),
+      SK.FIELD_NAMES.map((f) => { const n = inType.filter((x) => fieldOfIt(x) === f).length; return n || itemFilterField === f ? h('button', { class: 'btn small' + (itemFilterField === f ? ' on' : ''), onclick: () => { itemFilterField = itemFilterField === f ? '' : f; redraw(); } }, `${SK.fieldIcon(f)} ${f} ${n}`) : null; }),
+      (() => {
+        const cnt = new Map(); for (const it of inField) for (const o of ownersOf(it)) cnt.set(o, (cnt.get(o) || 0) + 1);
+        const names = [...cnt].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+        return h('select', { style: { width: 'auto', padding: '4px 8px', fontSize: '13px' }, 'aria-label': '누구의 스킬', onchange: (e) => { itemFilterOwner = e.target.value; redraw(); } },
+          h('option', { value: '' }, `누구든 (${names.length}명)`), names.map(([n, c]) => h('option', { value: n, selected: n === itemFilterOwner }, `${n} · ${c}`)));
+      })()) : '',
     shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemWiki(b, it) },
       h('div', { class: 'row' }, itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { fallback: isSkill(it) ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
       h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
       (it.origin || (it.history || []).length) ? h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')) : '',
       it.effect && h('div', {}, it.effect),
       it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
-      : h('p', { class: 'hint' }, t.list.length ? '여기엔 아직 없어요.' : '아이템·장비·스킬을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요.'),
+      : t.list.length
+        ? h('div', { class: 'emptyf' }, h('p', { class: 'hint' }, `${[itemFilterType, itemFilterField, itemFilterOwner, itemFilter && itemFilter + ' 등급'].filter(Boolean).join(' · ') || '이 조건'}에 맞는 게 아직 없어요.${itemFilter && inOwner.length ? ` (등급을 풀면 ${inOwner.length}개가 있어요)` : ''}`), h('button', { class: 'btn small', onclick: resetFilters }, '필터 모두 풀기'))
+        : h('p', { class: 'hint' }, '아이템·장비·스킬을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요.'),
     h('div', { style: { height: '90px' } }));
 }
 
