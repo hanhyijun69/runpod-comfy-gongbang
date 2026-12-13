@@ -166,6 +166,13 @@ PATCHES: list[tuple[str, str, str, str]] = [
         "        visual_profiles = __import__(\"_gongbang_era\").apply(visual_profiles, {\"session_id\": session_id, \"chats\": chats}, active_bot)  " + MARK + "\n"
         "        extra_instruction = __import__(\"_gongbang_places\").inject(extra_instruction, {\"session_id\": session_id, \"chats\": chats}, active_bot, _load_bot_data_readonly)  " + MARK + "\n",
     ),
+    # ---- 삽화 뒤 대기 줄이기: 삽화를 그린 뒤 다음 일감(단일 인물 그림 등)을 10초 쉬었다 시작하던 것을 1초로 ----
+    (
+        "큐: 삽화 뒤 대기 1초",
+        "src/queue_manager.py",
+        "        self._illust_wait_seconds: float = 10.0\n",
+        "        self._illust_wait_seconds: float = 1.0  " + MARK + "\n",
+    ),
 ]
 
 # 원본 저장소에 없는 파일로 복사 (git 이 추적하지 않으므로 업데이트와 충돌하지 않음)
