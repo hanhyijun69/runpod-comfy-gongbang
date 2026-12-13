@@ -3707,7 +3707,7 @@ async function playScreen(p, fresh) {
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
       // 괴물·사물이 핵심이고 인물은 곁다리면: 인물 외형·옷 태그를 빼고 멀리 작게만 둬요 (인물 태그가 많으면 인물이 화면을 차지하고 핵심 대상이 작게 잘려요 — 실제 사고)
       const thingOnly = !!sh.thing && who && !(Array.isArray(sh.others) && sh.others.length);
-      x.tags = { appearance: thingOnly ? '' : String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: thingOnly ? '' : String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), thingOnly ? '1boy, tiny distant figure standing far back, from behind, small in frame' : '', fix && fix.tags].filter(Boolean).join(', ') };
+      x.tags = { appearance: thingOnly ? '' : String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: thingOnly ? '' : String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), thingOnly ? 'wide shot, tiny distant silhouette of a person standing far back in the street, small in frame' : '', fix && fix.tags].filter(Boolean).join(', ') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
