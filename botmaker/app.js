@@ -3944,6 +3944,7 @@ async function playScreen(p, fresh) {
       h('div', { class: 'row', style: { alignItems: 'center', gap: '10px', marginBottom: '4px' } }, h('span', { class: 'grow' }, '한 번에 그릴 장수'),
         h('button', { class: 'btn ill-step', 'aria-label': '줄이기', onclick: step(-1) }, '−'), num, h('button', { class: 'btn ill-step', 'aria-label': '늘리기', onclick: step(1) }, '+')),
       reviewOpt(),
+      proseOpt(),
       h('label', { class: 'chk', style: { margin: '8px 0 4px' } }, h('input', { type: 'checkbox', checked: p.opts.illustMulti !== false, onchange: async (e) => { p.opts.illustMulti = e.target.checked; await playSave(p); } }), ' 두세 명이 함께 나오는 장면은 한 그림에 같이 그리기'),
       h('p', { class: 'hint' }, '1장부터 6장까지예요. 장수가 많을수록 장면의 서로 다른 순간이 더 담기고, 그만큼 시간과 공방 비용이 더 들어요.'),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { c(); illustrate(); } }, '지금 장면 그리기'));
@@ -4216,7 +4217,7 @@ async function playScreen(p, fresh) {
       const ag = st && st.age && st.age.tags ? st.age : null;
       return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${skillFxOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : c.dex ? `\n설정: ${clip(c.dex.ko || c.dex.text, 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
-    const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
+    const j = await ai.chatJson(state.settings, proseOn() ? ai.PLAY_ILLUST_PROSE_SYSTEM : ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
   };
   // 🩹 연출 결과를 그리기 전에 한 번 더 바로잡아요 (실제 사고 두 건: 핵심 대상이 인물 등에 붙어 그려짐 / 인물 없는 그림에 엉뚱한 소녀가 끼어듦)
@@ -4252,6 +4253,8 @@ async function playScreen(p, fresh) {
     return out.join(', ');
   };
   const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
+  // 서술 문장 정리: 영어 문장만, 너무 길면 자르고, 뒤집힘·꺾임 같은 나쁜 자세 말은 걸러요 (실험 기능)
+  const cleanProse = (t) => String(t || '').replace(/[\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((x) => x && /[A-Za-z]{3}/.test(x) && !/upside[- ]?down|bent over|head ?first|headstand/i.test(x)).slice(0, 5).join(' ').slice(0, 600);
   const repairShot = (sh, plainScene, cast) => {
     const hasOthers = Array.isArray(sh.others) && sh.others.length;
     const nm = String(sh.who || '').trim();
@@ -4294,6 +4297,7 @@ async function playScreen(p, fresh) {
       sh[k] = kept.join(', ');
     }
     if (strippedPose && !thing) sh.scene = [sh.scene, 'full body, standing or sitting upright, from side, wide shot, face visible'].filter(Boolean).join(', ');
+    sh.prose = proseOn() ? cleanProse(sh.prose) : '';
     sh.thing = thing;
     return sh;
   };
@@ -4311,6 +4315,11 @@ async function playScreen(p, fresh) {
   // 그림이 나온 뒤 Claude가 그림을 직접 보고 장면 글과 맞는지(사람 수·손에 든 장비·핵심 대상·옷) 점검해요.
   // 어긋나면 이유를 반영해 딱 한 번만 다시 그려요. 글 답은 기다리지 않고, 삽화 쪽 뒤에서만 돌아요. 그림 한 장당 검수 1번(다시 그린 그림까지 최대 2번).
   const shotCtx = new WeakMap(); // 삽화 → { sh, cast, scene } (다시 그릴 때 써요. 저장은 안 해요)
+  // 🧪 실험: 서술형(이름: 외형) 보강. 기본 꺼짐
+  const proseOn = () => { const v = p.opts.illustProse; return v === undefined ? state.settings.illustProse === true : !!v; };
+  const proseOpt = () => h('div', { style: { margin: '4px 0' } },
+    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: proseOn(), onchange: async (e) => { p.opts.illustProse = e.target.checked; state.settings.illustProse = e.target.checked; saveSettings(); await playSave(p); } }), ' 🧪 실험: 서술형 연출 보강 ("이름: 외형" 문장을 태그 뒤에 덧붙여요)'),
+    h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '꺼 두면 지금 방식 그대로예요. 켜면 사람+괴물이 한 몸이 되거나 두 사람이 섞이는 문제가 줄어드는지 시험하는 기능이에요. 그림당 AI 호출 횟수는 같아요.'));
   const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? state.settings.illustReview !== false : !!v; };
   const reviewOpt = () => {
     const box = h('input', { type: 'checkbox', checked: reviewOn(), onchange: async (e) => {
@@ -4655,7 +4664,7 @@ async function playScreen(p, fresh) {
     const n = people.length;
     const boys = chars.filter((c) => /\b1?boy\b|\bmale\b/.test(c.prompt) && !/\b1?girl\b/.test(c.prompt)).length; const girls = chars.filter((c) => /\b1?girl\b|\bfemale\b/.test(c.prompt)).length;
     const headTag = boys + girls === n ? [boys && (boys > 1 ? `${boys}boys` : '1boy'), girls && (girls > 1 ? `${girls}girls` : '1girl')].filter(Boolean).join(', ') : (n === 2 ? '2people' : '3people');
-    const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
+    const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ') + (sh.prose ? '. ' + sh.prose : '');
     const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them', 'same room and same lighting for everyone, one continuous background behind all of them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
     const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, split background, collage, panel border, cutout, white rectangle, bright white doorway, overexposed doorway, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
@@ -4700,7 +4709,7 @@ async function playScreen(p, fresh) {
       x.who = who ? who.name : ''; x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60);
       // 괴물·사물이 핵심이고 인물은 곁다리면: 인물 외형·옷 태그를 빼고 멀리 작게만 둬요 (인물 태그가 많으면 인물이 화면을 차지하고 핵심 대상이 작게 잘려요 — 실제 사고)
       const thingOnly = !!sh.thing && who && !(Array.isArray(sh.others) && sh.others.length);
-      x.tags = { appearance: thingOnly ? '' : String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: thingOnly ? '' : String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), thingOnly ? 'wide shot, tiny distant silhouette of a person standing far back in the street, small in frame' : '', fix && fix.tags].filter(Boolean).join(', ') };
+      x.tags = { appearance: thingOnly ? '' : String(sh.appearance || ageOf(who).tags || lk.appearance || ''), outfit: thingOnly ? '' : String(sh.outfit || ''), scene: [String(sh.focus || '').trim(), String(sh.scene || '').trim(), thingOnly ? 'wide shot, tiny distant silhouette of a person standing far back in the street, small in frame' : '', fix && fix.tags].filter(Boolean).join(', ') + (sh.prose ? '. ' + sh.prose : '') };
       illStage(x, 1, '공방에 그림을 맡기는 중');
       // 대표 그림 참조: 얼굴·분위기를 대표 그림에 맞춰요 (공방이 지원하고, 그 인물의 대표 그림이 있을 때)
       let reference = null;
@@ -5091,6 +5100,7 @@ async function playScreen(p, fresh) {
       h('h3', {}, '🎨 삽화'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } }), ' 답이 올 때마다 자동으로 삽화 그리기 (런팟 공방이 켜져 있을 때만)'),
       reviewOpt(),
+      proseOpt(),
       h('label', { class: 'f' }, '한 번에 그릴 장수'),
       h('select', { onchange: async (e) => { await setIllN(Number(e.target.value)); } }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: illN() === n }, n === 1 ? '1장' : `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),

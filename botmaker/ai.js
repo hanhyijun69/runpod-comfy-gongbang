@@ -727,6 +727,9 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 25) 다인물 배경 이어짐: 두 명 이상이면 모든 사람이 같은 방·같은 조명 안에 있어야 해. 한 사람 뒤만 하얗게 밝은 문·창문·빈 흰 칸이 되지 않게 "same room, same dim lighting, continuous background"를 composition에 쓰고, 문·출입구는 "dark doorway"로(밝은 흰 문 금지). 인물 칸에 white background·simple background 같은 도감 배경 태그는 쓰지 마.`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
+// 🧪 실험: "이름: 외형" 서술형(prose) 보강. 기본은 꺼짐(태그 방식 그대로). 켜면 shot마다 "prose"(영어 문장)를 더 받아 태그 뒤에 덧붙여요.
+export const ILLUST_PROSE_ADDON = `- "prose": (실험) 그림 AI에게 줄 영어 서술 문장 2~4개. 태그를 대신하지 않고 태그 뒤에 덧붙는 보강이야. 규칙: ①인물마다 "이름: 외형·옷·자세·표정" 한 문장씩(예: "Ren: a tall young man with short black hair in a dark coat, kneeling in knee-deep water, gripping the edge of the pool with both hands."). 이름은 장면 글의 이름 그대로 영문 표기(who/others의 순서대로). ②그다음 한 문장으로 공간 관계: 누가 어디에 있고 서로 어떻게 닿는지·떨어져 있는지(예: "A monster stands three meters behind him, separate from his body, its claws not touching him." / "The two people are in the same room, one on each side of an open doorway."). ③사람과 괴물·사물은 항상 "별개의 몸"이라고 분명히 쓰고 닿는 곳만 짚어. ④자세는 구체적으로(upright, from the side 등), 거꾸로·꺾인 자세 금지. ⑤장면 글에 없는 것은 쓰지 마. 짧은 단문으로.
+`;
 export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
 - "who": 그림의 중심 인물 한 명(주어진 인물 목록의 이름 그대로). 인물이 안 나오는 풍경·사물 장면이면 빈 문자열.
 - "appearance": 그 인물의 기본 외형 태그에 "지금 모습"을 반영해 고친 최종 외형 태그. 인물에 "지금 시기의 외형 태그"가 주어졌으면(자라거나 늙은 모습) 그걸 기본으로 쓰고, 어린 시절·젊은 시절 태그를 섞지 마. 영구 변화(perm)·변신(form)과 부딪히는 기본 태그는 빼거나 바꿔(예: 왼팔을 잃었으면 missing left arm 을 넣고, 눈이 기계가 됐으면 눈 색 태그를 고쳐). 얼굴·머리처럼 안 바뀐 것은 기본 태그 그대로 둬.
@@ -766,6 +769,9 @@ ${ILLUST_PITFALLS}
 - 여럿이 나오는 그림에서는 각자의 "outfit"에 그 사람이 하는 동작·자세 태그도 같이 써(예: "kneeling, hands pressed on wound" / "standing guard, fighting stance, raised fists"). 한 사람에 한 동작.
 - "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰. 쓰러진 사람은 "lying on the ground in the middle"처럼 위치도 적어.
 JSON만 답해: {"shots":[{"core":"","subject":"person","who":"","appearance":"","outfit":"","form":"","focus":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":"","negative":"","check":""}]}`;
+// 실험용: 서술형 보강이 들어간 연출 지침 (기본 PLAY_ILLUST_SYSTEM은 그대로)
+export const PLAY_ILLUST_PROSE_SYSTEM = PLAY_ILLUST_SYSTEM.replace('JSON만 답해: {"shots":[{"core"', ILLUST_PROSE_ADDON + 'JSON만 답해: {"shots":[{"prose":"","core"');
+
 
 // 🔍 삽화 자동 검수: 그림을 보고 장면 글과 맞는지 점검 (그림 + 장면 설명을 받아요)
 export const PLAY_REVIEW_SYSTEM = `너는 롤플레이 삽화 검수자야. 첨부된 그림 한 장을 직접 보고, 같이 주어진 "그려야 했던 것"과 맞는지 점검해. 사실만 봐: 그림에 실제로 보이는 것을 세고 비교해.
@@ -888,7 +894,7 @@ export const PLAY_DEX_LOOK_SYSTEM = `너는 롤플레이에 새로 나온 인물
 JSON만 답해: {"ko":"","appearance":"","outfit":""}`;
 
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
-setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
+setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
 setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
