@@ -338,7 +338,7 @@ async function home() {
   $app.replaceChildren(
     h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
     h('main', { class: 'home' },
-      h('button', { class: 'btn primary', style: { width: '100%', padding: '14px', fontSize: '17px', margin: '0 0 12px' }, onclick: () => chatStartSheet(bots) }, '▶ 채팅 시작'),
+      h('button', { class: 'btn primary', style: { width: '100%', padding: '14px', fontSize: '17px', margin: '0 0 12px' }, onclick: () => { if (!bots.length) { toast('먼저 봇이 필요해요. 아래에 어떤 봇인지 적어서 만들어 보세요'); prompt.scrollIntoView({ behavior: 'smooth', block: 'center' }); prompt.focus(); return; } chatStartSheet(bots); } }, '▶ 채팅 시작'),
       h('section', { class: 'hero' },
         h('div', { class: 'hero-t' }, '봇 만들기'),
         genreRow,
@@ -408,10 +408,10 @@ function renderBot() {
     h('header', { class: 'top' },
       h('button', { class: 'btn ghost', onclick: () => home(), 'aria-label': '홈' }, '‹ 홈'),
       h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
-      h('button', { class: 'btn ghost save', onclick: saveOut, 'aria-label': '저장' }, '💾', h('span', { class: 'lbl' }, ' 저장')),
-      h('button', { class: 'btn ghost', onclick: () => testChat(), 'aria-label': '시험 대화' }, '💬', h('span', { class: 'lbl' }, ' 시험')),
+      h('button', { class: 'btn ghost save', onclick: saveOut, 'aria-label': '저장', title: '저장하기 (파일로 내보내기)' }, '💾', h('span', { class: 'lbl' }, ' 저장')),
+      h('button', { class: 'btn ghost', onclick: () => testChat(), 'aria-label': '시험 대화', title: '시험 대화 (AI와 대화해 보기)' }, '💬', h('span', { class: 'lbl' }, ' 시험')),
       h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
-      h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기' }, '⋯'),
+      h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기', title: '더 보기' }, '⋯'),
     ),
     h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items', 'world'].includes(state.view) && probe),
     body,
@@ -974,7 +974,7 @@ const aiPanel = (() => {
       el.className = 'aipanel ' + (bad ? 'bad' : stop ? '' : 'ok');
       el.replaceChildren(h('span', {}, bad ? '⚠️' : stop ? '⏹' : '✅'), h('span', { class: 'aip-t' }, h('b', {}, `${A.task || 'AI 작업'} · ${bad ? '실패' : stop ? '멈춤' : '끝'} (${sec}초)`), h('small', {}, bad ? last.text.replace(/^⚠️\s*/, '') + ' · 눌러서 기록 보기' : '눌러서 기록 보기')), h('button', { class: 'aip-x', title: '닫기', 'aria-label': '닫기', onclick: (e) => { e.stopPropagation(); clearTimeout(hideT); el.hidden = true; } }, '✕'));
       el.hidden = false;
-      if (!bad) hideT = setTimeout(() => { el.hidden = true; }, 4000); // 실패는 ✕로 닫을 때까지 남겨요
+      hideT = setTimeout(() => { el.hidden = true; }, bad ? 12000 : 4000); // 실패는 12초 뒤 알아서 닫혀요 (✕로 먼저 닫아도 돼요)
     }
   };
   ai.activity.listeners.add(draw);
