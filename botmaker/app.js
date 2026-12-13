@@ -459,8 +459,23 @@ function cardView() {
   if (ui.folder !== '*' && ui.folder !== '@person' && ui.folder !== '@none' && !tops.some((g) => g.id === ui.folder)) ui.folder = '*';
   const setUi = (k, v) => { ui[k] = v; saveCardUi(b, ui); redraw(); };
   const persons = nodes.filter((l) => kindOf(l) === 'person');
-  const secTabs = [['all', '전체'], ['info', '봇 정보'], ['greet', '첫 메시지'], ['lore', `로어북 ${nodes.length}`], ['img', `그림 ${b.images.length}`], ['more', '더 보기']];
-  const show = (k) => ui.sec === 'all' || ui.sec === k;
+  // 분야 칩: 인물 · 몬스터 · 장소 · 세력 (있을 때만) + 기타(봇 정보·첫 메시지·설정 항목·그림 …)
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const ancestors = (l) => { const out = []; let id = parentOf(l); for (let k = 0; id && k < 20; k++) { const g = groupById.get(id); if (!g) break; out.push(g); id = g.parent; } return out; };
+  const catOf = (l) => {
+    const anc = ancestors(l); const c = plain(l.content || '');
+    if (anc.some((g) => /몬스터|괴수|잔형|각인체/.test(g.name)) || (/^등급\s*[:：]/m.test(c) && /^(약점|습성)\s*[:：]/m.test(c))) return 'monster';
+    if (extOf(l).gongbang_faction || anc.some((g) => g.kind === 'aff')) return 'faction';
+    if (kindOf(l) === 'place' || extOf(l).da_place) return 'place';
+    if (kindOf(l) === 'person') return 'person';
+    return 'etc';
+  };
+  const catList = { person: [], monster: [], place: [], faction: [], etc: [] };
+  for (const l of nodes) { if (!l.name || Object.keys(extOf(l)).some((k) => /^(da_rule|da_gauge|da_gimmick|da_blocks)$|^gongbang_.*_rule$/.test(k))) { catList.etc.push(l); continue; } catList[catOf(l)].push(l); }
+  const CATS = [['person', '👤 인물'], ['monster', '👾 몬스터'], ['place', '📍 장소'], ['faction', '🏛 세력']].filter(([k]) => k === 'person' || catList[k].length);
+  if (!CATS.some(([k]) => k === ui.sec) && ui.sec !== 'etc') ui.sec = 'person';
+  const show = (k) => ui.sec === 'etc';
+  const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
   const q = (ui.q || '').trim().toLowerCase();
   const hit = (l) => (l.name + ' ' + (l.keys || []).join(' ') + ' ' + plain(l.content || '')).toLowerCase().includes(q);
   const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? h('img', { src: blobUrl(pic), alt: '' }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
@@ -472,28 +487,37 @@ function cardView() {
     return [...tops.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)), (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)];
   };
   const search = h('input', { type: 'search', class: 'csearch', value: ui.q || '', placeholder: '🔍 로어북에서 찾기 (이름·키·내용)', oninput: (e) => { ui.q = e.target.value; clearTimeout(search._t); search._t = setTimeout(() => { const pos = e.target.selectionStart; redraw(); const el = document.querySelector('.csearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, 250); } });
+  const catBody = (k) => {
+    const xs = catList[k]; const names = [...new Set(xs.map(topNameOf))];
+    const tiles = (arr) => h('div', { class: 'ptiles' }, arr.map(faceTile));
+    return h('div', {},
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => loreSheet(null) }, '+ 추가'), h('button', { class: 'btn small ai', onclick: () => aiPrefill(`${(CATS.find((c) => c[0] === k) || ['', '항목'])[1].replace(/^\S+\s/, '')} 몇 명 더 만들어 줘: `) }, '✨ AI로 더 만들기')),
+      !xs.length ? h('div', { class: 'hint' }, '아직 없어요. + 추가로 만들어 보세요') : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs));
+  };
   const folderChips = h('div', { class: 'cchips' },
     [['*', '모두', nodes.length], ['@person', '👤 인물', persons.length], ...tops.map((g) => [g.id, g.name, total(g)]), ...(groups.length && byGroup.get(null).length ? [['@none', '묶음 없음', byGroup.get(null).length]] : [])]
       .map(([k, label, n]) => h('button', { class: 'cchip' + (ui.folder === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('folder', k); } }, label, h('small', {}, ` ${n}`))));
   return h('div', { class: 'cards' },
-    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, secTabs.map(([k, label]) => h('button', { class: 'cchip' + (ui.sec === k ? ' on' : ''), onclick: () => setUi('sec', k) }, label))))),
-    show('info') && sec('봇 정보', null,
+    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
+    h('div', { class: 'csearch-wrap' }, search),
+    q ? h('div', {}, h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${nodes.filter(hit).length}`), h('div', { class: 'ptiles' }, nodes.filter(hit).map(faceTile))) : ui.sec !== 'etc' ? catBody(ui.sec) : '',
+    !q && show('info') && sec('봇 정보', null,
       h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '12px' } },
         h('div', { class: 'avatar', onclick: () => imagesSheet() }, icon ? h('img', { src: blobUrl(icon), alt: '' }) : '그림'),
         h('div', { class: 'grow' }, fcard('description', '설명'))),
       fcard('personality', '성격 요약'), fcard('scenario', '상황 설정'),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => lookSheet(null) }, '🎨 외형·의상 · 공방에서 그리기'))),
-    show('greet') && sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
+    !q && show('greet') && sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small ai', onclick: greetingsGenSheet }, '✨ 여러 개 뽑기')),
       fcard('first_mes', '첫 메시지'),
       b.alternate_greetings.map((g, i) => h('div', { class: 'fcard', onclick: () => greetingSheet(i) }, h('div', { class: 'fl' }, `다른 첫 메시지 ${i + 1}`), h('div', { class: 'fv' + (g ? '' : ' none') }, g ? clip(g, 120) : '비어 있어요')))),
-    show('lore') && sec(`로어북 ${nodes.length}`, () => loreSheet(null),
-      search, folderChips,
+    !q && show('lore') && h('details', { class: 'wk-gallery etc-lore' }, h('summary', {}, `📚 전체 로어북 ${nodes.length} (묶음별 보기·고치기)`), sec('로어북', () => loreSheet(null),
+      folderChips,
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small primary', onclick: profilesSheet }, '👥 프로필'), h('button', { class: 'btn small', onclick: () => newGroup() }, '+ 묶음'), h('button', { class: 'btn small ai', onclick: () => aiPrefill('로어북 항목 몇 개 더 만들어 줘: ') }, '✨ AI로 항목'), h('button', { class: 'btn small', onclick: loreCheckSheet }, '🔍 점검'), (() => { const r = tokenReport(b); const t = r.baseTok + r.alwaysTok; return h('button', { class: 'btn small' + (t > TOK.always ? ' warnb' : ''), onclick: tokenSheet }, `🧮 ${t > TOK.always ? '⚠️ ' : ''}약 ${t.toLocaleString()}토큰`); })()),
-      loreBody()),
-    show('img') && sec(`그림 ${b.images.length}`, () => addImages(),
+      loreBody())),
+    !q && show('img') && sec(`그림 ${b.images.length}`, () => addImages(),
       h('div', { class: 'thumbs', onclick: () => imagesSheet() }, b.images.length ? b.images.slice(0, 8).map((im) => h('img', { src: blobUrl(im), alt: im.name })) : h('div', { class: 'hint' }, '대표 그림·감정 그림을 넣어요'))),
-    show('more') && sec('더 보기', null,
+    !q && show('more') && sec('더 보기', null,
       fcard('mes_example', '대화 예시'), fcard('system_prompt', '시스템 프롬프트'), fcard('post_history_instructions', '마지막 지시'),
       fcard('creator_notes', '제작자 메모 (봇 소개)'),
       h('div', { class: 'fcard', onclick: () => tagsSheet() }, h('div', { class: 'fl' }, '태그 · 제작자 · 버전'), h('div', { class: 'fv' }, [b.tags.join(', ') || '태그 없음', b.creator, b.character_version].filter(Boolean).join(' · ')))),

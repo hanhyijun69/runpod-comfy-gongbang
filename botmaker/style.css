@@ -870,3 +870,9 @@ button.vs-x { cursor: pointer; border: 1px dashed #8886; border-radius: 10px; }
 @media (min-width: 760px) {
   .wk-info { float: right; width: 290px; margin: 0 0 12px 18px; }
 }
+
+.csearch-wrap { margin: 8px 0; }
+.csearch-wrap .csearch { width: 100%; }
+.ptiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.ptile img, .ptile .ph { width: 100%; max-width: 96px; height: auto; aspect-ratio: 3 / 4; object-position: top; }
+.etc-lore { margin: 10px 0; }
