@@ -4242,7 +4242,7 @@ async function playScreen(p, fresh) {
       h('label', { class: 'chk' }, box, ' 🔍 삽화 자동 검수 (퀄리티 ↑, 그림당 약 10~25초 더, 어긋나면 한 번 다시 그려요)'),
       h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '그림이 나오면 Claude가 그림을 보고 장면과 맞는지 확인해요(사람 수·손에 든 장비·핵심 대상·옷). 글 답은 안 기다려요. 그림당 AI 호출이 1번(다시 그리면 2번) 더 들어요. 내 구독(Claude Code) 연결과 새 연결 프로그램이 필요해요.'));
   };
-  let visionMemo = null;
+  let visionMemo = null; let oldRelayNoted = false;
   const visionOk = async (fresh) => {
     if (!fresh && visionMemo && (visionMemo.r.ok || Date.now() - visionMemo.t < 60000)) return visionMemo.r;
     const r = await ai.visionCheck(state.settings); visionMemo = { r, t: Date.now() }; return r;
@@ -4286,7 +4286,7 @@ async function playScreen(p, fresh) {
     const ctx = shotCtx.get(x); if (!ctx || x.duel || x.cancel) return;
     const redo = !!x.redoOf;
     const v = await visionOk();
-    if (!v.ok) { x.review = { state: 'skip', why: v.why }; plog('🔍 검수 건너뜀: ' + v.why); if (host.isConnected) { rvRefresh(x); await playSave(p); } return; }
+    if (!v.ok) { x.review = { state: 'skip', why: v.why }; if (!v.old || !oldRelayNoted) { if (v.old) oldRelayNoted = true; plog('🔍 검수 건너뜀: ' + v.why + (v.old ? ' (이 안내는 한 번만 보여요)' : '')); } if (host.isConnected) { rvRefresh(x); await playSave(p); } return; }
     x.review = { state: 'check' }; rvRefresh(x); status();
     plog(`🔍 그림 검수 중${x.caption ? ` — ${x.caption}` : ''}${redo ? ' (다시 그린 그림)' : ''}`);
     const t0 = Date.now();
