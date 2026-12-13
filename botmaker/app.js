@@ -3039,7 +3039,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && battleOutfits(extOf(l).gongbang_look).length).map((l) => `- ${l.name}: ${battleOutfits(extOf(l).gongbang_look).map((o) => `[${o.name}] ${o.tags}`).join(' / ')}`); return f.length ? `전투·변신 때 모습이 정해진 인물 (그 인물이 전투·변신 중이면 looks의 form에 이 모습을 적고, 끝나면 form을 비워):\n${f.join('\n')}` : ''; })(),
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
-    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔):\n${f.join('\n')}` : ''; })(),
+    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}${stagesOf(l).length ? ` · 정해 둔 시기: ${stagesOf(l).map((x) => `${x.label}(${[x.age, x.when].filter(Boolean).join(', ')})`).join(' / ')}` : ''}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔. 이야기가 '정해 둔 시기'에 닿으면 ageName을 그 시기 이름 그대로 써):\n${f.join('\n')}` : ''; })(),
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
@@ -4277,9 +4277,13 @@ async function playScreen(p, fresh) {
   };
   const agePending = new Map(), ageFail = new Map();
   // 그 인물의 지금 시기 얼굴({id, blob})을 돌려줘요. 없으면 그려요(공방이 켜져 있을 때만). 못 그리면 null → 원래 대표 그림을 써요
+  // 이야기 속 시기가 카드에 정해 둔 ⏳ 시기와 같으면(이름·나이로 맞춰요) 그 시기의 그림·태그를 써요
+  const cardStageOf = (who, a) => { if (!who || !who.t || !a || !a.label) return null; const n = normName(a.label); return stagesOf(who.t).find((x) => normName(x.label) === n || (x.age && normName(x.age) === n)) || null; };
   const ensureAge = (who) => {
     const a = ageOf(who);
     if (!a.tags) return Promise.resolve(null);
+    const cs = cardStageOf(who, a);
+    if (cs) { const sp = stagePics(b, who.t, cs); if (sp.face) return Promise.resolve({ id: 'stage-' + sp.face.id, blob: sp.face.blob }); }
     if (a.img) return ageBlob(a.img).then((blob) => (blob ? { id: a.img, blob } : null));
     const key = who.name + '|' + (a.label || '') + '|' + a.tags;
     if (agePending.has(key)) return agePending.get(key);
@@ -4291,7 +4295,7 @@ async function playScreen(p, fresh) {
         const st = (p.mem.looks || {})[who.name] || {};
         // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
         // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
-        const aged = a.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
+        const aged = (cs && cs.tags ? cs.tags : a.tags).split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
         const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
         const jid = r.id || (r.job && r.job.id);
         if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
@@ -4306,6 +4310,13 @@ async function playScreen(p, fresh) {
             if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + id, blob).catch((e) => console.warn('시기 그림 올리기 실패', e));
             const cur = ageOf(who);
             if (cur.tags === a.tags) { cur.img = id; await playSave(p); }
+            // 카드의 ⏳ 시기 그림이 아직 없었으면 봇에도 넣어요 → 카드에서도 이 시기 얼굴이 보여요
+            if (cs && who.t && !stagePics(b, who.t, cs).face) {
+              const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+              b.images.push({ id: crypto.randomUUID(), kind: 'other', name: `${who.name}_${cs.label}_얼굴`, ext, blob, who: who.name, main: false, era: '', stage: cs.id, outfit: cs.label, shot: 'face' });
+              touch();
+              plog(`⏳ ${who.name} 카드의 "${cs.label}" 시기 그림으로도 넣었어요`);
+            }
             plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습 완성. 이제 삽화가 이 모습을 따라가요`);
             if (host.isConnected) status();
             return { id, blob };
