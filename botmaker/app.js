@@ -3540,7 +3540,7 @@ async function playScreen(p, fresh) {
     c = sheet('📦 도감',
       h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${t.list.length}개 · 이 이야기에서 생긴 것 ${t.list.filter(mine).length}개. 누르면 고칠 수 있어요.`),
       h('label', { class: 'chk', style: { margin: '0 0 10px' } }, auto, ' 이야기에 나온 새 아이템·장비·스킬을 알아서 도감에 넣기'),
-      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { c(); itemSheet(b, it, () => { it.edited = true; touch(); playItemsSheet(); }); } },
+      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { c(); itemWiki(b, it, { after: () => { it.edited = true; touch(); playItemsSheet(); }, backFn: () => playItemsSheet(), backName: '도감' }); } },
         h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
         mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it.fromWhen ? ' · ' + it.fromWhen : ''}`) : '',
         h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
@@ -6348,7 +6348,7 @@ function itemWiki(b, it, opts = {}) {
     opts.backFn ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); opts.backFn(); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
     h('div', { class: 'wk-wrap' }, info, h('article', { class: 'wk-art' }, h('div', { class: 'wk-title' }, h('h1', {}, it.name), h('span', { class: 'tag' }, itemType(it))), body)),
     h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
-      h('button', { class: 'btn grow', onclick: () => { close(); itemSheet(b, it, redraw); } }, '✎ 고치기')));
+      h('button', { class: 'btn grow', onclick: () => { close(); itemSheet(b, it, opts.after || redraw); } }, '✎ 고치기')));
   closeFn = close;
   document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall', 'wiki');
   return close;
@@ -6394,7 +6394,7 @@ function itemsView() {
     shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemWiki(b, it) },
       h('div', { class: 'row' }, itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { fallback: isSkill(it) ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
       h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
-      (it.origin || (it.history || []).length) && h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')),
+      (it.origin || (it.history || []).length) ? h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')) : '',
       it.effect && h('div', {}, it.effect),
       it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
       : h('p', { class: 'hint' }, t.list.length ? '여기엔 아직 없어요.' : '아이템·장비·스킬을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요.'),
