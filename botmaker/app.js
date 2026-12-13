@@ -716,6 +716,19 @@ function wikiRadar(vals) {
   vals.forEach((v, i) => { const [x, y] = pt(i, R + 13); svg.append(mk('text', { x, y: y + 3, 'text-anchor': 'middle', class: 'wk-rl' }, v.label)); });
   return svg;
 }
+// 한 덩어리 능력 글 → 카드 여러 장 (아이콘은 이름·묶음으로 정해요)
+const ABIL_CAT = [[/몸으로 싸우는/, 'fist'], [/몸이 달라지는/, 'fist'], [/바깥에 힘/, 'thunder'], [/부르는/, 'summon'], [/막는/, 'shield'], [/보는/, 'eye'], [/다루는/, 'chain'], [/베는/, 'blade'], [/그리는/, 'mark']];
+function abilSplit(v) {
+  const t = String(v || '').trim();
+  if (/^없음/.test(t)) return [{ k: '능력 없음', d: t.replace(/^없음[.\s]*(대신\s*)?/, '').trim() || '아직 알려진 능력이 없어요', kind: 'star', none: true }];
+  const out = []; const re = /\[([^\]]+)\]\s*([^\[]*)/g; let m;
+  while ((m = re.exec(t))) {
+    const tag = m[1].trim(), d = m[2].trim();
+    if (/쪽/.test(tag)) { const hit = ABIL_CAT.find(([r]) => r.test(tag)); out.push({ k: tag, d, kind: hit ? hit[1] : abilKind('', d) }); }
+    else out.push({ k: tag, d, kind: abilKind(tag, d) });
+  }
+  return out.length ? out : [{ k: '능력', d: t, kind: abilKind('', t) }];
+}
 function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const parsed = wikiParse(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'));
   let closeFn = () => {};
@@ -763,7 +776,13 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   // 본문 구역
   const secs = [];
   const taken = new Set([...usedInfo]);
-  const abil = (e) => h('div', { class: 'wk-abil' },
+  // 능력 글이 한 덩어리뿐이어도 카드로: "[몸이 달라지는 쪽] …" · "[저울] … [붉은 눈] …" · "없음. 대신 …"
+  const abilFallback = (e) => {
+    if ((e.subs || []).length || !e.v) return null;
+    const cards = abilSplit(e.v);
+    return h('div', { class: 'wk-abil' }, h('div', { class: 'wk-cards' + (cards.length === 1 ? ' one' : '') }, cards.map((c) => h('div', { class: 'wk-ac' + (c.none ? ' none' : '') }, abilIcon(c.k, c.d, { kind: c.kind }), h('div', {}, h('b', {}, c.k), c.d ? h('div', {}, link(c.d)) : '')))));
+  };
+  const abil = (e) => abilFallback(e) || h('div', { class: 'wk-abil' },
     e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
     e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
   const kvBlock = (e) => {
