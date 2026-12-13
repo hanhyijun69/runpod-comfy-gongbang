@@ -261,6 +261,7 @@ export const ERA_LOOK_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그
 // ---------- 장소 ----------
 export function placeRuleText(names, withEra) {
   return [
+    '@@unrecursive', // 장소 이름을 늘어놓은 글이라, 이 글이 장소 설정(부산·교토…)을 줄줄이 깨우지 않게 해요
     '[장소 표시 규칙]',
     `이 이야기의 주요 장소: ${names.join(', ')}.`,
     `- 장면이 위 장소 중 하나에서 벌어지면 답변 맨 마지막 줄에 [장소: 장소이름] 을 적는다.${withEra ? ' 시기 표시와 같은 줄에 적는다. 예: [시기: ' + '…] [장소: ' + names[0] + ']' : ' 예: [장소: ' + names[0] + ']'}`,
