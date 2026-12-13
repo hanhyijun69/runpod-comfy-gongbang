@@ -670,7 +670,8 @@ function wikiParse(text) {
     if (/^\[티어·자동\]/.test(line)) continue;
     if (inRel) { const m = line.match(/^-\s*([^:：]+)[:：]\s*(.*)$/); if (m) out.rels.push({ name: m[1].trim(), text: m[2].trim() }); continue; }
     if (/^\(작가 전용\)/.test(line)) { out.author.push({ k: '작가 전용', v: line.replace(/^\(작가 전용\)\s*/, '') }); continue; }
-    const bullet = line.match(/^-\s*([^:：]{1,24})[:：]\s*(.+)$/);
+    // 하위 항목: "- 이름: 설명", "① 이름: 설명", "· 이름: 설명", 그리고 들여쓴 "대가: …" 줄
+    const bullet = line.match(/^(?:[-•·]|[①-⑳]|\d{1,2}[.)])\s*([^:：]{1,28})[:：]\s*(.+)$/) || (/^\s+\S/.test(raw) ? line.match(/^([가-힣A-Za-z·\s]{1,12})[:：]\s*(.+)$/) : null);
     if (bullet && last) { last.subs.push({ k: bullet[1].trim(), v: bullet[2].trim() }); continue; }
     const kv = line.match(/^([가-힣A-Za-z·\s]{1,12})\s*[:：]\s*(.*)$/);
     if (kv) { const k = kv[1].trim(); if (k === '앞으로') { out.author.push({ k: '앞으로', v: kv[2] }); last = null; continue; } if (k === '이름') { last = null; continue; } last = { k, v: kv[2].trim(), subs: [] }; out.kv.push(last); continue; }
@@ -717,6 +718,7 @@ function wikiRadar(vals) {
   return svg;
 }
 // 한 덩어리 능력 글 → 카드 여러 장 (아이콘은 이름·묶음으로 정해요)
+const SUB_NOTE = /^(대가|약점|제약|한계|부작용)$/;
 const ABIL_CAT = [[/몸으로 싸우는/, 'fist'], [/몸이 달라지는/, 'fist'], [/바깥에 힘/, 'thunder'], [/부르는/, 'summon'], [/막는/, 'shield'], [/보는/, 'eye'], [/다루는/, 'chain'], [/베는/, 'blade'], [/그리는/, 'mark']];
 function abilSplit(v) {
   const t = String(v || '').trim();
@@ -784,7 +786,8 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   };
   const abil = (e) => abilFallback(e) || h('div', { class: 'wk-abil' },
     e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
-    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
+    e.subs.filter((s) => SUB_NOTE.test(s.k)).map((s) => h('div', { class: 'wk-call ' + (/약점|한계/.test(s.k) ? 'weak' : 'danger') }, h('b', {}, (/약점|한계/.test(s.k) ? '⚠ ' : '☠ ') + s.k), h('div', {}, link(s.v)))),
+    e.subs.filter((s) => !SUB_NOTE.test(s.k)).length ? h('div', { class: 'wk-cards' }, e.subs.filter((s) => !SUB_NOTE.test(s.k)).map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
   const kvBlock = (e) => {
     if (e.k === '약점') return h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 약점'), h('div', {}, link(e.v)));
     if (e.k === '위험도') return h('div', { class: 'wk-call danger' }, h('b', {}, '☠ 위험도'), h('div', {}, link(e.v)));
