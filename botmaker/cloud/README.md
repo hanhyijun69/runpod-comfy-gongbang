@@ -50,7 +50,7 @@ select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
 런팟 API 키는 앱의 "⚡ 공방 켜기·끄기 → 키 저장"으로 한 번 넣으면 `botmaker_runpod` 표(앱·anon 은 못 읽음)에 들어가요.
 
 켜기를 누르면:
-1. 같은 볼륨(`8m12ykcgut`)을 쓰는 팟이 이미 켜져 있으면 그 주소로 맞추기만 해요.
+1. 같은 볼륨(`4vg9v9t22e`)을 쓰는 팟이 이미 켜져 있으면 그 주소로 맞추기만 해요.
 2. 지금 팟(`gongbangUrl`) → 예전 팟(최근 3개) 순서로 `start` 를 시도해요.
 3. 다 자리가 없으면 가장 최근 팟 모양 그대로 새 팟 `comfy-gongbang-N` 을 만들어요 (4090 → RTX PRO 4500 Blackwell, 시간당 $1 넘으면 취소).
    `dataCenterId` 는 넣지 않고(볼륨이 정해요), 비밀번호는 늘 런팟 비밀 `{{ RUNPOD_SECRET_gongbang_password }}`.

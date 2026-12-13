@@ -34,7 +34,8 @@ step() { echo; echo "==== [$(date +%H:%M:%S)] $* ===="; }
 die()  { echo "[오류] $*"; echo "로그: $LOG_DIR"; sleep infinity; }  # Pod 가 재시작 루프에 빠지지 않게 멈춰 둔다
 
 # 볼륨에 두어야 Pod 를 새로 만들어도 Python/패키지가 남는다
-export UV_CACHE_DIR="$WS/.cache/uv"
+# 캐시는 복사 모드라 다시 안 써도 돼서(33GB까지 커짐) 볼륨 대신 Pod 임시 디스크에 둔다
+export UV_CACHE_DIR="${UV_CACHE_DIR_OVERRIDE:-/tmp/uv-cache}"
 export UV_PYTHON_INSTALL_DIR="$WS/.uv/python"
 export UV_LINK_MODE=copy
 export HF_HOME="$WS/.cache/huggingface"
