@@ -60,6 +60,14 @@ select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
 Claude 가 직접 쓸 때(앱 대신): 이 함수에 `{"k":"<코드>","action":"start"}` 를 POST 하면 같은 일이 일어나요.
 고친 뒤 다시 올리기: 같은 이름으로 `deploy_edge_function` (verify_jwt=false). 시험: `/tmp` 에 index.ts 를 .mjs 로 복사해 fetch 를 흉내 내서 돌려요.
 
+## ▶ 플레이 이야기 증분 저장 (`bm_play_patch`)
+
+앱은 이야기를 올릴 때 매번 통째로 보내지 않고, 마지막으로 올린 모습의 지문(해시 나무, 기기 kv `playSent:<이야기 id>`)과 비교해 **바뀐 곳만** 보내요.
+- 고치기 목록: `{p:[경로], v:값}` 넣기 · `{p, d:1}` 키 지우기 · `{p, n:새 길이, add:[...]}` 배열 자르고 뒤에 붙이기(새 메시지, 되돌리기).
+- 서버는 `updated` 가 그 기기가 마지막으로 올린 값(`p_base`)과 **똑같을 때만** 고쳐요. 다른 기기·Claude·백업 되살리기가 그 사이에 바꿨으면 `false` → 앱이 예전처럼 전체(`bm_play_put`)를 올려요. 경로가 없거나 범위를 벗어나면 아무것도 안 바꾸고 `false`.
+- 혹시 모를 어긋남 대비로 150번마다 또는 6시간마다 한 번은 전체를 올려요. 클라우드에서 받은 이야기는 받은 모습을 기준으로 적어 둬서 바로 조금씩 보내요.
+- 저장되는 모양(`botmaker_plays.data`)은 그대로라 받기·목록·백업·MCP 모두 바뀐 게 없어요. 시험: `/tmp` 에 cloud.js 를 .mjs 로 복사해 `playTree/playDiff/playApply/playPush` 를 가짜 rpc 로 돌려요.
+
 ## 🛟 자동 백업 (매일 새벽 3시 KST)
 
 수파베이스 `pg_cron` 작업 `gongbang-daily-backup`(UTC 18:00)이 `backup.take_snapshot()` 을 돌려요.

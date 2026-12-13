@@ -2410,10 +2410,13 @@ async function playRemove(p) {
   await db.setKv(playKey(p.id), null);
   await db.setKv(playsKey(p.botId), (await playList(p.botId)).filter((x) => x.id !== p.id));
   playPending.delete(p.id);
+  cloud.playForget(db, p.id).catch(() => {});
   if (cloud.configured(state.settings)) cloud.playDelete(state.settings, p.id).catch((e) => cloudMark('bad', e.message));
 }
 // ☁️ 이야기도 클라우드로: 어느 기기에서든 같은 이야기를 이어 해요 (나중에 저장한 쪽이 이겨요)
 const playPending = new Set();
+// 이번에 연 뒤로 이야기 올리기에 쓴 양 (콘솔에서 playSent 로 봐요): bytes = 실제로 보낸 양, full = 통째로 보냈다면 들었을 양
+const playSent = { n: 0, bytes: 0, full: 0 }; window.playSent = playSent;
 let playPushTimer, playPushing = false;
 function playPushSoon(id, ms = 6000) {
   if (!cloud.configured(state.settings)) return;
@@ -2429,7 +2432,7 @@ async function playFlush() {
       playPending.delete(id);
       const p = await db.getKv(playKey(id));
       if (!p) continue;
-      try { await cloud.playPut(state.settings, { ...p, mem: { ...p.mem, prev: null } }); cloudMark('ok'); }
+      try { const r = await cloud.playPush(state.settings, db, { ...p, mem: { ...p.mem, prev: null } }); playSent.n++; playSent.bytes += r.bytes || 0; playSent.full += r.full || r.bytes || 0; playSent[r.mode] = (playSent[r.mode] || 0) + 1; cloudMark('ok'); }
       catch (e) { playPending.add(id); cloudMark('bad', e.message); throw e; }
     }
   } catch (e) { console.warn('이야기 올리기 실패', e); }
@@ -2463,7 +2466,7 @@ async function playLoad(x) {
   if (cloud.configured(state.settings) && (!p || x.cloud || (p.updated || 0) < x.updated)) {
     try {
       const g = await cloud.playGet(state.settings, x.id);
-      if (g && g.data && g.data.id && (!p || (p.updated || 0) < g.updated)) { p = g.data; p.updated = g.updated; await playSave(p, true); }
+      if (g && g.data && g.data.id && (!p || (p.updated || 0) < g.updated)) { await cloud.playSeen(db, x.id, g.data, g.updated); p = g.data; p.updated = g.updated; await playSave(p, true); }
     } catch (e) { if (!p) throw e; toast('클라우드에서 최신 이야기를 못 받았어요. 이 기기에 있던 것으로 열어요', 6000); }
   }
   return p;
