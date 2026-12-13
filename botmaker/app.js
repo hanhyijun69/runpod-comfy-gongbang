@@ -213,15 +213,27 @@ function cloudPushSoon(id) {
 async function cloudFlush() {
   if (cloudBusy) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 1500); return; }
   cloudBusy = true;
+  let again = false;
   try {
     for (const id of [...cloudPending]) {
       cloudPending.delete(id);
       const b = await db.getBot(id);
-      if (b) await cloud.push(state.settings, db, b);
+      if (!b) continue;
+      const res = await cloud.push(state.settings, db, b);
+      if (res.stale) again = true; // 클라우드가 더 새것 → 올리지 않고 받아요
+      if (res.merged) {
+        // 열어 둔 사이 Claude·다른 기기가 고친 내용과 합쳤어요. 화면의 봇도 합친 것으로 바꿔요 (안 바꾸면 다음 저장 때 옛 모습으로 되돌아가요)
+        if (state.bot && state.bot.id === id) {
+          if ((state.bot.updated || 0) > (b.updated || 0)) { await db.putBot(state.bot); cloudPending.add(id); again = true; } // 합치는 사이 또 고쳤으면 한 번 더 합쳐요
+          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; if (!document.querySelector('.playpage')) renderBot(); } }
+        }
+        toast('☁️ 다른 곳에서 고친 내용과 합쳤어요', 4000);
+      }
     }
     cloudMark('ok');
   } catch (e) { cloudMark('bad', e.message); }
   cloudBusy = false;
+  if (again) { if (cloudPending.size) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 300); } else cloudSync(); }
 }
 let cloudState = { st: '', msg: '', at: 0 };
 function cloudMark(st, msg = '') { cloudState = { st, msg, at: Date.now() }; }
@@ -248,7 +260,7 @@ async function cloudSync(quiet = true) {
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
-    if (r.pulled.length) toast(`☁️ ${r.pulled.map((x) => `"${x.name || '봇'}"`).join(', ')} ${r.pulled.every((x) => x.heal) ? '빠진 그림을 다시' : r.pulled.some((x) => x.by === 'claude') ? 'Claude가 고친 내용을' : '새 내용을'} 받았어요`, 5000);
+    if (r.pulled.length) toast(`☁️ ${r.pulled.map((x) => `"${x.name || '봇'}"`).join(', ')} ${r.pulled.every((x) => x.heal) ? '빠진 그림을 다시' : r.pulled.every((x) => x.merged) ? '다른 곳에서 고친 내용과 합쳐서' : r.pulled.some((x) => x.by === 'claude') ? 'Claude가 고친 내용을' : '새 내용을'} 받았어요`, 5000);
     else if (!quiet) toast(`☁️ 맞췄어요${r.pushed ? ` (올린 봇 ${r.pushed}개)` : ''}`);
   } catch (e) { cloudMark('bad', e.message); if (!quiet) toast(e.message, 6000); }
   cloudBusy = false;

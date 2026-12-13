@@ -15,8 +15,10 @@ create table if not exists public.botmaker_blobs (
   type text not null default '',
   size bigint not null default 0,
   b64 text not null,
+  put_at timestamptz not null default now(),
   primary key (bot_id, key)
 );
+alter table public.botmaker_blobs add column if not exists put_at timestamptz not null default now();
 alter table public.botmaker_secret enable row level security;
 alter table public.botmaker_bots enable row level security;
 alter table public.botmaker_blobs enable row level security;
@@ -72,16 +74,17 @@ create or replace function public.bm_blob_put(p_code text, p_id text, p_key text
 language plpgsql security definer set search_path = public as $$
 begin
   if not bm_ok(p_code) then raise exception 'bad code'; end if;
-  insert into botmaker_blobs (bot_id, key, type, size, b64) values (p_id, p_key, p_type, p_size, p_b64)
-  on conflict (bot_id, key) do update set type = excluded.type, size = excluded.size, b64 = excluded.b64;
+  insert into botmaker_blobs (bot_id, key, type, size, b64, put_at) values (p_id, p_key, p_type, p_size, p_b64, now())
+  on conflict (bot_id, key) do update set type = excluded.type, size = excluded.size, b64 = excluded.b64, put_at = now();
 end $$;
 
--- 안 쓰는 그림 정리(앱이 지금 가진 키만 남겨요)
+-- 안 쓰는 그림 정리(앱이 지금 가진 키만 남겨요). 올라온 지 30분이 안 된 그림은 안 지워요:
+-- Claude·다른 기기가 그림을 먼저 올리고 봇 글을 나중에 고치는 사이에 지워지지 않게.
 create or replace function public.bm_blob_keep(p_code text, p_id text, p_keys text[]) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not bm_ok(p_code) then raise exception 'bad code'; end if;
-  delete from botmaker_blobs where bot_id = p_id and not (key = any(p_keys));
+  delete from botmaker_blobs where bot_id = p_id and not (key = any(p_keys)) and put_at < now() - interval '30 minutes';
 end $$;
 
 revoke all on function public.bm_ok(text) from public, anon, authenticated;
