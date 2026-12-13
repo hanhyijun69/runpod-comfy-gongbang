@@ -4406,6 +4406,11 @@ function syncTierLore(b) {
   }
 }
 const tierUi = { crit: 0, group: '*' };
+// 내려도 지금 기준 이름·설명이 위 탭줄 바로 밑에 붙어 있게
+function stickUnderBar(el) {
+  requestAnimationFrame(() => { const sb = document.querySelector('.subbar'); if (sb) el.style.top = Math.round(sb.getBoundingClientRect().bottom) + 'px'; });
+  return el;
+}
 function tierView() {
   const b = state.bot;
   const t = tiersOf(b);
@@ -4474,6 +4479,8 @@ function tierView() {
     const close = sheet('기준·줄 고치기',
       h('label', { class: 'f' }, '무엇으로 나눌까요'),
       h('input', { type: 'text', value: c.title, placeholder: '강함 / 전투력 / 위험도 / 인기 …', oninput: (e) => { c.title = e.target.value.trim() || '강함'; save(); } }),
+      h('label', { class: 'f' }, '무엇을 재나요 (한 줄 설명)'),
+      h('textarea', { rows: 2, placeholder: '예: 마음먹고 싸우면 피해가 어디까지 번지나', oninput: (e) => { const v = e.target.value.trim(); if (v) c.desc = v; else delete c.desc; save(); } }, c.desc || ''),
       h('label', { class: 'f' }, '줄 (위가 높음)'), list,
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn small', onclick: () => { c.rows.push({ name: `${c.rows.length + 1}`, color: TIER_MORE_COLORS[c.rows.length % TIER_MORE_COLORS.length] }); save(); draw(); } }, '+ 줄'),
@@ -4549,7 +4556,8 @@ function tierView() {
     t.groups.length > 0 && h('div', { class: 'seg tgroups' },
       [['*', '전체', allCast.length], ...t.groups.map((g) => [g.name, g.name, allCast.filter((n) => tierGroupOf(b, n) === g.name).length])].map(([k, label, cnt]) =>
         h('button', { class: tierUi.group === k ? 'on' : '', onclick: () => { tierUi.group = k; redraw(); } }, label, h('small', {}, ` ${cnt}`)))),
-    h('div', { class: 'ttitle' }, `🏆 ${c.title}`),
+    stickUnderBar(h('div', { class: 'thead' }, h('div', { class: 'ttitle' }, `🏆 ${c.title}`),
+      h('div', { class: 'tdesc' + (c.desc ? '' : ' none'), onclick: rowSheet }, c.desc || '이 기준이 무엇을 재는지 한 줄로 적어 두면 보기 쉬워요 (눌러서 적기)'))),
     h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
       aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '기준·줄 고치기'), h('button', { class: 'btn small', onclick: groupSheet }, '무리 나누기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
     allCast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),

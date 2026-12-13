@@ -619,3 +619,9 @@ html[data-theme=dark] .tcrit.on { background: var(--accent); color: #fff; }
 .trow.tempty { min-height: 46px; }
 .trow.tempty .tzone { min-height: 40px; }
 .trow.tempty .tlabel { padding-top: 8px; }
+/* 🏆 티어: 지금 기준 이름과 설명이 늘 보이게 */
+.thead { position: sticky; top: 0; z-index: 5; background: var(--bg, #f6f5fa); padding: 6px 0 8px; margin-bottom: 6px; }
+.ttitle { margin-bottom: 4px; }
+.tdesc { font-size: 14px; line-height: 1.45; color: var(--text, #2b2838); background: var(--soft, #f1eefb); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.tdesc.none { color: var(--dim, #777); font-size: 13px; border: 1px dashed var(--line2, #cfcadf); background: none; }
+html[data-theme=dark] .thead { background: var(--bg); }
