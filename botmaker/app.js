@@ -445,6 +445,30 @@ const GENRES = [
   { key: 'romance', label: '💕 연애', hint: '장르: 연애 시뮬. 로어북에 주요 인물들의 취향·비밀·연애 조건, 데이트 장소를 넣어. 인물마다 처음 호감도를 정해.', setup(b) { worldOf(b).status.fields = ['호감도', '기분', '관계']; } },
 ];
 let homeGenre = '';
+// ----- ❓ 처음 쓰는 사람용 가이드: 첫 실행에 한 번 뜨고, 홈 ❓ · 봇 ⋯ · 플레이 ☰ 에서 다시 열어요 -----
+function guideSheet() {
+  const row = (ic, t, d) => h('div', { class: 'gd-row' }, h('span', { class: 'gd-ic' }, ic), h('div', {}, h('b', {}, t), h('small', {}, d)));
+  const close = sheet('❓ 처음이세요? 한눈에 보기',
+    h('div', { class: 'guide' },
+      h('div', { class: 'gd-h' }, '🚀 처음 해볼 3단계'),
+      h('ol', { class: 'gd-steps' },
+        h('li', {}, h('b', {}, '봇 만들기'), ' 홈 위쪽 칸에 어떤 봇인지 한두 줄 적고 ✨ AI로 만들기를 눌러요. (먼저 ⚙︎ 설정에서 AI 연결이 필요해요)'),
+        h('li', {}, h('b', {}, '카드 다듬기'), ' 만들어진 봇을 열면 🗂 카드에 인물·장소가 보여요. 눌러서 고치고, 💬 시험으로 대화해 봐요.'),
+        h('li', {}, h('b', {}, '▶ 플레이'), ' 봇 위쪽 ▶ 플레이를 누르면 이야기가 시작돼요. 기억과 삽화는 알아서 쌓여요.')),
+      h('div', { class: 'gd-h' }, '🧭 화면마다 뭐예요?'),
+      row('🏠', '홈', '내 봇 목록, 새 봇 만들기, ▶ 채팅 시작(이어서 플레이)'),
+      row('🗂', '카드', '봇의 인물·몬스터·장소·세력·기타를 칩으로 나눠 봐요. 위키처럼 눌러서 읽고 고쳐요'),
+      row('▶', '플레이', 'Claude와 긴 이야기를 해요. 오래된 일도 기억하고, 글 사이에 삽화가 나와요. ☰ 더보기에 연표·인물 근황·기억 점검 등이 있어요'),
+      row('🎨', '삽화·그림', '공방(런팟)을 켜 두면 인물 그림과 장면 삽화를 그려요. 설정에서 ⚡ 켜기·끄기'),
+      row('🏆', '티어', '인물·몬스터 강함 순위표. 기준을 바꿔 가며 볼 수 있어요'),
+      row('🗺', '지도', '실제 세계지도에서 누가 어디 있는지 봐요'),
+      row('📦', '도감', '아이템·장비·스킬 모음. 플레이 중 나온 것도 쌓여요'),
+      row('⚙︎', '설정', 'AI 연결(내 구독), 클라우드 저장, 공방 주소, 화면 밝기'),
+      h('p', { class: 'hint' }, '이 안내는 홈의 ❓, 봇 화면의 ⋯, 플레이의 ☰ 더보기에서 언제든 다시 열 수 있어요.'),
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '6px' }, onclick: () => close() }, '알겠어요, 시작할게요')));
+  db.setKv('guideSeen', 1).catch(() => {});
+}
+
 async function home() {
   await saveNow();
   state.bot = null;
@@ -474,7 +498,7 @@ async function home() {
   };
   draw();
   $app.replaceChildren(
-    h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
+    h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), h('button', { class: 'btn ghost', onclick: guideSheet, 'aria-label': '가이드', title: '처음 쓰는 사람용 가이드' }, '❓'), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
     h('main', { class: 'home' },
       h('button', { class: 'btn primary', style: { width: '100%', padding: '14px', fontSize: '17px', margin: '0 0 12px' }, onclick: () => { if (!bots.length) { toast('먼저 봇이 필요해요. 아래에 어떤 봇인지 적어서 만들어 보세요'); prompt.scrollIntoView({ behavior: 'smooth', block: 'center' }); prompt.focus(); return; } chatStartSheet(bots); } }, '▶ 채팅 시작'),
       h('section', { class: 'hero' },
@@ -2188,6 +2212,7 @@ function moreMenu() {
   };
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
+      h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
       h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
@@ -5937,6 +5962,7 @@ ${out.join('\n')}
   const moreSheet = () => {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
+      h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
       h('div', { class: 'menu-h' }, '기억·기록 보기'),
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
@@ -8262,7 +8288,7 @@ window.addEventListener('hashchange', () => {
     }
   } else {
     const m = location.hash.match(/^#bot\/(.+)$/);
-    if (m) openBot(m[1]); else home();
+    if (m) openBot(m[1]); else { await home(); if (!(await db.getKv('guideSeen'))) setTimeout(guideSheet, 400); }
   }
   pollJobs();
   cloudSync();
