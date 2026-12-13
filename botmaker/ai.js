@@ -712,7 +712,15 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 10) 글자·말풍선: 대사를 말풍선이나 글자로 그리지 마(그림에 글자 없음).
 11) 사람과 괴물이 한 몸으로 합쳐짐(실제 사고: 아이 상체에 괴물 뒷다리·털·발톱이 붙은 합성체): 사람과 괴물이 한 그림에 같이 나오면 한 프롬프트 안에서 서로 섞여. 반드시 ①사람은 앞쪽 한쪽, 괴물은 반대쪽 멀리·떨어져 있다고 위치를 갈라 쓰고("the girl stands in the foreground on the left" / "the monster is a separate creature far away on the right side, small in the distance"), ②"(two separate subjects:1.4), a wide gap of empty floor between them, (full body of the monster visible:1.2)"를 넣고, ③"in front of the girl", "touching", "behind her" 같이 몸이 겹쳐 보이는 위치말은 쓰지 마(닿는 장면이 핵심일 때만 닿는 부분 하나로). ④negative에 "fusion, merged body, hybrid, human-monster hybrid, centaur, girl with monster legs, claws on her body, fur on her body"를 써. 괴물 외형 태그(다리·털·발톱)는 괴물 문장 안에만 두고 인물 appearance·outfit에는 넣지 마. ⑤사람 1~2명 + 괴물 1마리가 함께 나오고 사람이 목록 인물이면, 가능하면 괴물도 others에 넣어서(who="괴물 이름", appearance=괴물 외형 영어 태그, outfit은 비움, 사람 이름 태그 금지) 영역 분할 경로로 그려져 몸이 섞이지 않게 해. composition에는 누가 왼쪽·오른쪽, 누가 앞·뒤인지 쓰고 "a gap between them".
 12) 자세·상태를 태그로 옮기기(글 표현 → 태그): 공중에 뜬·떠 있는 → "mid-air, floating, feet off the ground, (shadow on the floor far below:1.2)" / 뛰어오른·덮치려는 → "leaping, mid-jump, airborne, motion lines" / 굳은·멈춘 → "frozen mid-motion, motionless, suspended in the air" / 기는·네 발 → "crawling on all fours, low to the ground" / 천장·벽에 매달린 → "hanging from the ceiling, clinging to the wall" / 쓰러진 → "collapsed on the floor, lying" / 무릎 꿇은 → "kneeling on one knee" / 웅크린 → "crouching, curled up" / 달려드는 → "lunging forward, dynamic pose". 공중이면 바닥과의 거리를 "high above the floor"로 확실히 써야 서 있는 모습으로 안 그려져.
-13) 합체·번짐 방지 기본 네거티브(사람과 괴물·동물·무기가 같이 나올 때 shot의 negative에 넣어): "fusion, merged body, hybrid, human-monster hybrid, centaur, extra limbs, extra legs, extra arms, conjoined, overlapping bodies, fur on skin, claws on hands". 같은 부위가 둘로 나오기 쉬운 것(손·다리·검)은 개수를 "two legs only" 식으로 못 박아.`;
+13) 합체·번짐 방지 기본 네거티브(사람과 괴물·동물·무기가 같이 나올 때 shot의 negative에 넣어): "fusion, merged body, hybrid, human-monster hybrid, centaur, extra limbs, extra legs, extra arms, conjoined, overlapping bodies, fur on skin, claws on hands". 같은 부위가 둘로 나오기 쉬운 것(손·다리·검)은 개수를 "two legs only" 식으로 못 박아.
+14) 무기·들것 개수와 손: 장면 글에 나온 무기만, 한 사람에 하나씩, 어느 손인지(holding X in right hand). "single X"를 쓰고 negative에 "two swords, dual wielding, extra weapons"(총·창·지팡이도 같은 식). 칼집에 꽂은·내려놓은 무기는 그리지 말거나 "sheathed at the waist"로 분명히. 손은 "two hands only, five fingers".
+15) 방어구·헬멧: 헬멧·투구·마스크를 쓴 인물은 "wearing a full helmet, (no hair visible:1.3)"처럼 머리카락이 삐져나오지 않게 쓰고(포니테일·깃털이 자라는 사고), 벗었으면 "bare head, helmet in hand"로 분명히. 얼굴이 가려진 인물은 얼굴 참조를 약하게(헬멧이 얼굴에 번짐).
+16) 군중·무리: 글에 무리가 나오면 "blurred crowd far in the background, small, no close-up faces"로 멀리 흐리게만 그려. 주인공 옆에 큰 얼굴로 끼어들지 못하게 negative에 "large faces in background, extra people close to camera".
+17) 동물·사물이 사람으로 그려짐: 동물은 "1dog, small brown poodle, four legs, quadruped"처럼 종·털색·크기·네 발을 쓰고 negative에 "furry, kemonomimi, animal ears, animal girl, anthro". 사물이 핵심이면 "no humans, object focus". 괴물을 사람 얼굴로 그리지 않게 "eyeless" 같은 괴물 특징을 분명히.
+18) 아이와 어른 키 차이: 둘이 나오면 "the child is small, reaches the adult's waist, adult is much taller"처럼 키 관계를 한 문장으로 쓰고, 아이에겐 "child, flat chest, round face, short limbs"를 넣고 negative에 "adult, mature, tall"을 써.
+19) 낮·밤·실내·실외: 조명 태그를 장면 글에 맞춰 하나로("night, dark sky, moonlight" 또는 "daytime, bright sunlight"). 섞인 시간대 태그(sunset과 night 같이)를 쓰지 마. 실내는 천장·벽·창문, 실외는 하늘·땅을 써.
+20) 다인물 얼굴·옷 섞임: 사람마다 머리색·머리 길이·옷 색·들고 있는 것을 서로 다르게, 각자 위치(왼쪽·오른쪽·앞·뒤)와 함께 composition에 써. negative에 "same face, clone, twins, mixed clothes".
+21) 혼자 있는 장면: 한 명이면 appearance에 "solo"를 넣고 negative에 "2girls, multiple people, extra people".`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
@@ -768,6 +776,10 @@ export const PLAY_REVIEW_SYSTEM = `너는 롤플레이 삽화 검수자야. 첨�
 8) 빠진 사람: 그림 설명·인물 목록에 있는 사람(다친 사람·아이·환자·적)이 그림에 없으면 어긋남(kind: count). 반대로 목록에 없는 사람이 끼어 있어도 어긋남.
 9) 나이·체형·옷: 아이·노인은 그 나이대 체형으로 그려졌고 글에 적힌 옷(색·종류)을 입었는가. 어른 체형이나 평범한 옷으로 나오면 어긋남.
 10) 시간·장소: 낮/밤·실내/실외·날씨가 장면 글과 확실히 다르면 어긋남(kind: object).
+11) 방어구·헬멧: 헬멧·투구를 쓴 인물인데 머리카락이 삐져나오거나, 벗어야 하는데 쓰고 있으면 어긋남(kind: outfit).
+12) 동물·사물·괴물이 사람으로: 동물이 동물귀 소녀·사람으로, 괴물이 사람 얼굴로 그려졌으면 어긋남(kind: object).
+13) 키·크기 관계: 아이가 어른만큼 크거나 어른이 아이처럼 작으면 어긋남(kind: outfit). 군중이 주인공 옆에 큰 얼굴로 끼어 있어도 어긋남(kind: count).
+14) 합체: 사람과 괴물·동물·무기가 한 몸처럼 붙어 있으면(괴물 다리가 사람 몸에 붙음 등) 어긋남(kind: count, fix_negative에 "fusion, merged body, hybrid").
 사소한 그림체·손가락 모양·배경 취향은 어긋남이 아니야. 장면 글과 확실히 다른 것만 어긋남으로 적어.
 JSON만 답해:
 {"pass":true,"score":0~10 정수(장면과 맞는 정도, 10이 완벽),"seen":"그림에서 실제로 본 것 한 줄(한국어: 사람 수·각자 든 것·핵심 대상 위치)","summary":"한국어 한 줄 결론(통과면 '장면과 맞아요', 아니면 무엇이 틀렸는지)","issues":[{"kind":"count|gear|object|outfit|frame","who":"인물 이름 또는 빈 문자열","problem":"한국어로 무엇이 어떻게 틀렸는지","fix_tags":"그 문제를 고칠 영어 그림 태그(긍정, 쉼표로)","fix_negative":"막아야 할 영어 태그(없으면 빈 문자열)"}],"fix_composition":"인물 위치·동작을 바로잡는 영어 한 문장(필요할 때만, 아니면 빈 문자열)"}
