@@ -4404,9 +4404,19 @@ async function playScreen(p, fresh) {
       p.opts.illustReview = e.target.checked; state.settings.illustReview = e.target.checked; saveSettings(); await playSave(p);
       if (e.target.checked) { const v = await visionOk(true); if (!v.ok) toast('🔍 켰지만 지금은 못 써요: ' + v.why, 9000); }
     } });
+    const stat = h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '');
+    const fix = h('div', {});
+    const check = async () => {
+      const v = await visionOk(true);
+      stat.textContent = v.ok ? '✅ 연결 확인됐어요. 검수가 켜져 있으면 그림마다 자동으로 해요.' : '⚠️ ' + (v.old ? '지금 쓰는 연결 프로그램이 옛 버전이라 검수가 건너뛰어져요.' : v.why);
+      fix.replaceChildren(...(v.old ? [
+        h('p', { class: 'hint', style: { margin: '2px 0' } }, '폰(Termux)이면: 아래 버튼으로 복사 → Termux에 붙여넣고 엔터 → 끝나면 gongbang 다시 켜기 → 여기서 다시 확인. PC면 ⚙ 설정에서 연결 프로그램을 새로 받아 구독연결.bat 을 다시 켜세요.'),
+        h('button', { class: 'btn small', onclick: () => navigator.clipboard.writeText(ai.TERMUX_UPDATE).then(() => toast('복사했어요. Termux에 붙여넣고 엔터!'), () => toast('복사를 못 했어요'))}, '📋 폰 업데이트 한 줄 복사')] : []));
+    };
     return h('div', { style: { margin: '8px 0 4px' } },
       h('label', { class: 'chk' }, box, ' 🔍 삽화 자동 검수 (퀄리티 ↑, 그림당 약 10~25초 더, 어긋나면 한 번 다시 그려요)'),
-      h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '그림이 나오면 Claude가 그림을 보고 장면과 맞는지 확인해요(사람 수·손에 든 장비·핵심 대상·옷). 글 답은 안 기다려요. 그림당 AI 호출이 1번(다시 그리면 2번) 더 들어요. 내 구독(Claude Code) 연결과 새 연결 프로그램이 필요해요.'));
+      h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '그림이 나오면 Claude가 그림을 보고 장면과 맞는지 확인해요(사람 수·손에 든 장비·핵심 대상·옷). 글 답은 안 기다려요. 그림당 AI 호출이 1번(다시 그리면 2번) 더 들어요. 내 구독(Claude Code) 연결과 새 연결 프로그램이 필요해요.'),
+      h('button', { class: 'btn small', onclick: check }, '🔍 연결 확인'), stat, fix);
   };
   let visionMemo = null; let oldRelayNoted = false;
   const visionOk = async (fresh) => {
@@ -8140,6 +8150,7 @@ function settingsSheet() {
     h('input', { type: 'text', value: s.model || '', placeholder: '예) gemini-2.5-pro', list: 'models', oninput: (e) => { s.model = e.target.value; saveSettings(); } }),
     h('datalist', { id: 'models' }, ['gemini-4-argon', 'gemini-2.5-pro', 'gemini-2.5-flash'].map((m) => h('option', { value: m }))));
   const subInfo = h('p', { class: 'hint' }, '');
+  const subFix = h('div', {});
   const engSeg = h('div', { class: 'seg', style: { marginTop: '6px', width: 'fit-content' } });
   const drawEng = () => engSeg.replaceChildren(...[['claude', 'Claude 구독'], ['codex', 'ChatGPT 구독']].map(([k, t]) =>
     h('button', { class: (s.subEngine || 'claude') === k ? 'on' : '', onclick: () => { s.subEngine = k; saveSettings(); drawEng(); } }, t)));
@@ -8167,11 +8178,15 @@ function settingsSheet() {
       const btn = e.currentTarget; busy(btn, true);
       try {
         const r = await ai.subHealth(s);
-        subInfo.textContent = `연결 프로그램 켜짐 · Claude Code: ${r.claude || '없음'} · Codex: ${r.codex || '없음'}`;
-      } catch (err) { subInfo.textContent = err.message; }
+        subInfo.textContent = `연결 프로그램 켜짐 · Claude Code: ${r.claude || '없음'} · Codex: ${r.codex || '없음'} · ${r.vision ? '🔍 삽화 자동 검수 쓸 수 있어요 ✅' : '🔍 삽화 검수는 아직 못 써요 (연결 프로그램이 옛 버전)'}`;
+        subFix.replaceChildren(...(r.vision ? [] : [
+          h('p', { class: 'hint' }, '📱 폰(Termux)이면: 아래 📋 버튼으로 복사 → Termux 창에 붙여넣고 엔터(1~2분) → 끝나면 Termux에서 gongbang 을 다시 켜고 → 여기서 "연결 프로그램 확인" 다시. 💻 PC면: 위 "연결 프로그램 받기"로 새 파일을 받아 구독연결.bat 을 다시 켜세요.'),
+          h('code', { style: { display: 'block', wordBreak: 'break-all', fontSize: '12px', margin: '4px 0' } }, ai.TERMUX_UPDATE),
+          h('button', { class: 'btn small', onclick: () => navigator.clipboard.writeText(ai.TERMUX_UPDATE).then(() => toast('복사했어요. Termux에 붙여넣고 엔터!'), () => toast('복사를 못 했어요. 위 글자를 꾹 눌러 직접 복사해 주세요')) }, '📋 폰 업데이트 한 줄 복사')]));
+      } catch (err) { subInfo.textContent = err.message; subFix.replaceChildren(); }
       busy(btn, false, '연결 프로그램 확인');
     } }, '연결 프로그램 확인'),
-    subInfo);
+    subInfo, subFix);
   const provSeg = h('div', { class: 'seg', style: { margin: '8px 0', width: 'fit-content' } });
   const drawProv = () => {
     provSeg.replaceChildren(...[['vertex', 'Vertex AI'], ['sub', '내 구독 (PC)']].map(([k, t]) =>
