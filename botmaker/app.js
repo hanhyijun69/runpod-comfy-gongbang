@@ -298,6 +298,32 @@ async function cloudFlush() {
   cloudBusy = false;
   if (again) { if (cloudPending.size) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 300); } else cloudSync(); }
 }
+// 🛟 클라우드 자동 백업 상태 (매일 새벽 3시에 서버가 찍어요. Claude에게 말하면 복원해 줘요)
+const BACKUP_STALE_MS = 2 * 86400000;
+function backupAgo(ms) { const d = Date.now() - ms; return d < 3600000 ? '방금' : d < 86400000 ? Math.floor(d / 3600000) + '시간 전' : Math.floor(d / 86400000) + '일 전'; }
+function backupLine() {
+  const p = h('p', { class: 'hint' }, '🛟 백업 확인 중…');
+  cloud.backupStatus(state.settings).then((r) => {
+    if (!r || !r.last) { p.textContent = '⚠️ 아직 자동 백업이 없어요. Claude에게 알려 주세요.'; p.style.color = 'var(--bad, #c0392b)'; return; }
+    const stale = Date.now() - r.last > BACKUP_STALE_MS;
+    p.textContent = `🛟 마지막 자동 백업: ${new Date(r.last).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} (${backupAgo(r.last)}) · ${r.count}일치 보관${stale ? ' — ⚠️ 이틀 넘게 백업이 안 찍혔어요. Claude에게 알려 주세요' : ''}`;
+    if (stale) { p.style.color = 'var(--bad, #c0392b)'; p.style.fontWeight = '700'; }
+  }).catch(() => { p.textContent = '🛟 백업 상태를 못 불러왔어요 (인터넷 확인)'; });
+  return p;
+}
+// 앱을 열 때 하루 한 번, 백업이 이틀 넘게 멈췄으면 눈에 띄게 알려요
+async function backupWatch() {
+  try {
+    if (!cloud.configured(state.settings)) return;
+    const last = Number(localStorage.getItem('bm_backup_warned') || 0);
+    if (Date.now() - last < 86400000) return;
+    const r = await cloud.backupStatus(state.settings);
+    if (!r || !r.last || Date.now() - r.last > BACKUP_STALE_MS) {
+      localStorage.setItem('bm_backup_warned', String(Date.now()));
+      toast('⚠️ 클라우드 자동 백업이 이틀 넘게 안 찍혔어요. Claude에게 "백업 확인해줘"라고 말해 주세요', 15000);
+    }
+  } catch {}
+}
 let cloudState = { st: '', msg: '', at: 0 };
 function cloudMark(st, msg = '') { cloudState = { st, msg, at: Date.now() }; }
 async function cloudSync(quiet = true) {
@@ -7582,6 +7608,7 @@ function settingsSheet() {
       cloud.configured(s)
         ? h('p', { class: 'hint' }, `켜져 있어요. 봇이 클라우드에도 저장돼서 다른 기기와 Claude(프로젝트 채팅)가 같은 봇을 봐요. Claude가 고치면 앱을 열거나 돌아올 때 알아서 받아요.${cloudState.st === 'bad' ? ' ⚠️ 마지막 맞추기 실패: ' + cloudState.msg : ''}`)
         : h('p', { class: 'hint' }, '꺼져 있어요. Claude가 준 ☁️ 연결 링크를 누르면 켜져요.'),
+      cloud.configured(s) && backupLine(),
       cloud.configured(s) && h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => cloudSync(false) }, '지금 맞추기'),
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
@@ -7683,4 +7710,5 @@ window.addEventListener('hashchange', () => {
   // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { cloudSync(); podPull(false); } });
   setInterval(() => { if (document.visibilityState === 'visible') cloudSync(); }, 60000);
+  setTimeout(backupWatch, 8000);
 })();

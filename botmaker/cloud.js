@@ -225,6 +225,8 @@ export async function sync(s, db, { onBefore, onProgress } = {}) {
   return { pulled, pushed };
 }
 
+export const backupStatus = (s) => rpc(s, 'bm_backup_status', {});
+
 export async function check(s) {
   await rpc(s, 'bm_list', {});
   return true;
