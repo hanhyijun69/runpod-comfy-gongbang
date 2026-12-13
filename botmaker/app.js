@@ -444,11 +444,11 @@ async function openBot(id) {
 
 function renderBot() {
   const b = state.bot;
-  if (state.view === 'board') state.view = 'card'; // 💡 보드 화면은 뺐어요
+  if (state.view === 'board' || state.view === 'world') state.view = 'card'; // 💡 보드·🌍 세계 화면은 뺐어요 (세력·연표·장소·상태는 🗂 카드 안으로)
   const body = h('div', { class: 'board' });
-  const drawBody = () => body.replaceChildren(state.view === 'map' ? worldMapTab() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : state.view === 'world' ? worldView() : cardView());
+  const drawBody = () => body.replaceChildren(state.view === 'map' ? worldMapTab() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감'], ['world', '🌍 세계']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -459,7 +459,7 @@ function renderBot() {
       h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기', title: '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items', 'world'].includes(state.view) && probe),
+    h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items'].includes(state.view) && probe),
     body,
   );
 }
@@ -519,7 +519,7 @@ function cardView() {
   };
   const catList = { person: [], monster: [], place: [], faction: [], etc: [], sys: [] };
   for (const l of nodes) { if (!l.name || Object.keys(extOf(l)).some((k) => /^(da_rule|da_gauge|da_gimmick|da_blocks)$|^gongbang_.*_rule$/.test(k))) { catList.sys.push(l); continue; } catList[catOf(l)].push(l); }
-  const CATS = [['person', '👤 인물'], ['monster', '👾 몬스터'], ['place', '📍 장소'], ['faction', '🏛 세력']].filter(([k]) => k === 'person' || catList[k].length);
+  const CATS = [['person', '👤 인물'], ['monster', '👾 몬스터'], ['place', '📍 장소'], ['faction', '🏛 세력']].filter(([k]) => k === 'person' || k === 'faction' || catList[k].length);
   if (!CATS.some(([k]) => k === ui.sec) && ui.sec !== 'etc') ui.sec = 'person';
   const show = (k) => ui.sec === 'etc';
   const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
@@ -534,18 +534,21 @@ function cardView() {
     return [...tops.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)), (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)];
   };
   const search = h('input', { type: 'search', class: 'csearch', value: ui.q || '', placeholder: '🔍 로어북에서 찾기 (이름·키·내용)', oninput: (e) => { ui.q = e.target.value; clearTimeout(search._t); search._t = setTimeout(() => { const pos = e.target.selectionStart; redraw(); const el = document.querySelector('.csearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, 250); } });
+  const tilesOf = (arr) => h('div', { class: 'ptiles' }, arr.map(faceTile));
   const catBody = (k) => {
+    if (k === 'faction') return factionCat(catList.faction.filter((l) => !extOf(l).gongbang_faction), tilesOf);
     const xs = catList[k]; const names = [...new Set(xs.map(topNameOf))];
-    const tiles = (arr) => h('div', { class: 'ptiles' }, arr.map(faceTile));
+    const tiles = tilesOf;
     return h('div', {},
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => loreSheet(null) }, '+ 추가'), h('button', { class: 'btn small ai', onclick: () => aiPrefill(`${(CATS.find((c) => c[0] === k) || ['', '항목'])[1].replace(/^\S+\s/, '')} 몇 명 더 만들어 줘: `) }, '✨ AI로 더 만들기')),
-      !xs.length ? h('div', { class: 'hint' }, '아직 없어요. + 추가로 만들어 보세요') : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs));
+      !xs.length ? h('div', { class: 'hint' }, '아직 없어요. + 추가로 만들어 보세요') : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs),
+      k === 'place' && h('details', { class: 'wk-gallery', style: { marginTop: '12px' } }, h('summary', {}, '📍 분위기·사는 인물·숨은 이벤트 (장소 사전)'), placesPane()));
   };
   const folderChips = h('div', { class: 'cchips' },
     [['*', '모두', nodes.length], ['@person', '👤 인물', persons.length], ...tops.map((g) => [g.id, g.name, total(g)]), ...(groups.length && byGroup.get(null).length ? [['@none', '묶음 없음', byGroup.get(null).length]] : [])]
       .map(([k, label, n]) => h('button', { class: 'cchip' + (ui.folder === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('folder', k); } }, label, h('small', {}, ` ${n}`))));
   return h('div', { class: 'cards' + (ui.sec === 'etc' && !q ? ' etc' : '') },
-    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
+    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, k === 'faction' ? catList.faction.filter((l) => !extOf(l).gongbang_faction).length + worldOf(b).factions.length : catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
     h('div', { class: 'csearch-wrap' }, search),
     q ? h('div', {}, h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${nodes.filter(hit).length}`), h('div', { class: 'ptiles' }, nodes.filter(hit).map(faceTile))) : ui.sec !== 'etc' ? catBody(ui.sec) : '',
     !q && show('info') && catList.etc.length > 0 && sec(`📚 설정·도감 ${catList.etc.length}`, null, h('div', { class: 'ptiles' }, catList.etc.map(faceTile))),
@@ -556,6 +559,8 @@ function cardView() {
       fcard('personality', '성격 요약'), fcard('scenario', '상황 설정'),
       h('div', { class: 'fcard', onclick: () => calSheet() }, h('div', { class: 'fl' }, '📅 이야기 시작 날짜'), h('div', { class: 'fv' + (K.calOf(b) ? '' : ' none') }, K.calOf(b) ? `D+0 = ${K.fmtWhen(K.calOf(b), `D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}` : '아직 안 정했어요 · 정하면 연표·플레이에 \"2015년 3월 12일\"처럼 달력 날짜가 보여요')),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => lookSheet(null) }, '🎨 외형·의상 · 공방에서 그리기'))),
+    !q && show('info') && sec('📜 세계 연표', null, eventsPane()),
+    !q && show('info') && sec('📋 인물 상태판', null, statusPane()),
     !q && show('greet') && sec('첫 메시지', () => { b.alternate_greetings.push(''); touch(); greetingSheet(b.alternate_greetings.length - 1); },
       h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small ai', onclick: greetingsGenSheet }, '✨ 여러 개 뽑기')),
       fcard('first_mes', '첫 메시지'),
@@ -6928,7 +6933,7 @@ async function moduleInSheet() {
     } }, '이 봇에 넣기'));
 }
 
-// ---------- 🌍 세계: 세력 · 연표 · 장소 · 상태 ----------
+// ---------- 🏛 세력 · 📜 연표 · 📍 장소 사전 · 📋 상태 (🗂 카드 안에서 보여요) ----------
 // 저장: b.world = { factions:[{id,name,color,desc,ranks:[],members:[{name,rank}]}], frels:[{a,b,kind}], events:[{id,when,title,desc,who:[],place}],
 //                   status:{fields:[], people:{이름:{칸:값}}}, toLore:{factions,events,places} }
 const FREL = { 동맹: '#3aa26b', 적대: '#e0525a', 긴장: '#e59a3a', 중립: '#a7a3b8' };
@@ -6943,15 +6948,6 @@ const worldOf = (b) => {
   w.toLore ||= {};
   return w;
 };
-let worldSub = 'factions';
-function worldView() {
-  const subs = [['factions', '🏛 세력'], ['events', '📜 연표'], ['places', '📍 장소'], ['status', '📋 상태']];
-  const body = worldSub === 'events' ? eventsPane() : worldSub === 'places' ? placesPane() : worldSub === 'status' ? statusPane() : factionsPane();
-  return h('div', { class: 'tierwrap' },
-    h('div', { class: 'seg', style: { width: 'fit-content', marginBottom: '10px' } }, subs.map(([k, t]) => h('button', { class: worldSub === k ? 'on' : '', onclick: () => { worldSub = k; redraw(); } }, t))),
-    body,
-    h('div', { style: { height: '90px' } }));
-}
 const paneHead = (title, ...btns) => h('div', {},
   h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, title),
   h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap', gap: '6px' } }, ...btns));
@@ -7054,26 +7050,48 @@ function factionSheet(b, f) {
         syncFactionLore(b); touch(); close(); redraw();
       } }, '저장')));
 }
-function factionMap(w) {
+function factionMap(w, b) {
   const fs = w.factions;
   if (fs.length < 2) return null;
-  const W = 360, H = fs.length > 3 ? 300 : fs.length > 2 ? 250 : 160, R = fs.length > 2 ? 110 : 120, cx = W / 2, cy = H / 2;
-  const pos = new Map(fs.map((f, i) => [f.name, fs.length === 2 ? [cx + (i ? R : -R) * 0.9, cy] : [cx + R * 1.2 * Math.cos((2 * Math.PI * i) / fs.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / fs.length - Math.PI / 2)]]));
+  // 이름은 자르지 않고, 길면 두 줄로 나눠요 ("열쇠지기 / (숨겨진)")
+  const lines = (n) => {
+    n = String(n);
+    if (n.length <= 7) return [n];
+    const mid = n.length / 2;
+    const cuts = [...n.matchAll(/[\s(]/g)].map((m) => m.index).filter((i) => i > 1 && i < n.length - 1);
+    const at = cuts.sort((x, y) => Math.abs(x - mid) - Math.abs(y - mid))[0];
+    const two = at != null ? [n.slice(0, at).trim(), n.slice(at).trim()] : [n.slice(0, Math.ceil(mid)), n.slice(Math.ceil(mid))];
+    return two.filter(Boolean);
+  };
+  const box = new Map(fs.map((f) => { const ls = lines(f.name); const wd = Math.max(80, Math.max(...ls.map((x) => [...x].length)) * 13 + 26); return [f.name, { ls, w: wd, h: ls.length > 1 ? 44 : 32 }]; }));
+  const R = fs.length > 2 ? 118 : 125, RX = R * 1.25, cx = 0, cy = 0;
+  const pos = new Map(fs.map((f, i) => [f.name, fs.length === 2 ? [(i ? 1 : -1) * RX * 0.8, 0] : [cx + RX * Math.cos((2 * Math.PI * i) / fs.length - Math.PI / 2), cy + R * Math.sin((2 * Math.PI * i) / fs.length - Math.PI / 2)]]));
   const NS = 'http://www.w3.org/2000/svg';
   const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
-  const svg = el('svg', { class: 'fmap', viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'max-width:460px;display:block;margin:0 auto 6px' });
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const f of fs) { const [x, y] = pos.get(f.name), bx = box.get(f.name); x0 = Math.min(x0, x - bx.w / 2); x1 = Math.max(x1, x + bx.w / 2); y0 = Math.min(y0, y - bx.h / 2); y1 = Math.max(y1, y + bx.h / 2); }
+  const svg = el('svg', { class: 'fmap', viewBox: `${x0 - 12} ${y0 - 14} ${x1 - x0 + 24} ${y1 - y0 + 28}`, width: '100%', style: 'max-width:520px;display:block;margin:0 auto 6px' });
+  const linked = new Set(w.frels.flatMap((r) => [r.a, r.b]));
   for (const r of w.frels) {
     const p = pos.get(r.a), q = pos.get(r.b);
     if (!p || !q) continue;
     svg.append(el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: FREL[r.kind] || '#bbb', 'stroke-width': 3, ...(r.kind === '긴장' ? { 'stroke-dasharray': '6 5' } : {}) }));
+  }
+  for (const r of w.frels) {
+    const p = pos.get(r.a), q = pos.get(r.b);
+    if (!p || !q) continue;
     const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-    svg.append(el('rect', { class: 'flab', x: mx - 18, y: my - 9, width: 36, height: 18, rx: 9, fill: '#fff', stroke: FREL[r.kind] || '#bbb' }));
-    svg.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 10, fill: FREL[r.kind] || '#666', 'font-weight': 700 }, r.kind));
+    svg.append(el('rect', { class: 'flab', x: mx - 20, y: my - 10, width: 40, height: 20, rx: 10, fill: '#fff', stroke: FREL[r.kind] || '#bbb' }));
+    svg.append(el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 11, fill: FREL[r.kind] || '#666', 'font-weight': 700 }, r.kind));
   }
   for (const f of fs) {
-    const [x, y] = pos.get(f.name);
-    svg.append(el('rect', { x: x - 46, y: y - 16, width: 92, height: 32, rx: 16, fill: f.color + '33', stroke: f.color, 'stroke-width': 2 }));
-    svg.append(el('text', { class: 'fname', x, y: y + 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2e2a40' }, clip(f.name, 7)));
+    const [x, y] = pos.get(f.name), bx = box.get(f.name), lone = !linked.has(f.name);
+    const g = el('g', { style: 'cursor:pointer' });
+    g.append(el('rect', { x: x - bx.w / 2, y: y - bx.h / 2, width: bx.w, height: bx.h, rx: 16, style: 'fill:var(--paper,#fff)' }));
+    g.append(el('rect', { x: x - bx.w / 2, y: y - bx.h / 2, width: bx.w, height: bx.h, rx: 16, fill: f.color + '33', stroke: f.color, 'stroke-width': 2, ...(lone ? { 'stroke-dasharray': '4 4' } : {}) }));
+    bx.ls.forEach((t, i) => g.append(el('text', { class: 'fname', x, y: y + 4 + (i - (bx.ls.length - 1) / 2) * 15, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: '#2e2a40' }, t)));
+    if (b) g.addEventListener('click', () => factionSheet(b, f));
+    svg.append(g);
   }
   return svg;
 }
@@ -7102,12 +7120,14 @@ function factionsPane() {
       toast(`세력 ${got.length}개를 찾았어요`, 8000, ['되돌리기', undoNow]);
     } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ 설정에서 찾기'); }
   };
-  const map = factionMap(w);
+  const map = factionMap(w, b);
+  const lone = w.factions.length > 1 ? w.factions.filter((f) => !w.frels.some((r) => r.a === f.name || r.b === f.name)) : [];
   return h('div', {},
     paneHead(`🏛 세력 ${w.factions.length}`, h('button', { class: 'btn small primary', onclick: () => factionSheet(b, null) }, '+ 추가'), aiBtn, w.factions.length ? h('button', { class: 'btn small', onclick: () => moduleOutSheet('factions') }, '📦 리스 모듈로') : null),
     loreToggle(b, 'factions', syncFactionLore, '세력마다 "[세력] 이름" 항목이 생기고, 인물 로어북엔 "[소속·자동]" 한 줄이 들어가요'),
     map,
     map && h('div', { class: 'row', style: { justifyContent: 'center', gap: '10px', marginBottom: '10px', fontSize: '12px' } }, Object.entries(FREL).map(([k, c]) => h('span', { style: { color: c, fontWeight: 700 } }, '● ' + k))),
+    lone.length > 0 && h('p', { class: 'hint', style: { textAlign: 'center' } }, `점선 칸(${lone.map((f) => f.name).join(', ')})은 아직 다른 세력과 사이가 없어요. 눌러서 정할 수 있어요.`),
     w.factions.length ? h('div', { class: 'items' }, w.factions.map((f) => {
       const rs = f.ranks.length ? f.ranks : [''];
       const rels = w.frels.filter((r) => r.a === f.name || r.b === f.name);
@@ -7120,6 +7140,11 @@ function factionsPane() {
         })),
         rels.length > 0 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, rels.map((r) => h('span', { class: 'flag', style: { borderColor: FREL[r.kind], color: FREL[r.kind] } }, `${r.kind} · ${r.a === f.name ? r.b : r.a}`))));
     })) : h('p', { class: 'hint' }, '나라·가문·길드 같은 세력을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요. 구성원·계급·동맹/적대가 그림으로 보여요.'));
+}
+
+// 🗂 카드 → 🏛 세력 칩 안: 세력 관리 + (세력 묶음에 넣어 둔 로어북 항목들)
+function factionCat(extra, tilesOf) {
+  return h('div', {}, factionsPane(), extra.length > 0 && h('div', { style: { marginTop: '14px' } }, h('div', { class: 'pf-h' }, `세력 묶음의 로어북 항목 ${extra.length}`), tilesOf(extra)));
 }
 
 // ----- 📜 세계 연표 -----
