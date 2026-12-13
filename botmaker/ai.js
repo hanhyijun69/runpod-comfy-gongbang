@@ -167,11 +167,12 @@ export async function subHealth(settings) {
   if (!res.ok || j.app !== 'gongbang-sub-relay') throw new Error(j.error || '구독 연결 프로그램이 아니에요');
   return j;
 }
+export const TERMUX_UPDATE = 'curl -fsSL https://raw.githubusercontent.com/hanhyijun69/runpod-comfy-gongbang/main/botmaker/relay/termux-setup.sh | bash';
 // 그림을 보내 검수시킬 수 있는지: 내 구독 + Claude Code + (새) 연결 프로그램. 못 하면 이유를 돌려줘요
 export async function visionCheck(settings) {
   if ((settings.provider || 'vertex') !== 'sub') return { ok: false, why: '내 구독(Claude Code) 연결에서만 그림 검수가 돼요' };
   if (settings.subEngine === 'codex') return { ok: false, why: 'Codex 연결로는 그림을 못 봐요. Claude Code 연결이 필요해요' };
-  try { const j = await subHealth(settings); return j.vision ? { ok: true } : { ok: false, why: '연결 프로그램이 옛 버전이에요. 앱에서 구독 연결 파일을 새로 받아 다시 켜 주세요' }; }
+  try { const j = await subHealth(settings); return j.vision ? { ok: true } : { ok: false, why: '연결 프로그램이 옛 버전이에요. 폰(Termux)이면 Termux에 아래 한 줄을 붙여넣어 한 번만 업데이트하고 gongbang 을 다시 켜 주세요 → ' + TERMUX_UPDATE + ' (PC면 앱에서 구독 연결 파일을 새로 받아 다시 켜 주세요)', old: true }; }
   catch (e) { return { ok: false, why: e.message || String(e) }; }
 }
 async function subChat(settings, system, user, images) {
