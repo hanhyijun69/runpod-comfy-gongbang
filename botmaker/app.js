@@ -2447,7 +2447,7 @@ async function playScreen(p, fresh) {
   const plogs = []; // 이 화면의 진행 기록 (답 쓰기·기록·삽화). 상태 줄을 누르면 보여요
   const plog = (text, kind = 'info') => { plogs.push({ t: Date.now(), text, kind }); if (plogs.length > 150) plogs.shift(); };
   const info = h('button', { class: 'pp-status', title: '눌러서 진행 기록 보기', onclick: () => logSheet() }, '이야기 여는 중…');
-  const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기` });
+  const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기 · 비워 두고 보내면 이야기가 이어져요` });
   const send = h('button', { class: 'btn primary' }, '보내기');
   let promptName = '';
   let shown = 30, busyNow = false, recQ = Promise.resolve(), recording = 0;
@@ -2920,7 +2920,10 @@ async function playScreen(p, fresh) {
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') preloadBuzz(mm.length - 1);
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
   };
-  send.onclick = () => { const t = inp.value.trim(); if (!t || busyNow) return; inp.value = ''; run(t); };
+  // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
+  const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
+  inp.addEventListener('input', sendLabel); sendLabel();
+  send.onclick = () => { if (busyNow) return; const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
   // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
   const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
