@@ -3161,6 +3161,7 @@ async function playScreen(p, fresh) {
     const { system, turns } = risuToTurns(risuMsgs);
     return (await ai.chat(state.settings, system, turns, { maxTokens: 3000 })).trim() || '(빈 답)';
   };
+  const auto = { on: false, n: 0, timer: 0 }; let autoEl = null;
   const run = async (text) => {
     if (busyNow) return;
     busyNow = true; send.disabled = true;
@@ -3194,7 +3195,24 @@ async function playScreen(p, fresh) {
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
+    if (auto.on) { if (failed) autoStop('답을 못 받아서 멈췄어요: ' + failed); else autoNext(); }
   };
+  // 🤖 자율주행: 답이 끝나고 기록이 정리되면 잠시 뒤 "이야기 이어가기"를 알아서 보내요. 실패·직접 입력·멈추기·최대 턴이면 멈춰요
+  const autoStop = (why) => { if (!auto.on) return; auto.on = false; clearTimeout(auto.timer); autoBtn(); status(); if (why) { toast('🤖 자율주행 멈춤 — ' + why, 6000); plog('🤖 자율주행 멈춤: ' + why + ` (자동 ${auto.n}턴)`); } };
+  const autoNext = () => {
+    clearTimeout(auto.timer);
+    const max = Number(p.opts.autoMax) || 0;
+    if (max && auto.n >= max) return autoStop(`정한 ${max}턴을 다 했어요`);
+    const wait = Math.max(2, Number(p.opts.autoSec) || 8) * 1000;
+    auto.timer = setTimeout(function tick() {
+      if (!auto.on) return;
+      if (!page.isConnected) { auto.on = false; return; }
+      if (busyNow || recording) { auto.timer = setTimeout(tick, 1500); return; }
+      if (inp.value.trim()) return autoStop('직접 쓰고 있어서');
+      auto.n++; autoBtn(); plog(`🤖 자율주행 ${auto.n}턴째`); run('이야기 이어가기');
+    }, wait);
+  };
+  const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자율주행 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자율주행'; bt.classList.toggle('primary', auto.on); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
@@ -3212,8 +3230,8 @@ async function playScreen(p, fresh) {
   };
   // 입력창을 비운 채 보내면 "이야기 이어가기"가 대신 보내져요
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
-  inp.addEventListener('input', sendLabel); sendLabel();
-  send.onclick = () => { if (busyNow) return; const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); run(t); };
+  inp.addEventListener('input', () => { sendLabel(); if (auto.on && inp.value.trim()) autoStop('직접 쓰기 시작해서'); }); sendLabel();
+  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
   // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
   const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
@@ -3410,6 +3428,10 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
+      h('h3', {}, '🤖 자율주행'),
+      h('p', { class: 'hint' }, '켜 두면 답이 끝날 때마다 알아서 "이야기 이어가기"를 보내요. 답을 못 받거나 직접 쓰면 멈춰요. 턴마다 사용량이 들어요.'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, '다음 턴까지 ', h('input', { type: 'number', min: 2, max: 600, value: p.opts.autoSec || 8, style: { width: '64px' }, onchange: async (e) => { p.opts.autoSec = Math.max(2, Number(e.target.value) || 8); await playSave(p); } }), ' 초'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, '최대 ', h('input', { type: 'number', min: 0, max: 500, value: p.opts.autoMax || 0, style: { width: '64px' }, onchange: async (e) => { p.opts.autoMax = Math.max(0, Number(e.target.value) || 0); await playSave(p); autoBtn(); } }), ' 턴 (0 = 멈출 때까지)'),
       h('h3', {}, '📰 세상 반응'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: b.buzz === true, onchange: async (e) => { b.buzz = e.target.checked; touch(); await saveNow(); p.snap = E.snapshot(); await reload(); await draw(); toast(b.buzz ? '다음 답부터 아래에 게시판·뉴스 반응이 붙어요' : '세상 반응을 껐어요'); } }), ' 답 아래에 그 시점의 게시판·뉴스 반응 붙이기 (봇 파일에도 들어가서 포켓리스에서도 나와요)'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.buzzPre !== false, onchange: async (e) => { p.opts.buzzPre = e.target.checked; await playSave(p); } }), ' 기사·게시글 전문을 미리 받아 두기 (누르면 바로 열려요. AI를 답마다 2번 더 써요)'),
@@ -3460,6 +3482,7 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
+      autoEl = h('button', { class: 'btn small', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); } }, '🤖 자율주행'),
       h('button', { class: 'btn small', onclick: () => reroll() }, '↻ 다시 쓰기'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
