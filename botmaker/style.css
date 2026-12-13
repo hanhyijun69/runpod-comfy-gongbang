@@ -962,3 +962,15 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 .wk-ac.none .aico { filter: grayscale(.8); }
 .dex-th { width: 56px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; background: var(--line); }
 .dex-card .row { flex-wrap: wrap; }
+
+/* 🎓 스킬 숙련도 배지 + 막대 */
+.mst { --mc: #8e86ad; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; vertical-align: middle; }
+.mst b { padding: 1px 8px; border-radius: 999px; color: #fff; background: var(--mc); font-weight: 800; line-height: 1.5; }
+.mst .mbar { display: block; width: 46px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--mc) 22%, transparent); overflow: hidden; }
+.mst .mbar s { display: block; height: 100%; background: var(--mc); border-radius: 999px; text-decoration: none; }
+.mst.lv1 { --mc: #3f8fd2; } .mst.lv2 { --mc: #2f9e6b; } .mst.lv3 { --mc: #c98a00; } .mst.lv4 { --mc: #d9480f; } .mst.lv5 { --mc: #b0186b; }
+.mst.big { font-size: 13px; } .mst.big .mbar { width: 96px; height: 8px; }
+.mst-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.mst-row .mst { margin-top: 0; }
+.mst-who { font-weight: 700; min-width: 5em; }
+.fxline { margin: 8px 0; }
