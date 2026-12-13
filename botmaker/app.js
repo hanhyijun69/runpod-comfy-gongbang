@@ -44,6 +44,7 @@ import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip, PLAY_STYLE_DEFAULT, colorCss, styleOf } from './card.js';
 import * as ai from './ai.js';
 import { abilIcon, abilKind } from './abilicons.js';
+import * as SK from './skillfx.js';
 import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
@@ -234,9 +235,15 @@ function touch() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
 }
+const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올리라고 한 때의 updated (안 바뀐 봇을 1분마다 통째로 다시 올리지 않게)
 async function saveNow() {
   clearTimeout(saveTimer);
-  if (state.bot) { await db.putBot(state.bot); cloudPushSoon(state.bot.id); }
+  if (state.bot) {
+    try { syncLoreSkills(state.bot); } catch {}
+    await db.putBot(state.bot);
+    const u = state.bot.updated || 0;
+    if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
+  }
 }
 
 // ⚙ 일의 무게에 맞는 모델: 본 이야기는 가장 좋은 모델, 보조 작업은 더 빠른 모델 (Claude 구독일 때)
@@ -281,7 +288,7 @@ async function cloudFlush() {
         // 열어 둔 사이 Claude·다른 기기가 고친 내용과 합쳤어요. 화면의 봇도 합친 것으로 바꿔요 (안 바꾸면 다음 저장 때 옛 모습으로 되돌아가요)
         if (state.bot && state.bot.id === id) {
           if ((state.bot.updated || 0) > (b.updated || 0)) { await db.putBot(state.bot); cloudPending.add(id); again = true; } // 합치는 사이 또 고쳤으면 한 번 더 합쳐요
-          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; if (!document.querySelector('.playpage')) renderBot(); } }
+          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
         }
         toast('☁️ 다른 곳에서 고친 내용과 합쳤어요', 4000);
       }
@@ -312,7 +319,7 @@ async function cloudSync(quiet = true) {
     const mine = state.bot && r.pulled.find((x) => x.id === state.bot.id);
     if (mine && !mine.deleted) {
       const fresh = await db.getBot(state.bot.id);
-      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; renderBot(); }
+      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
@@ -426,6 +433,9 @@ async function openBot(id) {
   if (!bot) return home();
   bot.lore.forEach((l) => { l.ext ||= {}; });
   state.bot = bot;
+  masteryUses = null;
+  try { if (syncLoreSkills(bot)) touch(); } catch {}
+  cloudStamp.set(bot.id, bot.updated || 0); // 열기만 한 봇은 다시 올리지 않아요 (고치면 updated 가 바뀌어 올라가요)
   state.probe = '';
   state.undo = null;
   if (location.hash !== '#bot/' + id) location.hash = 'bot/' + id;
@@ -782,12 +792,12 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const abilFallback = (e) => {
     if ((e.subs || []).length || !e.v) return null;
     const cards = abilSplit(e.v);
-    return h('div', { class: 'wk-abil' }, h('div', { class: 'wk-cards' + (cards.length === 1 ? ' one' : '') }, cards.map((c) => h('div', { class: 'wk-ac' + (c.none ? ' none' : '') }, abilIcon(c.k, c.d, { kind: c.kind }), h('div', {}, h('b', {}, c.k), c.d ? h('div', {}, link(c.d)) : '')))));
+    return h('div', { class: 'wk-abil' }, h('div', { class: 'wk-cards' + (cards.length === 1 ? ' one' : '') }, cards.map((c) => { const sk = c.none ? null : skillOfLore(b, l, c.k); return h('div', { class: 'wk-ac' + (c.none ? ' none' : '') + (sk ? ' ln' : ''), role: sk ? 'link' : null, tabindex: sk ? 0 : null, title: sk ? '도감 스킬 카드 보기' : null, onclick: sk ? () => go({ __item: sk, name: sk.name }) : null }, abilIcon(c.k, c.d, { kind: c.kind }), h('div', {}, h('b', {}, c.k, sk ? h('small', { class: 'itag' }, ' ✨ 스킬') : ''), c.d ? h('div', {}, link(c.d)) : '', sk && showMst(sk) ? SK.masteryEl(h, skillMst(sk, l ? l.name : '')) : '')); })));
   };
   const abil = (e) => abilFallback(e) || h('div', { class: 'wk-abil' },
     e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
     e.subs.filter((s) => SUB_NOTE.test(s.k)).map((s) => h('div', { class: 'wk-call ' + (/약점|한계/.test(s.k) ? 'weak' : 'danger') }, h('b', {}, (/약점|한계/.test(s.k) ? '⚠ ' : '☠ ') + s.k), h('div', {}, link(s.v)))),
-    e.subs.filter((s) => !SUB_NOTE.test(s.k)).length ? h('div', { class: 'wk-cards' }, e.subs.filter((s) => !SUB_NOTE.test(s.k)).map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
+    e.subs.filter((s) => !SUB_NOTE.test(s.k)).length ? h('div', { class: 'wk-cards' }, e.subs.filter((s) => !SUB_NOTE.test(s.k)).map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); const sk = skillOfLore(b, l, s.k); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') + (sk ? ' ln' : ''), role: sk ? 'link' : null, tabindex: sk ? 0 : null, title: sk ? '도감 스킬 카드 보기' : null, onclick: sk ? () => go({ __item: sk, name: sk.name }) : null }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k, sk ? h('small', { class: 'itag' }, ' ✨ 스킬') : ''), h('div', {}, link(s.v)), sk && showMst(sk) ? SK.masteryEl(h, skillMst(sk, l.name)) : '')); })())) : '');
   const kvBlock = (e) => {
     if (e.k === '약점') return h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 약점'), h('div', {}, link(e.v)));
     if (e.k === '위험도') return h('div', { class: 'wk-call danger' }, h('b', {}, '☠ 위험도'), h('div', {}, link(e.v)));
@@ -803,7 +813,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
     if (!es.length && !free.length && !(title === '외형' && board)) continue;
     secs.push({ title, el: h('div', {}, free.map(para), es.map(kvBlock), title === '외형' && board ? h('details', { class: 'wk-gallery' }, h('summary', {}, '🖼 그림 모아 보기 (얼굴·전신·복장별)'), board) : '') });
   }
-  const mine = l ? itemsOf(b).list.filter((it) => splitNames(it.owner).includes(l.name) || it.origin === l.name) : [];
+  const mine = l ? itemsOf(b).list.filter((it) => !it.auto && (splitNames(it.owner).includes(l.name) || it.origin === l.name)) : [];
   if (mine.length) secs.push({ title: '장비·스킬', el: itemChips(b, mine, (it) => go({ __item: it, name: it.name })) });
   if (parsed.rels.length) {
     const byName = new Map(mapLoreList(b).map((x) => [x.name, x]));
@@ -2725,6 +2735,8 @@ function clockLore(mem, b, query = '') {
   return [{ name: '🕰 이야기 속 시계', always: true, order: 865, content: `[이야기 속 달력과 시간]\n${body}` }];
 }
 // 기억 → 채팅 로어북 항목
+// 🎓 스킬 숙련도 기록: mem.mastery[인물|스킬] = { who, skill, lv0, log:[{at,n}] } (되돌리기·갈림길 때 기억과 같이 되돌아가요)
+const mstUses = (mem, who, skill) => { const e = ((mem && mem.mastery) || {})[SK.masteryKey(who, skill)]; return e ? (e.log || []).reduce((a, x) => a + (x.n || 0), 0) : 0; };
 function memLore(mem, recall = '', extra = []) {
   const out = [...extra];
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
@@ -2743,6 +2755,8 @@ function memLore(mem, recall = '', extra = []) {
     const keys = [...new Set([name, ...((w && w.keys) || [])].map((k) => String(k || '').trim()).filter(Boolean))];
     out.push({ name: '🗣 ' + name, key: keys.join(','), order: 310, content: `[${name}의 말투 — 대사를 쓸 때 이 결을 지켜]\n${c.voice.trim()}` });
   }
+  const mst = Object.values(mem.mastery || {}).filter((e) => e && e.log && e.log.length).sort((x, y) => (y.log[y.log.length - 1].at || 0) - (x.log[x.log.length - 1].at || 0)).slice(0, 24);
+  if (mst.length) out.push({ name: '🎓 스킬 숙련도', always: true, order: 846, content: `[이야기에서 쌓인 스킬 숙련도 — 단계에 맞게 묘사해. 초급·중급은 서툴거나 불안정하고 시간·집중이 더 들며, 상급·숙련은 능숙하고, 달인·극은 군더더기 없이 정확해. 숙련이 높아도 설정에 없는 새 힘이 생기지는 않아]\n${mst.map((e) => { const m = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill)); return `- ${e.who}의 ${e.skill}: ${m.name}`; }).join('\n')}` });
   const own = Object.entries(mem.itemOwn || {}).map(([name, io]) => ({ name, io, c: io.log[io.log.length - 1] })).filter((x) => x.c).slice(-24);
   if (own.length) out.push({ name: '🎒 지금 소지품', always: true, order: 845, content: `[이야기에서 주인이 바뀐 물건·장비의 지금 주인 — 이 소유를 어기지 말고 이어 써. 주인이 아닌 사람이 들고 있으려면 글에 넘겨받은 일이 나와야 해]\n${own.map((x) => `- ${x.name}${x.io.type === '스킬' ? ' (스킬)' : ''}: ${x.c.owner ? '지금 ' + x.c.owner : '주인 없음(잃음)'}${x.c.stored ? ' · 보관 중' : ''}${x.c.from && x.c.from !== x.c.owner ? ` (이전: ${x.c.from})` : ''}`).join('\n')}` });
   const story = [];
@@ -2807,6 +2821,12 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
     K.calOf(b) && `이야기 달력: D+0 = ${cw(`D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}. 이번 기록의 "when"은 반드시 "D+n HH:MM" 형식(24시간, 예: "D+3 20:10")으로 적어 — 대화 속 마지막 장면의 시각이야. 시각이 글에 안 나오면 분위기(밤·낮)와 앞 시점에서 가장 그럴듯하게 추정해. 시점은 앞 시점보다 앞서면 안 돼(회상 장면은 제외).`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
+    (() => { // 🎓 이번 대화에 나온 인물이 가진 스킬 목록 (skillUse에 이름 그대로 적게)
+      const t = itemsOf(b); const sk = [...t.list, ...((p.dex && p.dex.items) || []), ...(mem.itemsNew || [])].filter((o) => itemType(o) === '스킬');
+      const by = new Map();
+      for (const o of sk) for (const who of splitNames(o.owner)) if (low.includes(who.toLowerCase()) || (b.lore.find((l) => l.name === who) || { keys: [] }).keys.some((k) => k && low.includes(String(k).toLowerCase()))) { if (!by.has(who)) by.set(who, new Set()); by.get(who).add(o.name); }
+      return by.size ? `인물별 스킬 (skillUse에는 이 이름 그대로):\n${[...by].slice(0, 12).map(([w, ss]) => `- ${w}: ${[...ss].slice(0, 14).join(', ')}`).join('\n')}` : '';
+    })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
@@ -2982,6 +3002,26 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       const line = owner !== cur.owner ? (owner ? `${who0 ? who0 + '의 ' : ''}${base.name}이(가) ${owner}에게 ${skill ? '전해짐' : '넘어감'}` : `${who0 ? who0 + '의 ' : ''}${base.name}을(를) 잃음(주인 없음)`) : `${cur.owner ? cur.owner + '의 ' : ''}${base.name}이(가) ${stored ? '보관 중' : '다시 몸에 지님'}`;
       mem.events.push('🎒 ' + line); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || '';
     }
+  }
+  // 🎓 스킬 숙련도: 이번 대화에서 쓴 스킬마다 횟수를 쌓고, 단계가 오르면 사건 줄로 남겨요
+  {
+    const t = itemsOf(b); const all = [...t.list, ...((p.dex && p.dex.items) || []), ...(mem.itemsNew || [])].filter((o) => itemType(o) === '스킬');
+    const nn = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+    mem.mastery ||= {};
+    for (const x of Array.isArray(j.skillUse) ? j.skillUse : []) {
+      const who = String((x && x.who) || '').trim().slice(0, 40), sn = String((x && x.skill) || '').trim();
+      const it = all.find((o) => nn(o.name) === nn(sn) || (o.alias || []).some((a) => nn(a) === nn(sn)));
+      if (!who || !it) continue;
+      const own = splitNames(it.owner); const whoFull = own.find((o) => nn(o) === nn(who)) || own.find((o) => nn(who).length >= 2 && (nn(o).includes(nn(who)) || nn(who).includes(nn(o)))) || (own.length ? '' : who);
+      if (!whoFull) continue;
+      const key = SK.masteryKey(whoFull, it.name);
+      const e = (mem.mastery[key] ||= { who: whoFull, skill: it.name, lv0: SK.lvIdx(it), log: [] });
+      const was = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill)).i;
+      e.log.push({ at: to, n: Math.min(3, Math.max(1, Math.round(Number(x.n)) || 1)) });
+      const now = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill));
+      if (now.i > was) { mem.events.push(`🎓 ${e.who}의 ${e.skill}이(가) ${now.name} 단계에 이름`); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || ''; }
+    }
+    const ks = Object.keys(mem.mastery); if (ks.length > 300) ks.sort((x, y) => ((mem.mastery[x].log.slice(-1)[0] || {}).at || 0) - ((mem.mastery[y].log.slice(-1)[0] || {}).at || 0)).slice(0, ks.length - 300).forEach((k) => delete mem.mastery[k]);
   }
   { const ks = Object.keys(mem.cast); if (ks.length > 400) ks.sort((x, y) => (mem.cast[x].at || 0) - (mem.cast[y].at || 0)).slice(0, ks.length - 400).forEach((k) => delete mem.cast[k]); }
   mem.recordedTo = to;
@@ -3267,6 +3307,7 @@ async function playScreen(p, fresh) {
   fixEngine(E, user);
   const greets = [b.first_mes, ...b.alternate_greetings];
   p.mem ||= newMem(); p.opts ||= { keep: 24, record: true };
+  masteryUses = (who, skill) => mstUses(p.mem, who, skill);
   const host = h('div', { class: 'chatlog risu play' });
   const root = host.attachShadow({ mode: 'open' });
   const plogs = []; // 이 화면의 진행 기록 (답 쓰기·기록·삽화). 상태 줄을 누르면 보여요
@@ -3552,7 +3593,7 @@ async function playScreen(p, fresh) {
         h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
         mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it._dex ? ' (플레이 도감)' : ''}${it.fromWhen || it.when ? ' · ' + (it.fromWhen || it.when) : ''}`) : '',
         h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(effOwn(it)).join(', ') || '없음')),
-        it.effect && h('div', {}, it.effect), it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
+        it.effect && h('div', {}, it.effect), showMst(it) ? SK.masteryEl(h, topMst(it)) : '', it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
         : h('p', { class: 'hint' }, '아직 도감이 비어 있어요. 이름 붙은 아이템·장비·스킬이 나오면 ✨ 새로 생김에 모이고, 확정하면 여기에 들어와요.'),
       t.list.length ? h('button', { class: 'btn small', style: { marginTop: '10px' }, onclick: () => { c(); moduleOutSheet('items'); } }, '📦 리스 모듈로 내보내기') : '');
   };
@@ -3769,12 +3810,20 @@ async function playScreen(p, fresh) {
       return '\n가진 장비(후보): ' + mine.slice(0, 6).map((o) => `${o.name}${o.stored ? ' [보관 중]' : o.hold ? ' [평소 손에 듦]' : ''}${o.look && o.look.appearance ? ` [그림 태그: ${String(o.look.appearance).replace(/no humans,?\s*|object focus,?\s*|still life,?\s*|simple background,?\s*/g, '').trim()}]` : ''}${o.desc || o.effect ? ` (${clip(o.desc || o.effect, 70)})` : ''}`).join(' / ');
     } catch { return ''; }
   };
+  // 💥 이 인물의 스킬 이펙트 태그 (장면에서 그 스킬을 쓸 때만 그림에 넣어요 · 숙련 단계가 세기를 정해요)
+  const skillFxOf = (name) => {
+    try {
+      const all = [...itemsOf(b).list, ...(p.dex.items || []), ...(p.mem.itemsNew || [])].filter((o, i, a) => a.findIndex((y) => y.name === o.name) === i && itemType(o) === '스킬' && splitNames(o.owner).includes(name));
+      const ls = all.map((o) => SK.fxLine(o, mstUses(p.mem, name, o.name))).filter(Boolean).slice(0, 8);
+      return ls.length ? `\n스킬 이펙트(장면 글에서 쓰는 순간에만): ${ls.join(' / ')}` : '';
+    } catch { return ''; }
+  };
   const directShots = async (plainScene, before, want, cast) => {
     const castText = cast.map((c) => {
       const lk = lookOfWho(c);
       const st = (p.mem.looks || {})[c.name];
       const ag = st && st.age && st.age.tags ? st.age : null;
-      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : c.dex ? `\n설정: ${clip(c.dex.ko || c.dex.text, 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
+      return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${skillFxOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : c.dex ? `\n설정: ${clip(c.dex.ko || c.dex.text, 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
@@ -4345,6 +4394,7 @@ async function playScreen(p, fresh) {
     for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
     for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
     for (const [k, io] of Object.entries(mem.itemOwn || {})) { io.log = (io.log || []).filter((x) => (x.at || 0) <= n); if (!io.log.length) delete mem.itemOwn[k]; }
+    for (const [k, e] of Object.entries(mem.mastery || {})) { e.log = (e.log || []).filter((x) => (x.at || 0) <= n); if (!e.log.length) delete mem.mastery[k]; }
     mem.itemMoves = (mem.itemMoves || []).filter((x) => (x.at || 0) <= n);
     mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n);
     mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
@@ -5177,7 +5227,7 @@ ${out.join('\n')}
   const fighterText = (n, useNow) => {
     const l = personLore(n);
     const lk = l ? (extOf(l).gongbang_look || {}) : (b.look || {});
-    let gear = ''; try { gear = itemsOf(b).list.filter((o) => o.owner === n).map((o) => `${o.name}${o.grade ? `(${o.grade})` : ''}${o.effect ? `: ${clip(o.effect, 80)}` : ''}`).join(' / '); } catch {}
+    let gear = ''; try { gear = itemsOf(b).list.filter((o) => !o.auto && o.owner === n).map((o) => `${o.name}${o.grade ? `(${o.grade})` : ''}${o.effect ? `: ${clip(o.effect, 80)}` : ''}`).join(' / '); } catch {}
     return [`설정: ${l ? clip(plain(l.content), 1800) : clip(b.description, 1200)}`, tierInfo(n) && `티어:\n${tierInfo(n)}`, gear && `가진 장비·스킬: ${gear}`,
       battleOutfits(lk).length ? `전투·변신 모습: ${battleOutfits(lk).map((o) => o.name).join(', ')}` : '',
       useNow && wikiOf(n) && `이야기에서 지금까지: ${clip(wikiOf(n), 500)}`, useNow && nowOf(n) && `지금 상태: ${nowOf(n)}`].filter(Boolean).join('\n');
@@ -6393,6 +6443,12 @@ const typeIcon = (ty) => (ITEM_TYPES.find((x) => x[0] === ty) || ITEM_TYPES[0])[
 const splitNames = (s) => String(s || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
 const itemType = (it) => it.type || '아이템';
 const isSkill = (it) => itemType(it) === '스킬';
+// 🎓 숙련도: ▶ 플레이 안에서는 그 이야기에서 쌓인 횟수(masteryUses)를, 밖에서는 도감에 적은 시작 숙련도만 써요
+let masteryUses = null; // (인물, 스킬 이름) → 횟수
+const skillMst = (it, owner) => SK.mastery(it, masteryUses ? masteryUses(owner, it.name) : 0);
+const showMst = (it) => isSkill(it) && (!!masteryUses || it.lv != null);
+// 소유자 중 가장 높은 숙련도
+const topMst = (it) => { const os = splitNames(it.owner); const ms = (os.length ? os : ['']).map((o) => skillMst(it, o)); return ms.sort((x, y) => y.total - x.total)[0]; };
 function itemText(it, main) {
   const nm = (n) => (n === main ? '{{char}}' : n);
   const sk = isSkill(it);
@@ -6413,8 +6469,8 @@ function syncOwnLore(b) {
   for (const l of b.lore) {
     if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
     let body = String(l.content || '').replace(OWN_LINE_RE, '');
-    const mine = t.toLore ? t.list.filter((it) => splitNames(it.owner).includes(l.name)) : [];
-    const made = t.toLore ? t.list.filter((it) => it.origin === l.name && !splitNames(it.owner).includes(l.name)) : [];
+    const mine = t.toLore ? t.list.filter((it) => !it.auto && splitNames(it.owner).includes(l.name)) : [];
+    const made = t.toLore ? t.list.filter((it) => !it.auto && it.origin === l.name && !splitNames(it.owner).includes(l.name)) : [];
     if (mine.length || made.length) {
       const parts = [mine.length && `가진 것: ${mine.map((it) => `${it.name}(${it.grade} ${itemType(it)})`).join(', ')}`, made.length && `만든/창시한 것: ${made.map((it) => it.name).join(', ')}`].filter(Boolean);
       const line = `[소지·자동] ${parts.join(' / ')}`;
@@ -6430,7 +6486,7 @@ function syncItemLore(b) {
   const t = itemsOf(b);
   const main = b.name || '주인공';
   const min = gradeIdx(t, t.minLore);
-  const want = t.toLore ? t.list.filter((it) => it.name && gradeIdx(t, it.grade) >= (min < 0 ? 0 : min)) : [];
+  const want = t.toLore ? t.list.filter((it) => it.name && !it.auto && gradeIdx(t, it.grade) >= (min < 0 ? 0 : min)) : [];
   const keep = new Set(want.map((it) => it.id));
   for (let i = b.lore.length - 1; i >= 0; i--) { const g = extOf(b.lore[i]).gongbang_item; if (g && !keep.has(g.id)) b.lore.splice(i, 1); }
   for (const it of want) {
@@ -6442,6 +6498,59 @@ function syncItemLore(b) {
     l.ext.gongbang_item = { ...it };
   }
 }
+// 🔗 인물·괴물 로어의 "사용 능력" 줄(- 이름: 효과 / 대가)을 도감 스킬 카드로 자동 연결해요.
+// 자동으로 만든 카드(it.auto)는 로어를 고치면 따라 바뀌고, 손으로 고치면(it.manual) 그대로 둬요. 로어에서 줄이 사라지면 같이 빠져요.
+const slug = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+function loreAbilities(l) {
+  const parsed = wikiParse(l.content || '');
+  const out = [];
+  for (const e of parsed.kv) {
+    if (!/^(사용 능력|특수 능력|능력)$/.test(e.k)) continue;
+    const notes = e.subs.filter((s) => SUB_NOTE.test(s.k));
+    const shared = (k) => { const n = notes.find((s) => (k === 'cost' ? /^(대가|부작용|제약)$/ : /^(약점|한계)$/).test(s.k)); return n ? n.v : ''; };
+    const cat = /^\[.*\]/.test(e.v) ? e.v.replace(/^\[([^\]]*)\].*$/, '$1').trim() : '';
+    const subs = e.subs.filter((s) => !SUB_NOTE.test(s.k));
+    if (subs.length) {
+      for (const s of subs) {
+        const [eff, ...rest] = s.v.split(/\s+\/\s+/);
+        const cost = rest.join(' / ').replace(/^(대가|부작용)\s*[:：]\s*/, '') || shared('cost');
+        out.push({ name: s.k, effect: eff.trim(), cost, weak: shared('weak'), cat });
+      }
+    } else if (/\[[^\]]+\]/.test(e.v) && !/^없음/.test(e.v)) {
+      for (const c of abilSplit(e.v)) if (!c.none && c.k) out.push({ name: c.k, effect: c.d, cost: shared('cost'), weak: shared('weak'), cat: '' });
+    }
+  }
+  return out;
+}
+function syncLoreSkills(b) {
+  const t = itemsOf(b);
+  const grade = (t.grades[1] || t.grades[0] || { name: '일반' }).name;
+  const want = new Map();
+  for (const l of b.lore) {
+    if (groupIdOf(l) || !l.name || !['person', 'monster'].includes(kindOf(l)) || extOf(l).gongbang_item) continue;
+    if (!/(사용 능력|특수 능력|능력)\s*[:：]/.test(l.content || '')) continue;
+    for (const a of loreAbilities(l)) {
+      const nm = String(a.name).trim().slice(0, 40);
+      if (!nm || /^(없음|능력 없음)$/.test(nm)) continue;
+      const id = `lore-${l.id}-${slug(nm)}`;
+      if (!want.has(id)) want.set(id, { l, nm, a });
+    }
+  }
+  let changed = false;
+  const have = new Map(t.list.filter((it) => it.auto).map((it) => [it.id, it]));
+  for (const [id, { l, nm, a }] of want) {
+    const desc = [a.cat && `분류: ${a.cat}`, a.cost && `대가: ${a.cost}`, a.weak && `약점: ${a.weak}`].filter(Boolean).join('\n');
+    const cur = have.get(id);
+    if (!cur) { t.list.push({ id, type: '스킬', name: nm, grade, owner: l.name, origin: '', history: [], effect: a.effect, desc, auto: true, src: l.id }); changed = true; continue; }
+    if (cur.manual) continue;
+    if (cur.name !== nm || cur.effect !== a.effect || cur.desc !== desc || cur.owner !== l.name) { Object.assign(cur, { name: nm, effect: a.effect, desc, owner: l.name }); changed = true; }
+  }
+  const before = t.list.length;
+  t.list = t.list.filter((it) => !(it.auto && !it.manual && !want.has(it.id)));
+  return changed || t.list.length !== before;
+}
+// 능력 카드 ↔ 도감 스킬 (인물·괴물 카드의 능력 카드를 누르면 스킬 카드로)
+const skillOfLore = (b, l, name) => (l ? itemsOf(b).list.find((it) => it.auto && it.src === l.id && slug(it.name) === slug(name)) : null);
 function itemSheet(b, it, after) {
   const t = itemsOf(b);
   const cur = it ? { ...it, history: [...(it.history || [])] } : { id: crypto.randomUUID(), type: itemFilterType || '아이템', name: '', grade: t.grades[Math.min(3, t.grades.length - 1)].name, owner: '', origin: '', history: [], effect: '', desc: '' };
@@ -6476,6 +6585,9 @@ function itemSheet(b, it, after) {
     labels.origin, origin,
     labels.history, hist, histAdd,
     h('label', { class: 'f' }, '효과'), effect, h('label', { class: 'f' }, '설명'), desc,
+    isSkill(cur) && h('div', { class: 'row', style: { gap: '8px', marginTop: '8px', alignItems: 'flex-end' } },
+      h('div', { class: 'grow' }, h('label', { class: 'f' }, '🎓 시작 숙련도', h('small', {}, ' · 이야기에서 쓸수록 올라가요')), h('select', { onchange: (e) => { if (e.target.value === '') delete cur.lv; else cur.lv = +e.target.value; } }, h('option', { value: '', selected: cur.lv == null }, '정하지 않음'), SK.LEVELS.map((x, i) => h('option', { value: i, selected: cur.lv === i }, x.n)))),
+      h('div', { class: 'grow' }, h('label', { class: 'f' }, '💥 삽화 이펙트', h('small', {}, ' · 쓰는 장면 그림에 들어가요')), h('select', { onchange: (e) => { if (e.target.value) cur.fxKind = e.target.value; else delete cur.fxKind; } }, h('option', { value: '', selected: !cur.fxKind }, '자동 (이름·효과로)'), h('option', { value: 'none', selected: cur.fxKind === 'none' }, '없음'), SK.FX_KINDS.map((k) => h('option', { value: k, selected: cur.fxKind === k }, SK.FX[k][0]))))),
     itemType(cur) === '장비' && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.hold, onchange: (e) => { if (e.target.checked) cur.hold = true; else delete cur.hold; } }), ' 평소 손에 듦 (이야기에서 따로 안 나오면 삽화에서 이걸 들고 나와요)'),
     !isSkill(cur) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.stored, onchange: (e) => { if (e.target.checked) cur.stored = true; else delete cur.stored; } }), ' 보관 중 (평소엔 안 들고 다녀요 · 삽화에 안 그려요)'),
     it && h('button', { class: 'btn small', style: { marginTop: '8px' }, onclick: () => {
@@ -6490,6 +6602,7 @@ function itemSheet(b, it, after) {
       h('button', { class: 'btn primary', onclick: () => {
         if (!name.value.trim()) return toast('이름을 적어 주세요');
         Object.assign(cur, { name: name.value.trim(), grade: grade.value, owner: splitNames(owner.value).join(', '), origin: origin.value.trim(), effect: effect.value.trim(), desc: desc.value.trim() });
+        if (it && it.auto) cur.manual = true; // 손으로 고친 자동 스킬은 로어가 바뀌어도 그대로 둬요
         if (it) Object.assign(it, cur); else t.list.push(cur);
         syncItemLore(b); touch(); close(); after();
         if (!it && gradeIdx(t, cur.grade) >= Math.max(0, gradeIdx(t, t.minLore))) autoDrawItem(b, cur);
@@ -6503,7 +6616,7 @@ function itemChips(b, list, pick) {
   const col = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
   return h('div', { class: 'wk-cards' }, list.map((it) => h('div', { class: 'wk-ac ln', role: 'link', tabindex: 0, onclick: () => pick(it) },
     itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { fallback: isSkill(it) ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }),
-    h('div', {}, h('b', {}, it.name, ' ', h('span', { class: 'igrade', style: { background: col(it.grade) } }, it.grade), h('small', { class: 'itag' }, `${typeIcon(itemType(it))} ${itemType(it)}`)), h('div', {}, clip(it.effect || it.desc || '', 60))))));
+    h('div', {}, h('b', {}, it.name, ' ', h('span', { class: 'igrade', style: { background: col(it.grade) } }, it.grade), h('small', { class: 'itag' }, `${typeIcon(itemType(it))} ${itemType(it)}`)), h('div', {}, clip(it.effect || it.desc || '', 60)), showMst(it) ? SK.masteryEl(h, topMst(it)) : ''))));
 }
 function itemWiki(b, it, opts = {}) {
   const t = itemsOf(b);
@@ -6544,6 +6657,11 @@ function itemWiki(b, it, opts = {}) {
   const body = [];
   if (effect) body.push(sec('효과', h('div', { class: 'wk-abil' }, h('div', { class: 'wk-cards one' }, h('div', { class: 'wk-ac' }, abilIcon(it.name, text, { fallback: sk ? 'star' : 'gear' }), h('div', {}, h('b', {}, it.name), h('div', {}, link(effect))))))));
   if (cost) body.push(h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 대가'), h('div', {}, link(cost))));
+  if (sk && showMst(it)) {
+    const os = splitNames(it.owner);
+    body.push(sec('🎓 숙련도', h('div', { class: 'mst-list' }, (os.length ? os : ['']).map((o) => { const m = skillMst(it, o); return h('div', { class: 'mst-row' }, h('span', { class: 'mst-who' }, o || '아직 익힌 사람 없음'), SK.masteryEl(h, m, { big: true }), h('small', {}, m.next ? `다음 ${m.nextName}까지 ${m.next}번` : '극의 경지')); }), h('p', { class: 'hint' }, masteryUses ? '이야기에서 이 스킬을 쓰는 장면이 기록될 때마다 쌓여요.' : '▶ 플레이에서 쓸수록 올라가요. 시작 숙련도는 ✎ 고치기에서 정해요.'))));
+  }
+  if (sk && SK.fxLabel(it)) body.push(h('p', { class: 'hint fxline', title: SK.fxTags(it) }, '💥 삽화 이펙트: ', h('b', {}, SK.fxLabel(it)), ' — 이 스킬을 쓰는 장면의 그림에 들어가요'));
   if (desc) body.push(sec('설명', h('p', { class: 'pf-p' }, link(desc))));
   const users = [...new Set([...splitNames(it.owner), ...(it.origin ? [it.origin] : []), ...(it.history || [])])];
   const peopleLore = users.map((n) => ({ n, x: loreOf(n) })).filter((u) => u.x);
@@ -6657,7 +6775,7 @@ function moduleFor(b, kind, auto = false) {
   }
   const t = itemsOf(b);
   if (!t.list.length) throw new Error('도감에 아이템이 없어요');
-  const sorted = [...t.list].sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
+  const sorted = t.list.filter((it) => !it.auto).sort((x, y) => gradeIdx(t, y.grade) - gradeIdx(t, x.grade));
   const seed = { grades: t.grades.map((g) => g.name), list: sorted.map((it) => ({ name: it.name, type: itemType(it), grade: it.grade, owner: it.owner || '', origin: it.origin || '', history: it.history || [], effect: it.effect || '', alias: it.alias || [] })) };
   return {
     name: `${main} · 도감`,
