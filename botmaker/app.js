@@ -3440,6 +3440,28 @@ function placeIll(body, done) {
     else { if (wrap) wrap.before(el); else body.append(el); if (badge) el.after(badge); }
   });
 }
+// ----- ✨ 몰입 연출 도우미 (AI 호출 없이 글에서 바로 짐작해요) -----
+const SKY_STOPS = [[0, 235, 45, 12], [5, 250, 40, 18], [6.5, 18, 45, 30], [8, 205, 45, 28], [12, 205, 55, 32], [16, 200, 45, 28], [18, 20, 55, 30], [20, 255, 40, 19], [24, 235, 45, 12]];
+function skyColor(hr) {
+  let a = SKY_STOPS[0], c = SKY_STOPS[SKY_STOPS.length - 1];
+  for (let i = 0; i < SKY_STOPS.length - 1; i++) if (hr >= SKY_STOPS[i][0] && hr <= SKY_STOPS[i + 1][0]) { a = SKY_STOPS[i]; c = SKY_STOPS[i + 1]; break; }
+  const t = c[0] === a[0] ? 0 : (hr - a[0]) / (c[0] - a[0]);
+  let dh = c[1] - a[1]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+  return `hsl(${Math.round((a[1] + dh * t + 360) % 360)} ${Math.round(a[2] + (c[2] - a[2]) * t)}% ${Math.round(a[3] + (c[3] - a[3]) * t)}%)`;
+}
+const skyIcon = (hr) => (hr >= 20 || hr < 5 ? '🌙' : hr < 8 ? '🌅' : hr < 17 ? '☀️' : '🌇');
+const MOOD_BATTLE = /전투|칼날|검을|검이|총성|총알|폭발|베었|베어|휘둘|찔렀|찔러|비명|충돌|공격|피가|피를|피투성|쓰러졌|돌진|발톱|으르렁|포효|터져|핏|주먹|타격|막아냈|맞부딪/g;
+const MOOD_HORROR = /소름|섬뜩|오싹|공포|무서|괴물|그림자|속삭|어둠 속|기괴|비릿|썩은|시체|악취|울음소리|시선이|등골|떨리|숨을 죽|불길|으스스/g;
+const MOODS = { night: { ico: '🌙', name: '밤' }, dusk: { ico: '🌇', name: '해 질 녘' }, battle: { ico: '⚔️', name: '전투' }, horror: { ico: '👁', name: '긴장·공포' } };
+// 마지막 답에서 분위기를 짐작: 전투·공포는 낱말이 여러 번 나올 때만, 아니면 시각(밤·해질녘)
+function moodOf(text, hr) {
+  const t = String(text || '');
+  const nb = (t.match(MOOD_BATTLE) || []).length, nh = (t.match(MOOD_HORROR) || []).length;
+  if (nb >= 4 && nb >= nh) return 'battle';
+  if (nh >= 3) return 'horror';
+  if (hr != null) return hr >= 20 || hr < 5 ? 'night' : hr >= 17 ? 'dusk' : '';
+  return /밤|새벽|달빛|한밤|자정/.test(t) ? 'night' : /노을|해질녘|해 질 녘|석양/.test(t) ? 'dusk' : '';
+}
 const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
@@ -3462,9 +3484,15 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illbtns{display:flex;gap:6px;margin-top:8px} .illbtns button.gsw{padding:4px 10px;font-size:12.5px}
 [data-gb="뉴스"],[data-gb="속보"],[data-gb="게시판"]{cursor:pointer;position:relative}
 [data-gb="뉴스"]::after,[data-gb="속보"]::after{content:'기사 전문 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
-[data-gb="게시판"]::after{content:'게시글 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}`;
+[data-gb="게시판"]::after{content:'게시글 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
+.body{color:var(--mt,#e8e8f0);transition:color 1.2s}
+.ln.whisper{font-size:.86em;opacity:.7;letter-spacing:.03em}
+@keyframes gbShake{0%,100%{transform:translateX(0)}15%{transform:translateX(-4px) rotate(-.4deg)}30%{transform:translateX(4px)}45%{transform:translateX(-3px)}60%{transform:translateX(3px)}80%{transform:translateX(-1px)}}
+.ln.shock{animation:gbShake .5s ease-in-out 1}
+@media (prefers-reduced-motion:reduce){.ln.shock{animation:none}}
+.spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBar: true, spkc: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -3572,12 +3600,27 @@ function readify(body, r, b, names = []) {
           const sp = h('span', { class: 'cb' }); sp.innerHTML = x.replace(/^(\s*(?:<[^>]+>)*)[—–]\s*/, '$1'); box.append(sp);
         } else {
           box = null;
-          const sp = h('span', { class: 'ln' + (k ? ' ' + k : '') }); sp.innerHTML = x;
-          if (k === 'say' && r.name && nm.length) {
+          const sp = h('span', { class: 'ln' + (k ? ' ' + k : '') + (r.fxs && (k === 'sfx' || k === 'big') ? ' shock' : '') }); sp.innerHTML = x;
+          if (k === 'say' && ((r.name && nm.length) || r.fxt)) {
             // 대사 뒤에 붙은 글 → 앞 줄 → 다음 줄 순서로 말한 사람을 짐작해요 (없으면 이름표를 안 달아요)
             const after = x.replace(/^[\s\S]*?<\/mark>/, '');
-            let who = findName(plain(after)) || (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1])) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1])) : null);
-            if (who) sp.prepend(h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 70% 78%)` } }, who));
+            const quote = plain(x.slice(0, x.length - after.length));
+            if (r.fxt) {
+              const an = plain(after);
+              if (/속삭|귓속말|나직|낮게|작게|웅얼|중얼|숨죽|들릴락 ?말락|가느다랗/.test(an) || /^[\s“"‘']*[(（]/.test(quote)) sp.classList.add('whisper');
+              else if (r.fxs && (/외쳤|소리쳤|소리치|고함|절규|포효|비명|악을 썼/.test(an) || /!{2,}|!\?|\?!/.test(quote))) sp.classList.add('shock');
+            }
+            if (r.name && nm.length) {
+              let who = findName(plain(after)) || (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1])) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1])) : null);
+              if (who) {
+                const tag = h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 70% 78%)` } }, who);
+                if (r.spkc) {
+                  sp.style.borderLeftColor = `hsl(${hue(who)} 70% 68%)`;
+                  try { const im = faceRef(b, who) || (who === b.name ? faceRef(b, who, { main: true }) : null); if (im) tag.prepend(h('img', { class: 'av', src: blobUrl(im), alt: '' })); } catch { /* 얼굴 그림이 없으면 이름표만 */ }
+                }
+                sp.prepend(tag);
+              }
+            }
           }
           out.push(sp);
         }
@@ -3594,7 +3637,9 @@ function readControls(onChange) {
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, READ_OPTS[k].map((t, i) => h('button', { class: 'btn small' + (readOf()[k] === i ? ' primary' : ''), onclick: () => set(k, i) }, t))));
   const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
-    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'),
+    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
+    h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
   draw();
@@ -3764,6 +3809,76 @@ async function playScreen(p, fresh) {
     clearTimeout(usageTimer); usageTimer = setTimeout(() => { playSave(p); status(); }, 4000);
   });
   const info = h('button', { class: 'pp-status', title: '눌러서 진행 기록 보기', onclick: () => logSheet() }, '이야기 여는 중…');
+  // ----- ✨ 몰입 연출: 날짜·시간 줄 / 장면 분위기 색감 / 인물 컷인 (모두 읽기 모양 Aa 에서 끌 수 있어요) -----
+  const skyEl = h('div', { class: 'pp-sky', hidden: true });
+  const cutLayer = h('div', { class: 'cutlayer' });
+  const lastChar = () => { const ms = E.messages(); for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === 'char') return { i, text: String(ms[i].data || '') }; return null; };
+  const curWhen = () => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
+    const ms = E.messages();
+    for (let i = ms.length - 1, n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
+    return (p.mem && p.mem.when) || '';
+  };
+  const fxUpdate = () => {
+    const rd = readOf();
+    let mood = '';
+    try {
+      const w = curWhen(); const pw = K.parseWhen(w); const lc = lastChar();
+      const hr = pw.h != null ? pw.h + (pw.m || 0) / 60 : null;
+      mood = rd.fxMood !== false ? moodOf(lc && lc.text, hr) : '';
+      if (rd.fxBar !== false && (pw.day != null || pw.h != null)) {
+        const c = K.calOf(b);
+        const day = c ? K.fmtWhen(c, w, { short: true, keepD: true }) : `${pw.day != null ? 'D+' + pw.day : ''}${pw.h != null && /\d{1,2}\s*(:|시)/.test(w) ? ' · ' + K.clock(pw.h, pw.m) : pw.tod ? ' · ' + pw.tod : ''}`;
+        skyEl.hidden = false;
+        skyEl.style.background = hr != null ? skyColor(hr) : '#262a3a';
+        skyEl.replaceChildren(h('span', { class: 'sk-ic' }, hr != null ? skyIcon(hr) : '🕓'), h('span', { class: 'sk-t' }, day), mood && (mood === 'battle' || mood === 'horror') ? h('span', { class: 'sk-m' }, MOODS[mood].ico + ' ' + MOODS[mood].name) : '');
+      } else skyEl.hidden = true;
+    } catch (e) { skyEl.hidden = true; }
+    const pg = host.closest('.playpage'); if (pg) pg.dataset.mood = mood;
+    const tone = { night: '#dfe4fa', battle: '#f6e6e1', horror: '#dcebe2', dusk: '#f3e8dc' }[mood];
+    if (tone) host.style.setProperty('--mt', tone); else host.style.removeProperty('--mt');
+  };
+  // 🎴 컷인: 처음 나온 인물·각성하는 인물 (글에서 이름을 찾아요. 이미 지난 대화는 조용히 "본 것"으로 쳐요)
+  p.seenCast ||= null;
+  const nameKeys = (n) => { const k = [n]; if (/^[가-힣]{3}$/.test(n)) k.push(n.slice(1)); else if (/\s/.test(n)) k.push(...n.split(/\s+/).filter((x) => x.length >= 2)); return k; };
+  const cutNames = () => [...new Set(castOf(b).filter((n) => n && n.length >= 2 && n !== user))];
+  const AWAKE = /각성|변신|해방|폭주|개방|본모습|본 모습|정체를 드러|눈을 떴다|힘이 터져/;
+  const cutScan = (idx, text, backfill) => {
+    const seen = new Set(p.seenCast || []);
+    const found = [];
+    const names = cutNames().sort((x, y) => y.length - x.length);
+    const sents = String(text).split(/(?<=[.!?…。])\s+|\n+/);
+    for (const n of names) {
+      const ks = nameKeys(n);
+      const hit = ks.some((k) => text.includes(k));
+      if (!hit) continue;
+      if (!seen.has(n)) { seen.add(n); if (!backfill && n !== b.name) found.push({ n, kind: 'first' }); continue; }
+      if (!backfill && AWAKE.test(text)) {
+        const near = sents.some((st) => AWAKE.test(st) && ks.some((k) => st.includes(k)));
+        p.cutAt ||= {};
+        if (near && !(p.cutAt[n] != null && idx - p.cutAt[n] < 8)) { p.cutAt[n] = idx; found.push({ n, kind: 'awake' }); }
+      }
+    }
+    p.seenCast = [...seen];
+    return found;
+  };
+  let cutBusy = false; const cutQ = [];
+  const cutShow = async () => {
+    if (cutBusy || !cutQ.length) return; cutBusy = true;
+    const c = cutQ.shift();
+    let url = '';
+    try { const im = faceRef(b, c.n) || (c.n === b.name ? faceRef(b, c.n, { main: true }) : null); if (im) url = blobUrl(im); } catch { /* 그림이 없어도 카드는 떠요 */ }
+    const el = h('div', { class: 'cutin ' + c.kind }, url ? h('img', { src: url, alt: '' }) : h('div', { class: 'cut-noimg' }, '👤'),
+      h('div', { class: 'cut-t' }, h('small', {}, c.kind === 'awake' ? '⚡ 각성' : '✨ 처음 등장'), h('b', {}, c.n)));
+    const done = () => { if (!el.isConnected) return; el.classList.add('out'); setTimeout(() => { el.remove(); cutBusy = false; cutShow(); }, 380); };
+    el.onclick = done; cutLayer.append(el); setTimeout(done, 2800);
+  };
+  const cutIns = (idx, text) => {
+    const found = cutScan(idx, text, false);
+    if (readOf().fxCut === false) return;
+    for (const c of found.slice(0, 2)) cutQ.push(c);
+    cutShow();
+  };
+  const cutBackfill = () => { if (p.seenCast) return; p.seenCast = []; E.messages().forEach((m, i) => { if (m.role === 'char') cutScan(i, String(m.data || ''), true); }); cutScan(-1, String(greeting() || ''), true); p.seenCast = [...new Set([...p.seenCast, b.name].filter(Boolean))]; }
   const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기 · 비워 두고 보내면 이야기가 이어져요` });
   const send = h('button', { class: 'btn primary' }, '보내기');
   let promptName = '';
@@ -3893,6 +4008,7 @@ async function playScreen(p, fresh) {
   }, 1000);
   // 읽는 중이면 화면 위치를 건드리지 않아요: 맨 아래 근처일 때와 새 말(내가 보냄·답이 옴)일 때만 아래로 따라가요
   let stuck = true, lastCount = -1, wasPending = false;
+  let fxLive = null; // 방금 온 답 {idx, done}: 글자 흔들림을 한 번만
   const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
   host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
   // 이 답에 아직 모자란 삽화 장수 (실패한 건 안 센다). 삽화를 끈 이야기·오프닝 인사는 버튼을 안 보여요
@@ -3911,6 +4027,10 @@ async function playScreen(p, fresh) {
     const block = async (idx, role) => {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
+      if (role !== 'user') {
+        // 읽기 모양(장면 머리글·말풍선·이름표)과 글자 연출. 흔들림은 방금 온 답에서 한 번만 보여줘요
+        try { readify(body, { ...rd, fxt: rd.fxText !== false, fxs: rd.fxText !== false && !!fxLive && fxLive.idx === idx && !fxLive.done }, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); }
+      }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx >= 0 && !pending) {
         const al = p.alts;
@@ -3974,6 +4094,7 @@ async function playScreen(p, fresh) {
     if (follow) { stuck = true; host.scrollTop = host.scrollHeight; } else place();
     const t0 = Date.now();
     for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
+    fxUpdate();
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
   // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
@@ -4904,7 +5025,9 @@ async function playScreen(p, fresh) {
     applyMem(); // 이번 턴에만 넣은 옛 기억은 빼고 저장
     await persist();
     busyNow = false; send.disabled = false;
+    { const m2 = E.messages(); fxLive = !failed && m2.length && m2[m2.length - 1].role === 'char' ? { idx: m2.length - 1, done: false } : null; }
     await draw(); status();
+    if (fxLive) { fxLive.done = true; try { cutIns(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); await playSave(p); } catch (e) { console.warn('컷인 실패', e); } }
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
@@ -5250,7 +5373,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-menu', title: '읽기 모양 (글자 크기·간격·말풍선)', style: { fontSize: '16px', fontWeight: '700' }, onclick: () => sheet('📖 읽기 모양', readControls(() => draw())) }, 'Aa'),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
-    info, recapEl, host,
+    skyEl, info, recapEl, host,
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
@@ -5262,8 +5385,10 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
     h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
+  page.querySelector('.pp-col').append(cutLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
+  fxUpdate();
   let view = null; // 펼쳐 본 기사·게시글 화면
   const closeMe = (fromPop) => {
     if (!page.isConnected) return;
@@ -6000,6 +6125,7 @@ ${out.join('\n')}
     E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
     promptName = await applyPlayPrompt(E);
     E.restore(p.snap);
+    try { cutBackfill(); } catch (e) { console.warn(e); }
     applyMem();
   };
   const onBack = async () => {
