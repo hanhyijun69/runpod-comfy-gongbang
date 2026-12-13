@@ -3534,7 +3534,7 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, all.length ? '이야기가 진행되면서 달라진 사이예요. 위가 지금이고, 아래로 갈수록 예전이에요. Claude도 이 "지금 관계"를 알고 이어 써요.' : '아직 달라진 사이가 없어요. 이야기에서 두 사람 사이가 달라지면(처음 만남, 믿음, 다툼, 화해 같은 일) 여기에 알아서 쌓여요.'),
       people.length > 2 ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '8px' } }, [['', '모두'], ...people.map((n) => [n, n])].map(([v, t]) => h('button', { class: 'btn small' + (who === v ? ' primary' : ''), onclick: () => { c(); relSheet(v); } }, t))) : '',
       list.map((r) => h('div', { class: 'diff', 'data-rel': r.a + '|' + r.b },
-        h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { class: 'chip', style: { fontWeight: 700 } }, r.label)),
+        h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { style: { fontWeight: 700, whiteSpace: 'nowrap', padding: '1px 8px', borderRadius: '999px', background: 'var(--accent, #7c5cff)', color: '#fff', fontSize: '.85em' } }, r.label)),
         [...r.hist].reverse().map((x, i) => h('div', { class: 'hint', style: { margin: '4px 0 0', paddingLeft: '10px', borderLeft: '2px solid ' + (i ? 'var(--line, #8884)' : 'var(--accent, #7c5cff)') } },
           h('b', {}, x.label), x.when ? ` · ${x.when}` : '', x.why ? h('div', {}, x.why) : '')))),
       can.length ? h('button', { class: 'btn small', style: { width: '100%', marginTop: '10px' }, onclick: () => {
