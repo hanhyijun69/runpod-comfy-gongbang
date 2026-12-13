@@ -1956,7 +1956,7 @@ async function playSave(p, pulled) {
   if (!pulled) p.updated = Date.now();
   await db.setKv(playKey(p.id), p);
   const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
-  list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length });
+  list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length, ...(p.fork ? { fork: { root: p.fork.root, fromTitle: p.fork.fromTitle, at: p.fork.at } } : {}) });
   list.sort((a, c) => c.updated - a.updated);
   await db.setKv(playsKey(p.botId), list);
   if (!pulled) playPushSoon(p.id);
@@ -2154,6 +2154,8 @@ function memLore(mem, recall = '') {
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
   out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
+  const relNow = Object.values(mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14);
+  if (relNow.length) out.push({ name: '💞 지금 관계', always: true, order: 850, content: `[인물 사이의 지금 관계 — 이야기에서 달라진 사이. 이 사이를 어기지 말고 이어 써]\n${relNow.map((r) => { const l = r.hist[r.hist.length - 1] || {}; return `- ${r.a} ↔ ${r.b}: ${r.label}${l.why ? ` (${l.why})` : ''}`; }).join('\n')}` });
   const story = [];
   for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
   for (const c of mem.chapters) story.push(`■ ${c.title}\n${c.text}`);
@@ -2210,6 +2212,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔):\n${f.join('\n')}` : ''; })(),
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
+    Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
@@ -2292,6 +2295,25 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       t.push({ where: nowWhere, at: to, when: when || mem.when || '' });
       if (t.length > 30) t.splice(0, t.length - 30);
     }
+  }
+  // 💞 관계 변화: 두 사람 사이가 달라졌을 때만 한 칸씩 쌓아요 (지금 관계 + 달라진 까닭 + 언제)
+  mem.rels ||= {};
+  for (const r of Array.isArray(j.rels) ? j.rels : []) {
+    const canon = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
+    const [ra, rb] = [canon(r && r.a), canon(r && r.b)].sort();
+    const label = String((r && r.label) || '').trim().slice(0, 24);
+    if (!ra || !rb || ra === rb || !label) continue;
+    const key = ra + '|' + rb;
+    const cur = (mem.rels[key] ||= { a: ra, b: rb, label: '', at: 0, hist: [] });
+    if (!cur.hist.length) { // 봇 관계도에 있던 사이면 그걸 출발점으로 적어 둬요
+      const base = relsOf(b).find((o) => (o.a === ra && o.b === rb) || (o.a === rb && o.b === ra));
+      if (base && base.label && base.label !== label) cur.hist.push({ label: String(base.label).slice(0, 24), why: '이야기 시작 때', at: 0, when: '' });
+    }
+    const last = cur.hist[cur.hist.length - 1];
+    if (last && last.label === label) continue;
+    cur.hist.push({ label, why: String((r && r.why) || '').trim().slice(0, 80), at: to, when: when || mem.when || '' });
+    if (cur.hist.length > 24) cur.hist.splice(1, cur.hist.length - 24); // 맨 처음과 최근 것을 남겨요
+    cur.label = label; cur.at = to;
   }
   // 🗺 지도에 올릴 곳(균열·출몰·전투·사건)과 그 좌표
   mem.sites ||= {};
@@ -2456,7 +2478,7 @@ async function playHome() {
       } }, '📥 리스 대화 가져오기')),
     list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
-        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)),
+        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
@@ -3047,11 +3069,22 @@ async function playScreen(p, fresh) {
   const pushSnap = async () => {
     const l = ((await db.getKv(snapKey)) || []).filter((x) => x.to < p.mem.recordedTo);
     l.push({ to: p.mem.recordedTo, mem: JSON.parse(JSON.stringify({ ...p.mem, prev: null })) });
-    while (l.length > 12) l.shift();
-    await db.setKv(snapKey, l);
+    // 최근 12개는 모두, 더 오래된 것은 40번째 말마다 하나씩만 남겨요 (오래전 지점으로 되돌리거나 갈라 볼 때 써요)
+    const old = l.slice(0, -12).filter((x, i, a) => !i || Math.floor(x.to / 40) !== Math.floor(a[i - 1].to / 40));
+    while (old.length > 24) for (let i = old.length - 2; i > 0; i -= 2) old.splice(i, 1);
+    await db.setKv(snapKey, [...old, ...l.slice(-12)]);
   };
   // 대화 n번째 이후가 바뀌었을 때: 그 뒤 내용으로 적은 기억을 버리고, n번째 이전까지만 알던 기억으로 되돌려요.
   // 되돌린 뒤 아직 안 적힌 대화는 다음 기록 때 다시 적혀요.
+  const trimMem = (mem, n) => {
+    const ea = mem.eventAt || [];
+    if (ea.length === mem.events.length) { const keepN = ea.filter((t) => t < n).length; mem.events = mem.events.slice(0, keepN); mem.eventAt = ea.slice(0, keepN); if (mem.eventWhen) mem.eventWhen = mem.eventWhen.slice(0, keepN); }
+    for (const [k, c] of Object.entries(mem.cast || {})) if ((c.at || 0) > n) delete mem.cast[k];
+    for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
+    for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
+    for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
+    mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
+  };
   const rewindMem = async (n) => {
     if (p.mem.recordedTo <= n) return true;
     const l = (await db.getKv(snapKey)) || [];
@@ -3069,12 +3102,7 @@ async function playScreen(p, fresh) {
       return true;
     }
     // 너무 오래전이라 사본이 없을 때: 그 뒤에 생긴 사건 줄만 빼고 알려요
-    const ea = p.mem.eventAt || [];
-    if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); if (p.mem.eventWhen) p.mem.eventWhen = p.mem.eventWhen.slice(0, keepN); }
-    for (const [k, c] of Object.entries(p.mem.cast || {})) if ((c.at || 0) > n) delete p.mem.cast[k];
-    for (const [k, s] of Object.entries(p.mem.sites || {})) if ((s.first || s.at || 0) > n) delete p.mem.sites[k];
-    for (const t of Object.values(p.mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
-    p.mem.recordedTo = n; p.mem.chapteredTo = Math.min(p.mem.chapteredTo || 0, p.mem.events.length);
+    trimMem(p.mem, n);
     plog('📖 오래전 대화라 기억을 완전히 되돌리지 못했어요', 'error');
     toast('아주 오래전 대화를 바꿔서 기억을 다 되돌리지는 못했어요. ☰ 더보기 → 📖 이야기 기록에서 확인해 주세요', 9000);
     return false;
@@ -3129,6 +3157,64 @@ async function playScreen(p, fresh) {
     if (n > 0 && m[n - 1].role === 'user') n--;
     await cutTo(n); await after();
   };
+  // ---------- 🔀 갈림길: 이야기의 한 지점까지를 새 이야기로 떼어 "다른 선택"을 해 봐요. 원래 이야기는 그대로 남아요 ----------
+  const forkRoot = () => (p.fork && p.fork.root) || p.id;
+  const forkAt = async (n, draft) => {
+    if (busyNow) return toast('답을 쓰는 중이에요. 끝난 뒤에 해 주세요');
+    await recQ; await persist();
+    const total = p.snap.message.length; n = Math.max(0, Math.min(n, total));
+    // 기억: 그 지점까지만 아는 기억으로 (지우기와 같은 규칙. 지금 이야기의 기억은 건드리지 않아요)
+    let mem, exact = true;
+    if ((p.mem.recordedTo || 0) <= n) mem = { ...p.mem, prev: null };
+    else {
+      const cand = ((await db.getKv(snapKey)) || []).filter((x) => x.to <= n);
+      if (p.mem.prev && p.mem.prev.recordedTo <= n) cand.push({ to: p.mem.prev.recordedTo, mem: p.mem.prev });
+      cand.sort((x, y) => x.to - y.to);
+      const best = cand[cand.length - 1];
+      if (best) mem = { ...best.mem, prev: null };
+      else { mem = JSON.parse(JSON.stringify({ ...p.mem, prev: null })); trimMem(mem, n); exact = false; }
+    }
+    mem = JSON.parse(JSON.stringify(mem));
+    const fam = (await playList(b.id)).filter((x) => x.fork && x.fork.root === forkRoot()).length;
+    const q = { id: crypto.randomUUID(), botId: b.id, title: `${p.title.replace(/ · 갈림길 \d+$/, '')} · 갈림길 ${fam + 1}`, created: Date.now(),
+      snap: { ...JSON.parse(JSON.stringify(p.snap)), message: JSON.parse(JSON.stringify(p.snap.message.slice(0, n))) },
+      mem, opts: JSON.parse(JSON.stringify(p.opts)), illust: [], buzzViews: {},
+      fork: { root: forkRoot(), from: p.id, fromTitle: p.title, at: n, when: mem.when || '' } };
+    for (const [k, v] of Object.entries(p.buzzViews || {})) if (Number(k.split(':')[0]) < n) q.buzzViews[k] = v;
+    // 삽화도 그 지점까지 복사해요 (한쪽에서 지워도 다른 쪽 그림은 남게 새 이름으로)
+    const copies = [];
+    for (const x of p.illust.filter((y) => y.at < n && y.state === 'done')) {
+      const nx = { ...JSON.parse(JSON.stringify(x)), id: crypto.randomUUID() }; delete nx.jid; delete nx.mid; delete nx.cancel;
+      q.illust.push(nx); copies.push([x.id, nx.id]);
+    }
+    for (const lk of Object.values(mem.looks || {})) for (const a of [lk && lk.age, ...((lk && lk.ages) || [])]) if (a && a.img) copies.push([a.img, a.img]);
+    for (const [from, to] of copies) { if (from === to) continue; const blob = await db.getKv('playimg:' + from); if (blob) await db.setKv('playimg:' + to, blob); }
+    await playSave(q);
+    if (cloud.configured(state.settings)) (async () => { // 다른 기기에서도 보이게 그림을 차례로 올려요
+      for (const [from, to] of copies) {
+        try { let blob = await db.getKv('playimg:' + to); if (!blob) { blob = await cloud.playBlobGet(state.settings, p.id, 'ill:' + from); if (blob) await db.setKv('playimg:' + to, blob); } if (blob) await cloud.playBlobPut(state.settings, q.id, 'ill:' + to, blob); } catch (e) { console.warn('갈림길 그림 올리기 실패', e); }
+      }
+    })();
+    closeMe();
+    await playScreen(q);
+    if (draft) { const ta = document.querySelector('.playpage textarea'); if (ta) { ta.value = draft; ta.dispatchEvent(new Event('input')); } }
+    toast(exact ? '🔀 갈림길을 만들었어요. 여기서 다른 선택을 해 보세요. 원래 이야기는 그대로 있어요 (☰ 더보기 → 🔀 갈림길)' : '🔀 갈림길을 만들었어요. 아주 오래전 지점이라 기억에 그 뒤의 일이 조금 남아 있을 수 있어요. 📖 이야기 기록에서 확인해 주세요', 9000);
+  };
+  const forkSheet = async () => {
+    await recQ;
+    const root = forkRoot();
+    const list = (await playList(b.id)).filter((x) => x.id === root || (x.fork && x.fork.root === root));
+    const total = E.messages().length;
+    let c = () => {};
+    const go = async (x) => { let np; try { np = await playLoad(x); } catch (e) { return toast(e.message || String(e), 6000); } if (!np) return toast('이 이야기를 못 찾았어요'); c(); await persist(); closeMe(); playScreen(np); };
+    c = sheet('🔀 갈림길',
+      h('p', { class: 'hint' }, '지금 지점을 저장해 두고 "그때 다르게 했다면?"을 해 보는 곳이에요. 갈라 보면 지금까지의 대화·기억·삽화가 새 이야기로 복사되고, 원래 이야기는 그대로 남아요.'),
+      h('button', { class: 'btn primary', style: { width: '100%' }, disabled: !total, onclick: () => { c(); forkAt(total); } }, '🔀 지금 여기서 갈라 보기'),
+      h('p', { class: 'hint' }, '더 앞에서 갈라 보려면 그 말의 ⋯ 를 눌러 "🔀 여기서 갈라 보기"를 고르세요.'),
+      list.length > 1 || p.fork ? h('div', {}, h('b', {}, '이 이야기의 갈래'), list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px', cursor: x.id === p.id ? 'default' : 'pointer' }, onclick: () => { if (x.id !== p.id) go(x); } },
+        h('div', { class: 'grow' }, h('b', {}, (x.id === p.id ? '▶ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `${x.fork ? `"${x.fork.fromTitle}" ${x.fork.at}번째 말에서 갈라짐` : '처음 이야기'} · 메시지 ${x.turns}개${x.id === p.id ? ' · 지금 보는 중' : ''}`)),
+        x.id === p.id ? '' : h('span', { class: 'hint' }, '열기 ›')))) : h('p', { class: 'hint' }, '아직 갈래가 없어요.'));
+  };
   // 메시지마다 ⋯ : 지우기 · 고쳐서 다시 보내기 · 다시 쓰기 · 글만 고치기
   const msgMenu = (idx) => {
     const m = E.messages(); const me = m[idx];
@@ -3146,6 +3232,7 @@ async function playScreen(p, fresh) {
       !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
       !isUser && h('button', { onclick: () => { c(); povSheet(idx); } }, h('b', {}, '👁 인물 시점으로 보기'), h('small', {}, '이 장면을 한 인물의 눈과 속마음으로 다시 써요')),
       !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
+      h('button', { onclick: () => { c(); forkAt(isUser ? idx : idx + 1, isUser ? String(me.data || '') : ''); } }, h('b', {}, '🔀 여기서 갈라 보기'), h('small', {}, isUser ? '이 말을 하기 직전까지를 새 이야기로 복사해요. 다른 선택을 해 보세요. 원래 이야기는 그대로예요' : '이 답까지를 새 이야기로 복사해요. 원래 이야기는 그대로예요')),
       h('button', { onclick: async () => { if (!confirm(tail > 1 ? `이 말과 그 뒤의 대화까지 ${tail}개를 지울까요?` : '이 말을 지울까요?')) return; c(); await cutTo(idx); await after(); } }, h('b', {}, tail > 1 ? '🗑 여기부터 지우기' : '🗑 지우기'), h('small', {}, tail > 1 ? `이 말과 그 뒤 ${tail - 1}개가 지워져요. 기억도 그 전으로 돌아가요` : '기억에 적힌 내용도 같이 되돌려요'))));
   };
   const exportSheet = () => sheet('📲 포켓리스로 가져가기',
@@ -3434,6 +3521,97 @@ async function playScreen(p, fresh) {
       if (!pg.isConnected) return hd.destroy();
       if (want) setTimeout(() => hd.focus('P:' + want), 300);
     });
+  };
+  // ---------- 🧠 기억 점검: 오래전 대화에서 문제를 내고, Claude가 "기억만 보고" 맞히는지 확인해요. 틀린 건 기억에 채워요 ----------
+  const memCheckRun = async (say) => {
+    await recQ;
+    const msgs = E.messages(); const keep = p.opts.keep || 0;
+    const cutAt = keep > 0 ? msgs.length - keep : 0;
+    if (cutAt < 8) throw new Error(keep > 0 ? `아직 점검할 만큼 길지 않아요. 최근 ${keep}개는 원문 그대로 보내서 잊을 일이 없어요 (지금 ${msgs.length}개)` : '설정에서 "전부 (기억 안 씀)"을 골라서, 대화를 모두 원문으로 보내고 있어요. 점검할 기억이 없어요');
+    // 문제를 낼 자리: 사건이 적힌 곳을 이야기 전체에서 고르게 5곳 (없으면 4번째 말마다)
+    let spots = [...new Set((p.mem.eventAt || []).filter((a) => Number.isInteger(a) && a >= 0 && a < cutAt - 1))].sort((x, y) => x - y);
+    if (spots.length < 3) { spots = []; for (let i = 0; i < cutAt - 1; i += 4) spots.push(i); }
+    const N = Math.min(5, spots.length);
+    const picks = Array.from({ length: N }, (_, k) => spots[Math.min(spots.length - 1, Math.floor((k + Math.random()) * spots.length / N))]).filter((v, i, a) => a.indexOf(v) === i);
+    const excerpt = (at) => msgs.slice(at, Math.min(cutAt, at + 4)).map((m) => clip(msgText(m, b, user).replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ''), 900)).join('\n');
+    say(`오래전 대화 ${picks.length}곳에서 문제를 만드는 중… (1/3)`);
+    const qz = await ai.chatJson(state.settings, ai.PLAY_QUIZ_SYSTEM, picks.map((at, i) => `### 발췌 ${i} (${at + 1}번째 말 무렵)\n${excerpt(at)}`).join('\n\n'), { maxTokens: 2500 });
+    const quiz = (Array.isArray(qz.quiz) ? qz.quiz : []).filter((x) => x && picks[+x.i] != null && String(x.q || '').trim() && String(x.a || '').trim()).map((x) => ({ at: picks[+x.i], q: String(x.q).trim(), truth: String(x.a).trim() }));
+    if (!quiz.length) throw new Error('문제를 만들지 못했어요. 다시 해 주세요');
+    // 응시: 이야기를 쓸 때 Claude가 실제로 받는 기억(늘 넣는 기억 + 그 질문에 걸리는 위키 + 옛 기억 찾기)만 보여 줘요
+    const base = memLore(p.mem).filter((l) => l.always && !/작가 개입/.test(l.name));
+    const view = (q) => { const low = q.toLowerCase(); const hit = memLore(p.mem).filter((l) => !l.always && String(l.key || '').split(',').some((k) => k.trim() && low.includes(k.trim().toLowerCase()))).slice(0, 8); const rc = recallOld(p.mem, msgs, keep, q, b, user); return [...hit.map((l) => l.content), rc && `[관련된 옛 기억]\n${rc}`].filter(Boolean).join('\n\n') || '(떠오르는 기억 없음)'; };
+    say('기억만 보고 답하게 하는 중… (2/3)');
+    const an = await ai.chatJson(state.settings, ai.PLAY_QUIZ_ANSWER_SYSTEM, `[늘 아는 기억]\n${cut(base.map((l) => l.content).join('\n\n'), 14000) || '(없음)'}\n\n${quiz.map((x, i) => `### 질문 ${i}\n${x.q}\n이 질문에서 떠오르는 기억:\n${cut(view(x.q), 3500)}`).join('\n\n')}`, { maxTokens: 2000 });
+    for (const x of Array.isArray(an.answers) ? an.answers : []) if (quiz[+x.i]) quiz[+x.i].got = String(x.a || '').trim();
+    say('채점하는 중… (3/3)');
+    const gr = await ai.chatJson(state.settings, ai.PLAY_QUIZ_GRADE_SYSTEM, `위키 문서 이름: ${p.mem.wiki.map((w) => w.name).slice(0, 150).join(', ') || '(없음)'}\n\n${quiz.map((x, i) => `### ${i}\n질문: ${x.q}\n정답: ${x.truth}\n응시자의 답: ${x.got || '모름'}`).join('\n\n')}`, { maxTokens: 2500 });
+    for (const g of Array.isArray(gr.grades) ? gr.grades : []) { const x = quiz[+g.i]; if (!x) continue; x.ok = ['yes', 'part', 'no'].includes(g.ok) ? g.ok : 'no'; x.note = String(g.note || '').trim().slice(0, 160); const f = g.fix || {}; if (x.ok !== 'yes' && String(f.line || '').trim()) x.fix = { name: String(f.name || '').trim().slice(0, 40), keys: (Array.isArray(f.keys) ? f.keys : []).map((k) => String(k).trim()).filter((k) => k.length >= 2).slice(0, 4), line: String(f.line).trim().slice(0, 300) }; }
+    for (const x of quiz) if (!x.ok) { x.ok = 'no'; x.note ||= '채점을 받지 못했어요'; }
+    p.memCheck = { time: Date.now(), total: msgs.length, items: quiz };
+    plog(`🧠 기억 점검: ${quiz.length}문제 중 ${quiz.filter((x) => x.ok === 'yes').length}개 기억함`);
+    await persist();
+  };
+  const memCheckFix = async () => {
+    await recQ;
+    let n = 0;
+    for (const x of (p.memCheck || {}).items || []) {
+      if (x.ok === 'yes' || !x.fix || x.fixed) continue;
+      const f = x.fix;
+      const cur = p.mem.wiki.find((w) => w.name === f.name || (w.keys || []).includes(f.name));
+      if (cur && cur.locked) continue;
+      if (cur) { if (!cur.text.includes(f.line)) cur.text = (cur.text.trim() + '\n- ' + f.line).slice(0, 1400); cur.keys = [...new Set([...(cur.keys || []), ...f.keys])].slice(0, 6); cur.updatedAt = E.messages().length; if (cur.policy === 'off') cur.policy = 'auto'; }
+      else p.mem.wiki.push({ id: crypto.randomUUID(), name: f.name || clip(f.line, 14), kind: 'event', keys: [...new Set([f.name, ...f.keys].filter(Boolean))].slice(0, 5), text: '- ' + f.line, policy: 'auto', updatedAt: E.messages().length });
+      x.fixed = true; n++;
+    }
+    if (n) { applyMem(); await persist(); status(); plog(`🧠 빠진 기억 ${n}개를 채웠어요`); }
+    return n;
+  };
+  const memCheckSheet = () => {
+    const r = p.memCheck; const keep = p.opts.keep || 0;
+    const mark = { yes: '✅', part: '🟡', no: '❌' };
+    const todo = r ? r.items.filter((x) => x.ok !== 'yes' && x.fix && !x.fixed).length : 0;
+    const info2 = h('p', { class: 'hint' }, '');
+    let c = () => {};
+    c = sheet('🧠 기억 점검',
+      h('p', { class: 'hint' }, `오래전 대화에서 문제를 내고, Claude가 이야기를 쓸 때 받는 "기억"만 보고 맞히는지 확인해요. 틀린 건 한 번 눌러 기억에 채울 수 있어요. 최근 ${keep || '모든'}개는 원문 그대로 보내니 그보다 앞의 대화만 물어봐요. 보조 모델을 3번 불러요 (이야기 답 한 번보다 적게 써요).`),
+      h('button', { class: 'btn primary', style: { width: '100%' }, onclick: async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try { await memCheckRun((t) => info2.replaceChildren(h('span', { class: 'spin' }), ' ' + t)); c(); memCheckSheet(); }
+        catch (er) { btn.disabled = false; info2.textContent = '못 했어요: ' + (er.message || er); }
+      } }, r ? '🧠 다시 점검하기 (다른 문제로)' : '🧠 점검 시작'),
+      info2,
+      r ? h('div', { 'data-memcheck': '1' },
+        h('p', {}, h('b', {}, `${r.items.length}문제 중 ${r.items.filter((x) => x.ok === 'yes').length}개 기억함`), h('span', { class: 'hint' }, ` · ${new Date(r.time).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} · 대화 ${r.total}개일 때`)),
+        r.items.map((x) => h('div', { class: 'diff' },
+          h('div', {}, h('b', {}, `${mark[x.ok] || '❌'} ${x.q}`), h('span', { class: 'hint' }, ` (${x.at + 1}번째 말 무렵)`)),
+          h('div', { class: 'hint', style: { margin: '4px 0 0' } }, '실제: ' + x.truth),
+          h('div', { class: 'hint', style: { margin: '2px 0 0' } }, '기억으로 한 답: ' + (x.got || '모름')),
+          x.ok !== 'yes' && x.note ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, '➜ ' + x.note) : '',
+          x.fixed ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, `🩹 기억에 채웠어요${x.fix && x.fix.name ? ` (📖 ${x.fix.name})` : ''}`) : '')),
+        todo ? h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: async () => { const n = await memCheckFix(); c(); toast(`🩹 빠진 기억 ${n}개를 채웠어요. 이제 그 이름이 나오면 Claude가 떠올려요`, 6000); memCheckSheet(); } }, `🩹 빠진 기억 ${todo}개 채우기`) : '',
+        r.items.every((x) => x.ok === 'yes') ? h('p', { class: 'hint' }, '모두 기억하고 있어요.') : '') : '');
+  };
+  // ---------- 💞 관계 변화: 두 사람 사이가 언제, 왜, 어떻게 달라졌는지 한눈에 ----------
+  const relSheet = (who = '') => {
+    const all = Object.values(p.mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0));
+    const people = [...new Set(all.flatMap((r) => [r.a, r.b]))];
+    const list = who ? all.filter((r) => r.a === who || r.b === who) : all;
+    const inBot = new Set(castOf(b));
+    const can = all.filter((r) => inBot.has(r.a) && inBot.has(r.b) && !relsOf(b).some((o) => ((o.a === r.a && o.b === r.b) || (o.a === r.b && o.b === r.a)) && o.label === r.label));
+    let c = () => {};
+    c = sheet('💞 관계 변화',
+      h('p', { class: 'hint' }, all.length ? '이야기가 진행되면서 달라진 사이예요. 위가 지금이고, 아래로 갈수록 예전이에요. Claude도 이 "지금 관계"를 알고 이어 써요.' : '아직 달라진 사이가 없어요. 이야기에서 두 사람 사이가 달라지면(처음 만남, 믿음, 다툼, 화해 같은 일) 여기에 알아서 쌓여요.'),
+      people.length > 2 ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '8px' } }, [['', '모두'], ...people.map((n) => [n, n])].map(([v, t]) => h('button', { class: 'btn small' + (who === v ? ' primary' : ''), onclick: () => { c(); relSheet(v); } }, t))) : '',
+      list.map((r) => h('div', { class: 'diff', 'data-rel': r.a + '|' + r.b },
+        h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { style: { fontWeight: 700, whiteSpace: 'nowrap', padding: '1px 8px', borderRadius: '999px', background: 'var(--accent, #7c5cff)', color: '#fff', fontSize: '.85em' } }, r.label)),
+        [...r.hist].reverse().map((x, i) => h('div', { class: 'hint', style: { margin: '4px 0 0', paddingLeft: '10px', borderLeft: '2px solid ' + (i ? 'var(--line, #8884)' : 'var(--accent, #7c5cff)') } },
+          h('b', {}, x.label), x.when ? ` · ${x.when}` : '', x.why ? h('div', {}, x.why) : '')))),
+      can.length ? h('button', { class: 'btn small', style: { width: '100%', marginTop: '10px' }, onclick: () => {
+        if (!confirm(`봇의 🕸 인물 관계도에 지금 관계 ${can.length}개를 반영할까요? (새 이야기를 시작해도 이 사이로 시작해요)`)) return;
+        for (const r of can) { const o = relsOf(b).find((y) => (y.a === r.a && y.b === r.b) || (y.a === r.b && y.b === r.a)); if (o) o.label = r.label; else relsOf(b).push({ a: r.a, b: r.b, label: r.label }); }
+        try { syncRelLore(b); } catch {} touch(); c(); toast(`🕸 관계도에 ${can.length}개를 반영했어요`); relSheet(who);
+      } }, `🕸 봇 관계도에 지금 관계 반영 (${can.length}개)`) : '');
   };
   const castSheet = () => {
     const m = p.mem; const total = E.messages().length;
@@ -3798,11 +3976,14 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+      h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요')),
+      h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
       h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
+      h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
