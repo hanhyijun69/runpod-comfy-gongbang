@@ -3456,20 +3456,65 @@ async function playNew(count) {
   const p = { id: crypto.randomUUID(), botId: b.id, title: `이야기 ${count + 1}`, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
   await playSave(p); playScreen(p, true);
 }
-// 첫 화면 ▶ 채팅 시작: 봇을 고르면 바로 새 이야기, 하던 이야기가 있으면 이어 하기
+// 첫 화면 ▶ 채팅 시작 = 플레이 홈: 맨 위 큰 "이어하기" 한 번이면 가장 최근 이야기로, 아래에 새로 시작·최근 이야기
+const playAgo = (t) => {
+  const d = Date.now() - t;
+  if (!(d >= 0)) return '';
+  if (d < 60e3) return '방금';
+  if (d < 3600e3) return Math.floor(d / 60e3) + '분 전';
+  if (d < 86400e3) return Math.floor(d / 3600e3) + '시간 전';
+  if (d < 172800e3) return '어제';
+  if (d < 7 * 86400e3) return Math.floor(d / 86400e3) + '일 전';
+  return new Date(t).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
+};
+// 마지막 장면: 마지막 이야기 답의 끝부분 (카드·태그 제거)
+function playSnippet(p, n = 64) {
+  const ms = (p && p.snap && p.snap.message) || [];
+  for (let i = ms.length - 1; i >= 0; i--) {
+    if (ms[i].role === 'user') continue;
+    const t = String(ms[i].data || '').replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').replace(/\[시기:[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (t) return t.length > n ? '…' + t.slice(-n) : t;
+  }
+  return '';
+}
 async function chatStartSheet(bots) {
   if (!bots.length) return toast('먼저 봇을 만들거나 파일을 가져와 주세요');
-  const counts = await Promise.all(bots.map((b) => db.getKv('plays:' + b.id).then((l) => (Array.isArray(l) ? l.filter((x) => !x.deleted).length : 0)).catch(() => 0)));
-  const close = sheet('▶ 채팅 시작', h('p', { class: 'hint' }, '어느 봇으로 이야기할까요?'),
-    h('div', { class: 'list' }, bots.map((b, i) => {
-      const icon = b.images.find((x) => x.kind === 'icon');
-      return h('div', { class: 'botcard', style: { cursor: 'default', flexWrap: 'wrap' } },
-        icon ? h('img', { src: blobUrl(icon), alt: '' }) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
-        h('div', { class: 'grow' }, h('div', { class: 't' }, b.name || '(이름 없음)'), h('div', { class: 's' }, counts[i] ? `하던 이야기 ${counts[i]}개` : '아직 이야기 없음')),
-        h('div', { class: 'row', style: { gap: '6px', width: '100%', marginTop: '6px' } },
-          h('button', { class: 'btn primary small grow', onclick: async () => { close(); await openBot(b.id); await playNew(); } }, '▶ 이 봇으로 시작하기'),
-          counts[i] ? h('button', { class: 'btn small', onclick: async () => { close(); await openBot(b.id); await playHome(); } }, '이어 하기') : null));
-    })));
+  const lists = await Promise.all(bots.map((b) => playList(b.id).then((l) => (Array.isArray(l) ? l.filter((x) => !x.deleted) : [])).catch(() => [])));
+  const all = [];
+  bots.forEach((b, i) => lists[i].forEach((x) => all.push({ b, x })));
+  all.sort((p, q) => q.x.updated - p.x.updated);
+  const recent = all.slice(0, 6);
+  const snips = await Promise.all(recent.map((r) => db.getKv(playKey(r.x.id)).then((p) => playSnippet(p)).catch(() => '')));
+  const icon = (b) => { const ic = b.images.find((x) => x.kind === 'icon'); return ic ? h('img', { src: blobUrl(ic), alt: '' }) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)); };
+  let close;
+  const resume = async (r) => {
+    close(); await openBot(r.b.id);
+    let p; try { p = await playLoad(r.x); } catch (e) { return toast(e.message || String(e), 6000); }
+    if (!p) return toast('이 이야기를 못 찾았어요');
+    playScreen(p);
+  };
+  const top = recent[0];
+  const parts = [];
+  if (top) {
+    parts.push(h('button', { class: 'playresume', onclick: () => resume(top) },
+      h('div', { class: 'pr-big' }, '▶ 이어하기'),
+      h('div', { class: 'pr-sub' }, `${top.b.name || '봇'} · ${top.x.title}`),
+      snips[0] ? h('div', { class: 'pr-scene' }, snips[0]) : null,
+      h('div', { class: 'pr-meta' }, `메시지 ${top.x.turns}개 · ${playAgo(top.x.updated)}`)));
+  } else parts.push(h('p', { class: 'hint' }, '아직 이야기가 없어요. 아래에서 봇을 골라 시작해 보세요.'));
+  parts.push(h('h4', { class: 'playh' }, '＋ 새 플레이'));
+  parts.push(h('div', { class: 'list' }, bots.map((b, i) => h('div', { class: 'botcard', onclick: async () => { close(); await openBot(b.id); await playNew(); } },
+    icon(b), h('div', { class: 'grow' }, h('div', { class: 't' }, b.name || '(이름 없음)'), h('div', { class: 's' }, lists[i].length ? `하던 이야기 ${lists[i].length}개` : '아직 이야기 없음')),
+    h('span', { class: 'btn primary small' }, '새로 시작')))));
+  if (recent.length > 1) {
+    parts.push(h('h4', { class: 'playh' }, '🕘 최근 이야기'));
+    parts.push(h('div', { class: 'list' }, recent.slice(1).map((r, i) => h('div', { class: 'botcard playrow', onclick: () => resume(r) },
+      icon(r.b), h('div', { class: 'grow' },
+        h('div', { class: 't' }, `${r.b.name || '봇'} · ${r.x.title}`),
+        snips[i + 1] ? h('div', { class: 's playsnip' }, snips[i + 1]) : null,
+        h('div', { class: 's' }, `메시지 ${r.x.turns}개 · ${playAgo(r.x.updated)}`))))));
+  }
+  close = sheet('▶ 플레이', ...parts);
 }
 async function playHome() {
   const b = state.bot;
@@ -3481,11 +3526,13 @@ async function playHome() {
     try { await Promise.all([playCloudMerge(b.id), playPromptPull(), podPull()]); cloudNote = '☁️ 이야기가 클라우드에 저장돼서 다른 기기에서도 이어 할 수 있어요.'; }
     catch (e) { cloudNote = '☁️ 클라우드에 못 닿았어요. 이 기기에 있는 이야기만 보여요.'; }
   } else cloudNote = '이야기는 이 기기에만 저장돼요. ⚙ 설정에서 ☁️ 클라우드를 연결하면 폰·PC에서 같이 써요.';
-  const list = await playList(b.id);
+  const list = (await playList(b.id)).filter((x) => !x.deleted);
+  const topSnip = list[0] ? await db.getKv(playKey(list[0].id)).then((p) => playSnippet(p)).catch(() => '') : '';
   const greets = [b.first_mes, ...b.alternate_greetings];
   const close = sheet(`▶ 플레이 · ${b.name || '봇'}`,
     h('p', { class: 'hint' }, cloudNote),
-    h('p', { class: 'hint' }, '이야기를 길게 즐기는 곳이에요. 진행되는 동안 Claude가 바뀐 내용(인물 상태·관계·사건)을 알아서 기록하고, 다음 답에 반영해요. 플러그인·모듈 설치는 필요 없어요.'),
+    list.length ? h('button', { class: 'playresume', onclick: async () => { let p; try { p = await playLoad(list[0]); } catch (e) { return toast(e.message || String(e), 6000); } if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
+      h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, list[0].title), topSnip ? h('div', { class: 'pr-scene' }, topSnip) : null, h('div', { class: 'pr-meta' }, `메시지 ${list[0].turns}개 · ${playAgo(list[0].updated)}`)) : null,
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
         close(); await playNew(list.length);
@@ -3508,7 +3555,7 @@ async function playHome() {
       } }, '📥 리스 대화 가져오기')),
     list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
-        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
+        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${playAgo(x.updated)}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
