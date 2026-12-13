@@ -412,7 +412,7 @@ def register(server) -> None:
             await enqueue(jid)
 
     async def health(_r):
-        return web.json_response({"ok": True, "version": VERSION, "reference": True})
+        return web.json_response({"ok": True, "version": VERSION, "reference": True, "scene": True})
 
     async def create(r):
         try:
@@ -492,6 +492,107 @@ def register(server) -> None:
     async def listing(_r):
         return web.json_response([{k: v for k, v in _view(j).items() if k != "items"} for j in _jobs.values()])
 
+    # ---- 여러 인물 장면 (공방 삽화 파이프라인) ----
+    # 에셋 생성은 한 사람만 그린다. 두세 사람이 한 장면에 나오면 공방 '삽화'의
+    # 영역 나누기(인물마다 다른 프롬프트) + 인물별 대표 이미지 참조 + 얼굴 보정을 써야
+    # 얼굴·옷이 섞이지 않는다. 그 파이프라인은 리스 채팅이 /prompt 로 들어올 때만 돌아서,
+    # 같은 모양의 요청을 안에서 만들어 큐에 넣는다. 인물은 공방 '봇'(영문 이름)에
+    # 등록돼 있어야 하고(대표 이미지 = data/bot/<봇>/<인물>/), 봇은 요청마다 고른다.
+    scene_dir = Path(data_root()) / "dusk" / "scenes"
+    scene_ids: dict[str, dict] = {}
+
+    def _clean(text: Any) -> str:
+        return " ".join(str(text or "").replace("|", ",").split())[:4000]
+
+    async def scene_create(r):
+        try:
+            body = await r.json()
+            bot = str(body.get("bot") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", bot):
+                return web.json_response({"success": False, "error": "봇 이름(영문)이 필요해요"}, status=400)
+            people = [c for c in (body.get("characters") or []) if isinstance(c, dict)]
+            if not 1 <= len(people) <= 3:
+                return web.json_response({"success": False, "error": "인물은 1~3명이어야 해요"}, status=400)
+            names, regions, chars = [], [], []
+            for i, c in enumerate(people):
+                name = str(c.get("name") or "").strip()
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+                    return web.json_response({"success": False, "error": f"인물 이름(영문)이 이상해요: {name!r}"}, status=400)
+                prompt = _clean(c.get("prompt"))
+                ref = c.get("ref") if c.get("ref") in ("body", "face") else "face"
+                n = len(people)
+                box = {k: float(c[k]) for k in ("x", "y", "width", "height") if isinstance(c.get(k), (int, float))}
+                if len(box) != 4:
+                    box = {"x": i / n, "y": 0.0, "width": 1.0 / n, "height": 1.0}
+                names.append(name)
+                chars.append({"name": name, "positive": prompt, "ref": ref})
+                regions.append({"name": name, "character_prompt": prompt, "ref": ref, **box})
+            setup = _clean(body.get("scene"))
+            composition = _clean(body.get("composition"))
+            supplement = _clean(body.get("supplement"))
+            negative = _clean(body.get("negative"))
+            positive = (f"[NAME]\n{', '.join(names)}\n[SETUP]\n{setup}\n"
+                        f"[CHAR]\n{' | '.join(c['positive'] for c in chars)}\n[SUPPLEMENT]\n{supplement}")
+            prompt_data = {
+                "1": {"class_type": "CLIPTextEncode", "inputs": {"text": positive}, "_meta": {"title": "긍정프롬프트"}},
+                "2": {"class_type": "CLIPTextEncode", "inputs": {"text": negative}, "_meta": {"title": "부정프롬프트"}},
+                "3": {"class_type": "SaveImage", "inputs": {"filename_prefix": "dusk_scene"}, "_meta": {"title": "Save Image"}},
+            }
+            layout = {"regions": regions, "background_prompt": setup, "composition_prompt": composition}
+            multi = {"enable": True, "char_num": len(chars), "characters": chars, "character_order": names,
+                     "background_prompt": setup, "composition_prompt": composition, "layout": layout,
+                     "mask_location": "region_mask", "single_char_mask_skip_enabled": False,
+                     "single_char_mask_skip_area_percent": 0}
+            pid = uuid.uuid4().hex
+            raw_body = {"prompt": prompt_data, "client_id": "dusk", "extra_data": {}, "illustration_multi_char": multi}
+            config = json.loads(json.dumps(server.app_config))
+            config["bot_selected"] = bot
+            snapshot = server._capture_illustration_runtime_snapshot(config, workshop="illustration")
+            server.register_and_enqueue_illustration(
+                prompt_id=pid, prompt_data=prompt_data, raw_body=raw_body,
+                label=f"Dusk 장면: {', '.join(names)}", client_id="dusk", save_node_id="3",
+                illustration_flow_auto_open=False)
+            # 큐 작업은 다음 틱에 시작하므로 여기서 넣으면 고른 봇으로 그린다
+            server.prompts[pid]["_illustration_runtime_snapshot"] = snapshot
+            scene_ids[pid] = {"created": time.time(), "bot": bot, "names": names}
+            print(f"[DUSK] 장면 접수 {pid[:8]}: bot={bot}, 인물={names}", flush=True)
+            return web.json_response({"success": True, "id": pid})
+        except Exception as exc:
+            traceback.print_exc()
+            return web.json_response({"success": False, "error": f"{type(exc).__name__}: {exc}"}, status=500)
+
+    async def scene_status(r):
+        pid = r.match_info["pid"]
+        if pid not in scene_ids:
+            return web.json_response({"success": False, "error": "없는 장면"}, status=404)
+        entry = server.prompts.get(pid) or {}
+        out = {"success": True, "id": pid, "state": entry.get("status") or "gone",
+               "error": str(entry.get("error") or "")}
+        data = entry.get("image_bytes")
+        if out["state"] == "completed":
+            if data:
+                scene_dir.mkdir(parents=True, exist_ok=True)
+                f = scene_dir / f"{pid}.png"
+                if not f.exists():
+                    f.write_bytes(data)
+                out["file"] = str(f)
+                out["bytes"] = len(data)
+            else:
+                out["state"] = "error"
+                out["error"] = out["error"] or "그림이 나오지 않았어요 (공방 로그 확인)"
+        return web.json_response(out)
+
+    async def scene_image(r):
+        pid = r.match_info["pid"]
+        f = scene_dir / f"{pid}.png"
+        if pid not in scene_ids or not f.exists():
+            return web.json_response({"success": False, "error": "아직 그림이 없어요"}, status=404)
+        return web.Response(body=f.read_bytes(), content_type="image/png")
+
+    app.router.add_post("/api/dusk/scene", scene_create)
+    app.router.add_get("/api/dusk/scene/{pid}", scene_status)
+    app.router.add_get("/api/dusk/scene/{pid}/image", scene_image)
+
     app.on_startup.append(on_startup)
     app.router.add_get("/api/dusk/health", health)
     app.router.add_post("/api/dusk/batch", create)
@@ -507,8 +608,10 @@ def register(server) -> None:
 # ---------------------------------------------------------------- 설정 서버(28201) 쪽
 def allowed(path: str, method: str) -> bool:
     if method in ("GET", "HEAD"):
-        return path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
-    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
+        return (path in ("/api/dusk/health", "/api/dusk/batches", "/api/dusk/style")
+                or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}", path))
+                or bool(re.fullmatch(r"/api/dusk/scene/[0-9a-f]{32}(?:/image)?", path)))
+    return method == "POST" and (path in ("/api/dusk/batch", "/api/dusk/style", "/api/dusk/scene") or bool(re.fullmatch(r"/api/dusk/batch/[0-9a-f]{1,32}/(?:cancel|retry)", path)))
 
 
 def register_settings(app: web.Application, runtime) -> None:
