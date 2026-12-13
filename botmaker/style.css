@@ -1012,3 +1012,13 @@ html[data-theme=dark] #toast.ach { background: linear-gradient(90deg, #2b2447, #
 .acrow input[type=checkbox] { width: 22px; height: 22px; flex: none; }
 .acdot { width: 22px; text-align: center; flex: none; }
 .actitle { font-size: 15px; line-height: 1.4; }
+/* ❓ 가이드 */
+.guide { display: grid; gap: 8px; }
+.gd-h { font-size: 15px; font-weight: 800; margin: 8px 2px 0; }
+.gd-h:first-child { margin-top: 0; }
+.gd-steps { margin: 0; padding: 0 0 0 22px; display: grid; gap: 8px; line-height: 1.55; font-size: 15px; }
+.gd-row { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); background: #fcfbfe; border-radius: 12px; padding: 9px 12px; }
+.gd-row > div { display: grid; gap: 2px; font-size: 15px; line-height: 1.5; }
+.gd-row small { color: var(--dim); font-size: 13.5px; }
+.gd-ic { font-size: 22px; width: 30px; text-align: center; flex: none; }
+html[data-theme=dark] .gd-row { background: var(--soft); }
