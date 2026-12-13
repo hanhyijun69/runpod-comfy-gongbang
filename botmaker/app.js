@@ -43,6 +43,7 @@ import { readRisum, writeRisum, loreFromRisu } from './risum.js';
 import { autoRuleEntry, autoTrigger } from './risu-auto.js';
 import { newBot, newLore, importFile, exportCharx, exportJson, exportPng, mimeOf, makeZip, PLAY_STYLE_DEFAULT, colorCss, styleOf } from './card.js';
 import * as ai from './ai.js';
+import { abilIcon, abilKind } from './abilicons.js';
 import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as gb from './gongbang.js';
@@ -57,7 +58,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = v;
@@ -68,9 +69,10 @@ function h(tag, props = {}, ...kids) {
 }
 const $app = document.getElementById('app');
 let toastTimer;
-function toast(msg, ms = 2500, action) {
+function toast(msg, ms = 2500, action, kind) {
   const t = document.getElementById('toast');
-  t.replaceChildren(msg, action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
+  t.className = kind === 'ach' ? 'ach' : '';
+  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [msg]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -657,7 +659,6 @@ const WK_SEC = [
   ['장비', ['장비']],
 ];
 const WK_ICON = [[/날개|하늘|날아|깃털/, '🪽'], [/창|검|칼|활|화살|주먹|권|무기|베/, '⚔️'], [/방패|막|지킴|보호|버팀/, '🛡️'], [/불|화염|태우/, '🔥'], [/물|얼음|비/, '💧'], [/눈|보|읽|접속|신호/, '👁️'], [/시간|되감|시계/, '⏳'], [/그림자|어둠|검은/, '🌑'], [/소환|부르/, '🌀'], [/고리|문|봉인|결/, '🔮'], [/무게|저울|무거/, '⚖️']];
-const wkIcon = (s) => (WK_ICON.find(([re]) => re.test(s)) || [0, '✨'])[1];
 // 로어북 글 → {info, sec:{이름:[{k,v,subs}]}, rels, authorLines, free}
 function wikiParse(text) {
   const out = { kv: [], rels: [], author: [], free: [] };
@@ -680,8 +681,10 @@ function wikiParse(text) {
   return out;
 }
 // 글 속 다른 카드 이름을 파란 링크로 (이름·키가 2글자 이상인 것)
-function wikiLinker(b, self, go) {
+function wikiLinker(b, self, go, selfItem) {
   const terms = new Map();
+  // 도감의 아이템·장비·스킬 이름도 파란 링크로 (먼저 넣어서 "[장비] 이름" 로어북보다 앞서요)
+  for (const it of itemsOf(b).list) if (it !== selfItem) for (const t of [it.name, ...(it.alias || [])]) { const k = String(t || '').trim(); if (k.length >= 2 && !terms.has(k)) terms.set(k, { __item: it, name: it.name, content: it.effect || it.desc || '' }); }
   for (const x of mapLoreList(b)) {
     if (x === self) continue;
     const cand = [x.name.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\(.*\)\s*$/, ''), ...(x.keys || [])];
@@ -716,7 +719,7 @@ function wikiRadar(vals) {
 function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const parsed = wikiParse(l ? l.content : [b.description, b.personality].filter(Boolean).join('\n'));
   let closeFn = () => {};
-  const go = (x) => { closeFn(); profileSheet(x, { back: l || 'main', backName: name }); };
+  const go = (x) => { closeFn(); if (x && x.__item) itemWiki(b, x.__item, { backFn: () => profileSheet(l, opts), backName: name }); else profileSheet(x, { back: l || 'main', backName: name }); };
   const link = wikiLinker(b, l, go);
   const para = (s) => h('p', { class: 'pf-p' }, link(s));
   // 티어 → 등급 테두리·별·레이더
@@ -747,13 +750,14 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const pathOf = new Map(groupTree(b).map((t) => [t.g.id, t.path]));
   const where = l && pathOf.get(parentOf(l));
   const info = h('aside', { class: 'wk-info' + (stars >= 4 ? ' glow' : ''), style: top ? { '--rar': top.row.color } : {} },
-    h('div', { class: 'wk-info-h' }, name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
+    h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}` }, top.rowName.slice(0, 3)) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
       h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
       where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
       infoRows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, link(v)))),
       crits.map((c) => h('tr', {}, h('th', {}, c.label), h('td', {}, h('span', { class: 'wk-badge', style: { background: c.row.color } }, c.rowName), c.note ? h('small', {}, ' ' + c.note) : ''))))),
+    crits.length ? h('div', { class: 'wk-stats' }, crits.map((c) => h('div', { class: 'wk-stat', title: c.rowName }, h('span', {}, c.label), h('div', { class: 'wk-bar' }, h('i', { style: { '--c': c.row.color, width: Math.round(8 + c.score * 92) + '%' } })), h('b', {}, c.rowName)))) : '',
     crits.length >= 3 ? h('div', { class: 'wk-radar-box' }, wikiRadar(crits), h('small', {}, '티어표 순위로 그린 모양이에요')) : '');
   showForm(0);
   // 본문 구역
@@ -761,7 +765,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const taken = new Set([...usedInfo]);
   const abil = (e) => h('div', { class: 'wk-abil' },
     e.v && !/^\[.*\]$/.test(e.v) ? h('p', { class: 'wk-lead' }, link(e.v)) : (e.v ? h('div', { class: 'wk-sub' }, e.v.replace(/^\[|\]$/g, '')) : ''),
-    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => h('div', { class: 'wk-ac' }, h('span', { class: 'wk-ai' }, wkIcon(s.k + s.v)), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))))) : '');
+    e.subs.length ? h('div', { class: 'wk-cards' }, e.subs.map((s) => (() => { const gm = (s.k + ' ' + s.v).match(/(?:등급\s*[:：]?\s*|\b)([SABCDEF])\s*(?:급|등급)|등급\s*[:：]?\s*([SABCDEF])\b/); const g = gm && (gm[1] || gm[2]); return h('div', { class: 'wk-ac' + (g ? ' g-' + g.toLowerCase() : '') }, g ? h('span', { class: 'wk-g' }, g) : '', abilIcon(s.k, s.v), h('div', {}, h('b', {}, s.k), h('div', {}, link(s.v)))); })())) : '');
   const kvBlock = (e) => {
     if (e.k === '약점') return h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 약점'), h('div', {}, link(e.v)));
     if (e.k === '위험도') return h('div', { class: 'wk-call danger' }, h('b', {}, '☠ 위험도'), h('div', {}, link(e.v)));
@@ -777,6 +781,8 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
     if (!es.length && !free.length && !(title === '외형' && board)) continue;
     secs.push({ title, el: h('div', {}, free.map(para), es.map(kvBlock), title === '외형' && board ? h('details', { class: 'wk-gallery' }, h('summary', {}, '🖼 그림 모아 보기 (얼굴·전신·복장별)'), board) : '') });
   }
+  const mine = l ? itemsOf(b).list.filter((it) => splitNames(it.owner).includes(l.name) || it.origin === l.name) : [];
+  if (mine.length) secs.push({ title: '장비·스킬', el: itemChips(b, mine, (it) => go({ __item: it, name: it.name })) });
   if (parsed.rels.length) {
     const byName = new Map(mapLoreList(b).map((x) => [x.name, x]));
     secs.push({ title: '관계', el: h('div', { class: 'wk-rels' }, parsed.rels.map((r) => {
@@ -798,7 +804,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const tog = hasAuthor ? h('button', { class: 'btn small', onclick: () => { wikiAuthor = !wikiAuthor; sync(); } }, '') : '';
   const kw = l && l.keys.length ? h('p', { class: 'hint wk-keys' }, '불러오는 키: ' + l.keys.join(', ')) : '';
   const close = sheet(`📖 ${name}`,
-    opts.back !== undefined ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); profileSheet(opts.back === 'main' ? null : opts.back); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
+    (opts.back !== undefined || opts.backFn) ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); if (opts.backFn) opts.backFn(); else profileSheet(opts.back === 'main' ? null : opts.back); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
     h('div', { class: 'wk-wrap' }, info,
       h('article', { class: 'wk-art' },
         h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog),
@@ -3511,7 +3517,7 @@ async function playScreen(p, fresh) {
     c = sheet('📦 도감',
       h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${list.length}개 · 이 이야기에서 확정한 것 ${list.filter(mine).length}개. 새로 나온 장비는 ✨ 새로 생김에서 확정하면 여기에 들어와요.`),
       h('label', { class: 'chk', style: { margin: '0 0 10px' } }, auto, ' 이야기에 나온 새 아이템·장비·스킬을 ✨ 새로 생김에 모으기'),
-      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { if (it._dex) return toast('플레이 도감에만 있는 장비예요. ✨ 새로 생김에서 메인 봇으로 보낼 수 있어요'); c(); itemSheet(b, it, () => { it.edited = true; touch(); playItemsSheet(); }); } },
+      list.length ? h('div', { class: 'items' }, list.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => { if (it._dex) return toast('플레이 도감에만 있는 장비예요. ✨ 새로 생김에서 메인 봇으로 보낼 수 있어요'); c(); itemWiki(b, it, { after: () => { it.edited = true; touch(); playItemsSheet(); }, backFn: () => playItemsSheet(), backName: '도감' }); } },
         h('div', { class: 'row' }, h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
         mine(it) ? h('div', { class: 'inew' }, `🆕 이 이야기에서${it._dex ? ' (플레이 도감)' : ''}${it.fromWhen || it.when ? ' · ' + (it.fromWhen || it.when) : ''}`) : '',
         h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(effOwn(it)).join(', ') || '없음')),
@@ -3548,7 +3554,7 @@ async function playScreen(p, fresh) {
   const freshCount = () => freshList().filter((e) => e.st === 'new').length;
   const freshNotify = () => {
     const n = freshCount();
-    if (n > (p.dex.seenN || 0) && p.opts.autoItems !== false) toast(`✨ 새로 생긴 것이 ${n}개 있어요`, 6000, ['보기', () => freshSheet()]);
+    if (n > (p.dex.seenN || 0) && p.opts.autoItems !== false) toast(`✨ 새로 생긴 것이 ${n}개 있어요`, 6000, ['보기', () => freshSheet()], 'ach');
     if (p.dex.seenN !== n) { p.dex.seenN = n; playSave(p).catch(() => {}); }
     if (typeof status === 'function' && host.isConnected) status();
   };
@@ -5469,7 +5475,7 @@ async function mergeToBot(p, btn, label = '🧩 이 이야기를 봇에 합치�
         }
         for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } }
         touch(); await saveNow(); redraw(); close();
-        toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000);
+        toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000, null, 'ach');
       } }, '합치기'),
       h('button', { class: 'btn', onclick: () => close() }, '취소')));
 }
@@ -6438,6 +6444,74 @@ function itemSheet(b, it, after) {
         if (!it && gradeIdx(t, cur.grade) >= Math.max(0, gradeIdx(t, t.minLore))) autoDrawItem(b, cur);
       } }, '저장')));
 }
+
+// ---------- 📖 아이템·장비·스킬 위키 카드 ----------
+// 작은 칸 여러 개 (아이콘 · 이름 · 등급 · 효과 한 줄) — 인물 카드의 "장비·스킬" 구역과 관련 항목에 써요
+function itemChips(b, list, pick) {
+  const t = itemsOf(b);
+  const col = (g) => (t.grades.find((x) => x.name === g) || {}).color || '#ddd';
+  return h('div', { class: 'wk-cards' }, list.map((it) => h('div', { class: 'wk-ac ln', role: 'link', tabindex: 0, onclick: () => pick(it) },
+    itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { fallback: isSkill(it) ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }),
+    h('div', {}, h('b', {}, it.name, ' ', h('span', { class: 'igrade', style: { background: col(it.grade) } }, it.grade), h('small', { class: 'itag' }, `${typeIcon(itemType(it))} ${itemType(it)}`)), h('div', {}, clip(it.effect || it.desc || '', 60))))));
+}
+function itemWiki(b, it, opts = {}) {
+  const t = itemsOf(b);
+  const gcol = (t.grades.find((g) => g.name === it.grade) || {}).color || '#ddd';
+  const sk = isSkill(it);
+  const castLore = mapLoreList(b);
+  const loreOf = (n) => castLore.find((x) => x.name === n) || castLore.find((x) => (x.keys || []).includes(n));
+  let closeFn = () => {};
+  const back = { backFn: () => itemWiki(b, it, opts), backName: it.name };
+  const goLore = (x) => { closeFn(); profileSheet(x, back); };
+  const goItem = (o) => { closeFn(); itemWiki(b, o, back); };
+  const link = wikiLinker(b, null, (x) => (x.__item ? goItem(x.__item) : goLore(x)), it);
+  const personEl = (n) => { const x = loreOf(n); return x ? h('a', { class: 'wl', role: 'link', tabindex: 0, onclick: () => goLore(x) }, n) : h('span', {}, n); };
+  const people = (names) => (names.length ? names.flatMap((n, i) => [i ? ', ' : '', personEl(n)]) : ['없음']);
+  // "대가: …" 줄은 따로 빼서 눈에 띄게
+  const costRe = /(?:대가|부작용|제약)\s*[:：]\s*([^\n]+)/;
+  const rawEff = String(it.effect || ''), rawDesc = String(it.desc || '');
+  const cm = rawEff.match(costRe) || rawDesc.match(costRe);
+  const cost = cm ? cm[1].trim() : '';
+  const effect = rawEff.replace(costRe, '').trim(), desc = rawDesc.replace(costRe, '').trim();
+  const text = `${effect} ${desc}`;
+  // 이어진 것: 글에 서로 이름이 나오는 다른 도감 항목
+  const related = t.list.filter((o) => o !== it && ((o.name.length >= 2 && (text + (it.history || []).join(' ')).includes(o.name)) || (it.name.length >= 2 && `${o.effect || ''} ${o.desc || ''}`.includes(it.name))));
+  const pic = itemPic(b, it);
+  const photo = h('div', { class: 'wk-photo' }, pic
+    ? h('img', { src: blobUrl(pic), alt: it.name, onclick: () => zoomImage([pic], 0) })
+    : h('div', { class: 'wk-nopic iwk', style: { background: 'color-mix(in srgb, ' + gcol + ' 18%, var(--paper))' } }, abilIcon(it.name, text, { big: true, fallback: sk ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }), h('small', {}, '그림은 곧 생겨요')));
+  const info = h('aside', { class: 'wk-info' + (gradeIdx(t, it.grade) >= t.grades.length - 2 ? ' glow' : ''), style: { '--rar': gcol } },
+    h('div', { class: 'wk-info-h' }, it.name), photo,
+    h('table', { class: 'wk-table' }, h('tbody', {},
+      h('tr', {}, h('th', {}, '분류'), h('td', {}, `${typeIcon(itemType(it))} ${itemType(it)}`)),
+      h('tr', {}, h('th', {}, '등급'), h('td', {}, h('span', { class: 'wk-badge', style: { background: gcol } }, it.grade))),
+      h('tr', {}, h('th', {}, sk ? '익힌 사람' : '주인'), h('td', {}, people(splitNames(it.owner)))),
+      it.origin ? h('tr', {}, h('th', {}, sk ? '창시자' : '만든 이'), h('td', {}, people([it.origin]))) : '',
+      (it.history || []).length ? h('tr', {}, h('th', {}, sk ? '계승' : '이전 주인'), h('td', {}, people(it.history))) : '',
+      it.stored ? h('tr', {}, h('th', {}, '상태'), h('td', {}, '보관 중')) : it.hold ? h('tr', {}, h('th', {}, '상태'), h('td', {}, '평소 손에 듦')) : '')));
+  const sec = (title, el) => h('section', { class: 'wk-sec' }, h('h3', {}, title), el);
+  const body = [];
+  if (effect) body.push(sec('효과', h('div', { class: 'wk-abil' }, h('div', { class: 'wk-cards one' }, h('div', { class: 'wk-ac' }, abilIcon(it.name, text, { fallback: sk ? 'star' : 'gear' }), h('div', {}, h('b', {}, it.name), h('div', {}, link(effect))))))));
+  if (cost) body.push(h('div', { class: 'wk-call weak' }, h('b', {}, '⚠ 대가'), h('div', {}, link(cost))));
+  if (desc) body.push(sec('설명', h('p', { class: 'pf-p' }, link(desc))));
+  const users = [...new Set([...splitNames(it.owner), ...(it.origin ? [it.origin] : []), ...(it.history || [])])];
+  const peopleLore = users.map((n) => ({ n, x: loreOf(n) })).filter((u) => u.x);
+  if (peopleLore.length) body.push(sec(sk ? '쓰는 사람' : '가진 사람', h('div', { class: 'wk-rels' }, peopleLore.map(({ n, x }) => {
+    const p = picsOf(b, x)[0];
+    const role = splitNames(it.owner).includes(n) ? (sk ? '지금 익힘' : '지금 주인') : it.origin === n ? (sk ? '창시자' : '만든 이') : (sk ? '이어받았던 사람' : '이전 주인');
+    return h('div', { class: 'wk-rel ln', onclick: () => goLore(x) }, p ? h('img', { src: blobUrl(p), alt: '' }) : h('span', { class: 'wk-rph' }, n.slice(0, 1)), h('div', {}, h('b', { class: 'wl' }, n), h('small', {}, role)));
+  }))));
+  if (related.length) body.push(sec('이어진 것', itemChips(b, related, goItem)));
+  if (!body.length) body.push(h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 고치기에서 효과와 설명을 써 보세요.'));
+  const close = sheet(`${typeIcon(itemType(it))} ${it.name}`,
+    opts.backFn ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); opts.backFn(); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
+    h('div', { class: 'wk-wrap' }, info, h('article', { class: 'wk-art' }, h('div', { class: 'wk-title' }, h('h1', {}, it.name), h('span', { class: 'tag' }, itemType(it))), body)),
+    h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
+      h('button', { class: 'btn grow', onclick: () => { close(); itemSheet(b, it, opts.after || redraw); } }, '✎ 고치기')));
+  closeFn = close;
+  document.querySelector('.sheet-bg:last-of-type .sheet').classList.add('tall', 'wiki');
+  return close;
+}
 let itemFilterType = '';
 let itemFilter = '';
 function itemsView() {
@@ -6476,10 +6550,10 @@ function itemsView() {
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '10px' } },
       h('button', { class: 'btn small' + (itemFilter ? '' : ' on'), onclick: () => { itemFilter = ''; redraw(); } }, '전체'),
       t.grades.slice().reverse().map((g) => h('button', { class: 'btn small gradebtn' + (itemFilter === g.name ? ' on' : ''), style: { borderColor: g.color }, onclick: () => { itemFilter = itemFilter === g.name ? '' : g.name; redraw(); } }, `${g.name} ${t.list.filter((x) => x.grade === g.name).length}`))),
-    shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemSheet(b, it, redraw) },
-      h('div', { class: 'row' }, itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : h('span', { class: 'itype' }, typeIcon(itemType(it))), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
+    shown.length ? h('div', { class: 'items' }, shown.map((it) => h('div', { class: 'icard', style: { borderColor: color(it.grade) }, onclick: () => itemWiki(b, it) },
+      h('div', { class: 'row' }, itemPic(b, it) ? h('img', { class: 'ipic', src: blobUrl(itemPic(b, it)), alt: '' }) : abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { fallback: isSkill(it) ? 'star' : itemType(it) === '장비' ? 'blade' : 'gear' }), h('b', { class: 'grow iname' }, it.name), h('span', { class: 'igrade', style: { background: color(it.grade) } }, it.grade)),
       h('div', { class: 'iown' }, `${isSkill(it) ? '익힌 사람' : '주인'}: `, h('b', {}, splitNames(it.owner).join(', ') || '없음')),
-      (it.origin || (it.history || []).length) && h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')),
+      (it.origin || (it.history || []).length) ? h('div', { class: 'ilin' }, [it.origin && `${isSkill(it) ? '창시' : '제작'} ${it.origin}`, (it.history || []).length && `${isSkill(it) ? '계승' : '이전'} ${it.history.join(' → ')}`].filter(Boolean).join(' · ')) : '',
       it.effect && h('div', {}, it.effect),
       it.desc && h('div', { class: 'hint' }, clip(it.desc, 90)))))
       : h('p', { class: 'hint' }, t.list.length ? '여기엔 아직 없어요.' : '아이템·장비·스킬을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요.'),
