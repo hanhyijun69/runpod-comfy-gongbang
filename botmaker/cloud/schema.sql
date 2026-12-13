@@ -186,3 +186,46 @@ create table if not exists public.botmaker_runpod (id int primary key default 1,
 alter table public.botmaker_runpod enable row level security;
 revoke all on public.botmaker_runpod from anon, authenticated;
 insert into public.botmaker_runpod (id) values (1) on conflict do nothing;
+
+-- ▶ 플레이 이야기 증분 저장: 매 턴 이야기 전체 대신 바뀐 곳만 보내요.
+-- 서버가 가진 이야기가 이 기기가 마지막으로 올린 그대로일 때만(updated = p_base) 고쳐요. 아니면 false → 앱이 전체를 올려요.
+-- p_ops: [{p:[경로], v:값}] 넣기 · [{p, d:1}] 지우기 · [{p, n:새 길이, add:[뒤에 붙일 것]}] 배열 자르고 붙이기
+create or replace function public.bm_play_patch(p_code text, p_id text, p_bot text, p_title text, p_turns int, p_base bigint, p_updated bigint, p_ops jsonb)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  r record; d jsonb; op jsonb; pth text[]; par jsonb; arr jsonb; k int; last text;
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  if jsonb_typeof(p_ops) <> 'array' then return false; end if;
+  select * into r from botmaker_plays where id = p_id for update;
+  if not found or r.deleted or r.updated <> p_base or p_updated < r.updated then return false; end if;
+  d := r.data;
+  for op in select e from jsonb_array_elements(p_ops) e loop
+    if jsonb_typeof(op->'p') <> 'array' or jsonb_array_length(op->'p') = 0 then return false; end if;
+    select array_agg(x order by i) into pth from jsonb_array_elements_text(op->'p') with ordinality t(x, i);
+    if op ? 'n' then
+      arr := d #> pth;
+      if arr is null or jsonb_typeof(arr) <> 'array' or jsonb_typeof(op->'add') <> 'array' then return false; end if;
+      k := (op->>'n')::int - jsonb_array_length(op->'add');
+      if k < 0 or k > jsonb_array_length(arr) then return false; end if;
+      select coalesce(jsonb_agg(e order by i), '[]'::jsonb) into arr from jsonb_array_elements(arr) with ordinality t(e, i) where i <= k;
+      d := jsonb_set(d, pth, arr || (op->'add'), false);
+    else
+      par := case when cardinality(pth) = 1 then d else d #> pth[1:cardinality(pth) - 1] end;
+      last := pth[cardinality(pth)];
+      if par is null then return false; end if;
+      if jsonb_typeof(par) = 'array' then
+        if last !~ '^[0-9]+$' or last::int >= jsonb_array_length(par) or op ? 'd' then return false; end if;
+      elsif jsonb_typeof(par) <> 'object' then return false;
+      end if;
+      if op ? 'd' then d := d #- pth;
+      elsif op ? 'v' then d := jsonb_set(d, pth, op->'v', true);
+      else return false;
+      end if;
+    end if;
+  end loop;
+  update botmaker_plays set bot_id = p_bot, title = p_title, turns = p_turns, updated = p_updated, data = d where id = p_id;
+  return true;
+end $$;
+revoke all on function public.bm_play_patch(text, text, text, text, int, bigint, bigint, jsonb) from public;
+grant execute on function public.bm_play_patch(text, text, text, text, int, bigint, bigint, jsonb) to anon;

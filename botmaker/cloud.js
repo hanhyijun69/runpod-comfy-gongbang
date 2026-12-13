@@ -236,6 +236,95 @@ export async function check(s) {
 export const playList = (s, botId) => rpc(s, 'bm_play_list', { p_bot: botId }).then((r) => r || []);
 export const playGet = (s, id) => rpc(s, 'bm_play_get', { p_id: id });
 export const playPut = (s, p) => rpc(s, 'bm_play_put', { p_id: p.id, p_bot: p.botId, p_title: p.title || '', p_turns: ((p.snap && p.snap.message) || []).length, p_updated: p.updated || Date.now(), p_data: p });
+
+// ---- 이야기 증분 저장: 마지막으로 올린 모습의 지문(해시 나무)을 기억해 두고, 바뀐 곳만 보내요 ----
+// 서버가 가진 이야기가 그때 그대로일 때만 고쳐지고(bm_play_patch), 조금이라도 어긋나면 예전처럼 전체를 올려요.
+const PT_DEPTH = 3; // 이 깊이까지는 나눠서 비교해요 (예: snap → message → 한 메시지)
+const cyrb = (str) => {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36) + '.' + str.length.toString(36);
+};
+// 나무 마디: {t:'o', h, c:{키: 마디}} · {t:'a', h, c:[마디]} · {t:'l', h}
+export function playTree(v, d = 0) {
+  if (d < PT_DEPTH && v && typeof v === 'object') {
+    if (Array.isArray(v)) { const c = v.map((x) => playTree(x, d + 1)); return { t: 'a', h: cyrb('[' + c.map((x) => x.t + x.h).join(',')), c }; }
+    const c = {}; const ks = Object.keys(v).sort();
+    for (const k of ks) c[k] = playTree(v[k], d + 1);
+    return { t: 'o', h: cyrb('{' + ks.map((k) => JSON.stringify(k) + ':' + c[k].t + c[k].h).join(',')), c };
+  }
+  return { t: 'l', h: cyrb(JSON.stringify(v === undefined ? null : v)) };
+}
+// 예전 나무(o)와 새 나무(n, 값 v)를 비교해 서버에서 그대로 따라 할 고치기 목록을 만들어요
+export function playDiff(o, n, v, path = [], ops = []) {
+  if (o.h === n.h && o.t === n.t) return ops;
+  if (o.t === 'o' && n.t === 'o') {
+    for (const k of Object.keys(n.c)) { if (!(k in o.c)) ops.push({ p: [...path, k], v: v[k] }); else playDiff(o.c[k], n.c[k], v[k], [...path, k], ops); }
+    for (const k of Object.keys(o.c)) if (!(k in n.c)) ops.push({ p: [...path, k], d: 1 });
+    return ops;
+  }
+  if (o.t === 'a' && n.t === 'a') {
+    const ol = o.c.length, nl = n.c.length;
+    if (nl !== ol) ops.push({ p: path, n: nl, add: nl > ol ? v.slice(ol) : [] });
+    for (let i = 0; i < Math.min(ol, nl); i++) playDiff(o.c[i], n.c[i], v[i], [...path, String(i)], ops);
+    return ops;
+  }
+  if (!path.length) throw new Error('root');
+  ops.push({ p: path, v });
+  return ops;
+}
+// 이 diff 를 JS 로 그대로 적용해요 (시험용 · 서버 bm_play_patch 와 같은 규칙)
+export function playApply(doc, ops) {
+  const d = JSON.parse(JSON.stringify(doc));
+  for (const op of ops) {
+    const par = op.p.slice(0, -1).reduce((x, k) => (x == null ? x : x[k]), d);
+    const last = op.p[op.p.length - 1];
+    if ('n' in op) { const a = par[last]; const k = op.n - op.add.length; if (!Array.isArray(a) || k < 0 || k > a.length) throw new Error('bad array op'); par[last] = a.slice(0, k).concat(op.add); }
+    else if (par == null || typeof par !== 'object') throw new Error('no parent');
+    else if (op.d) { if (Array.isArray(par)) throw new Error('del in array'); delete par[last]; }
+    else { if (Array.isArray(par) && !(+last < par.length)) throw new Error('index'); par[last] = op.v; }
+  }
+  return d;
+}
+const sentPlayKey = (id) => 'playSent:' + id;
+export const playForget = (db, id) => db.setKv(sentPlayKey(id), null);
+// 클라우드에서 받은 이야기: 서버가 가진 모습 그대로를 기준으로 적어 둬요 (다음 저장부터 바로 조금씩 보내요)
+export async function playSeen(db, id, data, updated) {
+  try { await db.setKv(sentPlayKey(id), { updated, tree: playTree(JSON.parse(JSON.stringify(data))), n: 0, at: Date.now() }); } catch {}
+}
+export const PLAY_FULL_EVERY = 150, PLAY_FULL_MS = 6 * 60 * 60 * 1000; // 혹시 모를 어긋남 대비로 가끔은 전체를 올려요
+// 이야기 올리기: 바뀐 곳만(patch) 보내고, 처음이거나 기준이 어긋나면 전체(full)를 보내요.
+// 돌려주는 값: { mode: 'patch'|'full'|'same'|'stale', bytes: 보낸 글 크기, full: 전체였다면 크기 }
+export async function playPush(s, db, p) {
+  const doc = JSON.parse(JSON.stringify(p));
+  const tree = playTree(doc);
+  const updated = doc.updated || Date.now();
+  const st = await db.getKv(sentPlayKey(p.id)).catch(() => null);
+  const meta = { p_id: p.id, p_bot: p.botId, p_title: p.title || '', p_turns: ((doc.snap && doc.snap.message) || []).length };
+  if (st && st.tree && st.tree.h === tree.h && st.updated === updated) return { mode: 'same', bytes: 0 };
+  let full = null;
+  if (st && st.tree && (st.n || 0) < PLAY_FULL_EVERY && Date.now() - (st.at || 0) < PLAY_FULL_MS && updated >= st.updated) {
+    let ops = null;
+    try { ops = playDiff(st.tree, tree, doc); } catch { ops = null; }
+    if (ops) {
+      const body = JSON.stringify(ops);
+      full = JSON.stringify(doc).length;
+      if (body.length < full * 0.5) {
+        let ok = false;
+        try { ok = await rpc(s, 'bm_play_patch', { ...meta, p_base: st.updated, p_updated: updated, p_ops: ops }); }
+        catch (e) { if (/연결하지 못했어요|bad code|코드가 틀렸어요/.test(e.message)) throw e; ok = false; } // 서버 쪽 문제면 전체로 다시
+        if (ok === true) { await db.setKv(sentPlayKey(p.id), { updated, tree, n: (st.n || 0) + 1, at: st.at }); return { mode: 'patch', bytes: body.length, full }; }
+      }
+    }
+  }
+  const body = JSON.stringify(doc);
+  const ok = await rpc(s, 'bm_play_put', { ...meta, p_updated: updated, p_data: doc });
+  if (ok === false) { await playForget(db, p.id); return { mode: 'stale', bytes: body.length, full: body.length }; } // 클라우드가 더 새것: 기준을 비워 둬요
+  await db.setKv(sentPlayKey(p.id), { updated, tree, n: 0, at: Date.now() });
+  return { mode: 'full', bytes: body.length, full: body.length };
+}
 export const playDelete = (s, id) => rpc(s, 'bm_play_delete', { p_id: id, p_updated: Date.now() });
 export const kvGet = (s, key) => rpc(s, 'bm_kv_get', { p_key: key });
 export const kvPut = (s, key, updated, data) => rpc(s, 'bm_kv_put', { p_key: key, p_updated: updated, p_data: data });
