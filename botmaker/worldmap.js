@@ -198,6 +198,7 @@ export async function mountWorldMap(host, model) {
     attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: true, fadeDuration: 150,
   });
   map.touchZoomRotate.disableRotation();
+  host.wmMap = map;
   map.keyboard.disableRotation && map.keyboard.disableRotation();
   // 타일을 못 받으면(오프라인·막힘) 바다색을 깔고 대략의 땅 모양을 보여 줘요
   let fellBack = false;
@@ -507,6 +508,7 @@ export async function mountWorldMap(host, model) {
   drawMeta();
   await new Promise((r) => { if (map.loaded()) r(); else { map.once('load', r); setTimeout(r, 6000); } });
   map.resize();
+  host.querySelectorAll('.maplibregl-compact-show').forEach((x) => x.classList.remove('maplibregl-compact-show')); // 출처는 ⓘ 를 눌러서 보게 접어 둬요
   fitAll(false, true);
   layout();
   runResolve();
