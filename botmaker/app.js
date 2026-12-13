@@ -4240,16 +4240,60 @@ async function sendToRisu() {
 }
 
 // ---------- 🏆 티어표 ----------
+// b.tiers = { title, rows, items, toLore,   ← 첫 기준 (카드·로어북·리스 모듈이 이걸 봐요)
+//   more: [{ title, rows, items }],          ← 기준 더 (전투력·위험도 …). 기준마다 순위가 따로예요
+//   groups: [{ name, folder }],              ← 무리 탭 (사람 / 사람 밖의 이들 / 몬스터 …). folder = 로어북 묶음 id, 없으면 "나머지"
+//   groupOf: { 이름: 무리 이름 },             ← 손으로 옮긴 사람
+//   extra: [로어북 이름] }                    ← 인물이 아닌 항목(몬스터 등)도 티어에 올림
+// rows: [{ name, color, sub }]  sub = 줄 이름 옆 작은 글자 (예: S, A …)
 const TIER_COLORS = ['#ff7f7f', '#ffbf7f', '#ffdf7f', '#bfff7f', '#7fbfff', '#c9b6ff'];
+const TIER_MORE_COLORS = ['#ff5f8f', '#ff7f7f', '#ffa07a', '#ffc97f', '#ffe27f', '#d9f27f', '#9fe6a0', '#7fd6ff', '#a9b8ff', '#c9b6ff', '#d6d2e0'];
+const tierRowsOf = (names) => names.map((name, i) => ({ name, color: TIER_COLORS[i % TIER_COLORS.length] }));
+const tierCrit = (c) => { c.title ||= '강함'; c.rows ||= tierRowsOf(['S', 'A', 'B', 'C', 'D']); c.items ||= {}; return c; };
 const tiersOf = (b) => {
-  const t = (b.tiers ||= {});
-  t.title ||= '강함';
-  t.rows ||= ['S', 'A', 'B', 'C', 'D'].map((name, i) => ({ name, color: TIER_COLORS[i] }));
-  t.items ||= {};
+  const t = tierCrit(b.tiers ||= {});
+  t.more ||= [];
+  t.more.forEach(tierCrit);
+  t.groups ||= [];
+  t.groupOf ||= {};
+  t.extra ||= [];
   return t;
 };
+const tierCrits = (t) => [t, ...t.more];
+const tierShort = (c) => String(c.title || '').replace(/\s*\([^)]*\)\s*$/, '') || c.title;
+const tierRowLabel = (r) => (r.sub ? `${r.name}(${r.sub})` : r.name);
+// 티어에 오를 이름들: 로어북 인물 + 손으로 올린 다른 항목(몬스터 등)
+function tierCast(b) {
+  const t = tiersOf(b);
+  const base = castOf(b);
+  const have = new Set(b.lore.filter((l) => !groupIdOf(l) && l.name).map((l) => l.name));
+  return [...base, ...t.extra.filter((n) => have.has(n) && !base.includes(n))];
+}
+// 그 이름이 들어 있는 로어북 묶음들 (바로 위 묶음부터 맨 위까지)
+function tierFolders(b, n) {
+  const l = b.lore.find((x) => !groupIdOf(x) && x.name === n);
+  const out = [];
+  let id = l && parentOf(l);
+  for (let k = 0; id && k < 20; k++) {
+    out.push(id);
+    const g = b.lore.find((x) => groupIdOf(x) === id);
+    id = g && parentOf(g);
+  }
+  return out;
+}
+function tierGroupOf(b, n) {
+  const t = tiersOf(b);
+  if (!t.groups.length) return null;
+  const hand = t.groupOf[n];
+  if (hand && t.groups.some((g) => g.name === hand)) return hand;
+  const fs = tierFolders(b, n);
+  const byFolder = t.groups.find((g) => g.folder && fs.includes(g.folder));
+  if (byFolder) return byFolder.name;
+  const rest = t.groups.find((g) => !g.folder);
+  return rest ? rest.name : t.groups[0].name;
+}
 const TIER_LINE_RE = /\n*^\[티어·자동\].*$/m;
-// 티어표 → 각 인물 로어북 항목에 한 줄 "[티어·자동] 강함 A (동급: … / 바로 위: … / 바로 아래: …)"
+// 티어표 → 각 인물 로어북 항목에 한 줄 "[티어·자동] 강함 A (동급: … / 바로 위: … / 바로 아래: …) · 전투력 도시(C)"
 // [관계·자동] 칸이 있으면 그 위에 넣어요. 그 밖의 본문은 건드리지 않아요.
 function syncTierLore(b) {
   const t = tiersOf(b);
@@ -4257,37 +4301,51 @@ function syncTierLore(b) {
   const nm = (n) => (n === main ? '{{char}}' : n);
   const old = b.lore.findIndex((x) => extOf(x).gongbang_tier);
   if (old >= 0) b.lore.splice(old, 1);
+  const cast = tierCast(b);
   const tierIdx = (n) => t.items[n] ? t.rows.findIndex((r) => r.name === t.items[n].tier) : -1;
-  const ranked = castOf(b).filter((n) => tierIdx(n) >= 0);
+  const ranked = cast.filter((n) => tierIdx(n) >= 0);
   const at = (i) => ranked.filter((n) => tierIdx(n) === i);
   const nearest = (i, dir) => { for (let k = i + dir; k >= 0 && k < t.rows.length; k += dir) { const xs = at(k); if (xs.length) return xs; } return []; };
   for (const l of b.lore) {
-    if (groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    if (groupIdOf(l) || !l.name || (kindOf(l) !== 'person' && !t.extra.includes(l.name))) continue;
     let body = String(l.content || '').replace(TIER_LINE_RE, '');
     const i = tierIdx(l.name);
-    if (t.toLore && i >= 0) {
-      const same = at(i).filter((n) => n !== l.name), up = nearest(i, -1), down = nearest(i, 1);
-      const parts = [same.length && `동급: ${same.map(nm).join(', ')}`, up.length && `바로 위: ${up.map(nm).join(', ')}`, down.length && `바로 아래: ${down.map(nm).join(', ')}`].filter(Boolean);
-      const line = `[티어·자동] ${t.title} ${t.rows[i].name}티어${t.items[l.name].note ? ` · ${t.items[l.name].note}` : ''}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+    const others = t.more.map((c) => { const v = c.items[l.name]; const r = v && c.rows.find((x) => x.name === v.tier); return r && `${tierShort(c)} ${tierRowLabel(r)}`; }).filter(Boolean);
+    if (t.toLore && (i >= 0 || others.length)) {
+      let line = '[티어·자동]';
+      if (i >= 0) {
+        const same = at(i).filter((n) => n !== l.name), up = nearest(i, -1), down = nearest(i, 1);
+        const parts = [same.length && `동급: ${same.map(nm).join(', ')}`, up.length && `바로 위: ${up.map(nm).join(', ')}`, down.length && `바로 아래: ${down.map(nm).join(', ')}`].filter(Boolean);
+        line += ` ${t.title} ${t.rows[i].name}티어${t.items[l.name].note ? ` · ${t.items[l.name].note}` : ''}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+      }
+      if (others.length) line += `${i >= 0 ? ' ·' : ''} ${others.join(' · ')}`;
       const m = body.match(/\n*\[관계·자동\][\s\S]*$/);
       body = m ? body.slice(0, m.index) + `\n\n${line}` + m[0] : `${body}\n\n${line}`;
     }
     l.content = body;
   }
 }
+const tierUi = { crit: 0, group: '*' };
 function tierView() {
   const b = state.bot;
   const t = tiersOf(b);
-  const cast = castOf(b);
+  const crits = tierCrits(t);
+  if (tierUi.bot !== b.id) Object.assign(tierUi, { bot: b.id, crit: 0, group: '*' });
+  if (tierUi.crit >= crits.length) tierUi.crit = 0;
+  if (tierUi.group !== '*' && !t.groups.some((g) => g.name === tierUi.group)) tierUi.group = '*';
+  const c = crits[tierUi.crit];
+  const allCast = tierCast(b);
+  const cast = tierUi.group === '*' ? allCast : allCast.filter((n) => tierGroupOf(b, n) === tierUi.group);
   const faceOf = (n) => {
     const im = n === (b.name || '주인공') ? (b.images.find((i) => i.kind === 'icon') || b.images.find((i) => i.main && i.face))
       : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n));
     return im ? h('img', { src: blobUrl(im), alt: '' }) : h('span', { class: 'ph' }, n.slice(0, 1));
   };
   const save = () => { syncTierLore(b); touch(); };
+  const rowOk = (n) => c.items[n] && c.rows.some((r) => r.name === c.items[n].tier);
   let dragName = null;
   const chip = (n) => {
-    const v = t.items[n];
+    const v = c.items[n];
     const el = h('div', { class: 'tchip', draggable: 'true', title: v && v.note || '', onclick: () => chipSheet(n) }, faceOf(n), h('span', { class: 'tn' }, n));
     el.addEventListener('dragstart', () => { dragName = n; });
     return el;
@@ -4295,7 +4353,7 @@ function tierView() {
   const dropTo = (tier) => (e) => {
     e.preventDefault();
     if (!dragName) return;
-    if (tier) t.items[dragName] = { ...(t.items[dragName] || {}), tier }; else delete t.items[dragName];
+    if (tier) c.items[dragName] = { ...(c.items[dragName] || {}), tier }; else delete c.items[dragName];
     dragName = null; save(); redraw();
   };
   const zone = (tier, kids) => {
@@ -4305,68 +4363,126 @@ function tierView() {
     return z;
   };
   const chipSheet = (n) => {
-    const v = t.items[n] || {};
+    const v = c.items[n] || {};
     const note = h('input', { type: 'text', value: v.note || '', placeholder: '한 줄 이유 (예: 검술로 왕국 최강)' });
+    const grp = tierGroupOf(b, n);
     const close = sheet(`🏆 ${n}`,
-      h('label', { class: 'f' }, '티어'),
-      h('div', { class: 'row' }, t.rows.map((r) => h('button', { class: 'btn tierbtn' + (v.tier === r.name ? ' on' : ''), style: { background: r.color }, onclick: () => { t.items[n] = { tier: r.name, note: note.value.trim() }; save(); close(); } }, r.name)),
-        h('button', { class: 'btn small', onclick: () => { delete t.items[n]; save(); close(); } }, '미정으로')),
+      h('label', { class: 'f' }, `${tierShort(c)}`),
+      h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, c.rows.map((r) => h('button', { class: 'btn tierbtn' + (v.tier === r.name ? ' on' : ''), style: { background: r.color }, onclick: () => { c.items[n] = { tier: r.name, note: note.value.trim() }; save(); close(); } }, r.name, r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
+        h('button', { class: 'btn small', onclick: () => { delete c.items[n]; save(); close(); } }, '미정으로')),
       h('label', { class: 'f' }, '이유'), note,
-      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (t.items[n]) t.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('티어를 먼저 골라 주세요'); save(); close(); } }, '저장'));
+      t.groups.length > 1 && h('label', { class: 'f' }, '무리'),
+      t.groups.length > 1 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, t.groups.map((g) => h('button', { class: 'btn small' + (grp === g.name ? ' on' : ''), onclick: () => { t.groupOf[n] = g.name; save(); close(); } }, g.name))),
+      crits.length > 1 && h('div', { class: 'tother' }, crits.filter((x) => x !== c).map((x) => { const r = x.items[n] && x.rows.find((y) => y.name === x.items[n].tier); return h('div', {}, h('span', { class: 'hint' }, tierShort(x) + ' '), r ? h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)) : h('span', { class: 'hint' }, '미정')); })),
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (c.items[n]) c.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('줄을 먼저 골라 주세요'); save(); close(); } }, '저장'));
     onClose(redraw);
   };
+  // 지금 기준의 이름·줄 고치기 (+ 기준 지우기)
   const rowSheet = () => {
     const list = h('div', {});
-    const draw = () => list.replaceChildren(...t.rows.map((r, i) => h('div', { class: 'row', style: { marginBottom: '6px' } },
+    const draw = () => list.replaceChildren(...c.rows.map((r, i) => h('div', { class: 'row', style: { marginBottom: '6px', gap: '4px' } },
       h('input', { type: 'color', value: r.color, oninput: (e) => { r.color = e.target.value; touch(); } }),
-      h('input', { type: 'text', value: r.name, style: { flex: 1 }, onchange: (e) => {
-        const nv = e.target.value.trim(); if (!nv || t.rows.some((x) => x !== r && x.name === nv)) { e.target.value = r.name; return toast('비었거나 겹치는 이름이에요'); }
-        for (const v of Object.values(t.items)) if (v.tier === r.name) v.tier = nv;
+      h('input', { type: 'text', value: r.name, style: { flex: 1, minWidth: 0 }, onchange: (e) => {
+        const nv = e.target.value.trim(); if (!nv || c.rows.some((x) => x !== r && x.name === nv)) { e.target.value = r.name; return toast('비었거나 겹치는 이름이에요'); }
+        for (const v of Object.values(c.items)) if (v.tier === r.name) v.tier = nv;
         r.name = nv; save();
       } }),
-      h('button', { class: 'btn small', onclick: () => { if (i) { [t.rows[i - 1], t.rows[i]] = [t.rows[i], t.rows[i - 1]]; save(); draw(); } } }, '↑'),
-      h('button', { class: 'btn small danger', onclick: () => { for (const [k, v] of Object.entries(t.items)) if (v.tier === r.name) delete t.items[k]; t.rows.splice(i, 1); save(); draw(); } }, '✕'))));
+      h('input', { type: 'text', value: r.sub || '', placeholder: '작은 글자', title: '줄 이름 옆에 작게 붙는 글자 (예: S, A)', style: { width: '70px' }, onchange: (e) => { const v = e.target.value.trim(); if (v) r.sub = v; else delete r.sub; save(); } }),
+      h('button', { class: 'btn small', onclick: () => { if (i) { [c.rows[i - 1], c.rows[i]] = [c.rows[i], c.rows[i - 1]]; save(); draw(); } } }, '↑'),
+      h('button', { class: 'btn small danger', onclick: () => { for (const [k, v] of Object.entries(c.items)) if (v.tier === r.name) delete c.items[k]; c.rows.splice(i, 1); save(); draw(); } }, '✕'))));
     draw();
-    sheet('티어 줄 고치기',
+    const close = sheet('기준·줄 고치기',
       h('label', { class: 'f' }, '무엇으로 나눌까요'),
-      h('input', { type: 'text', value: t.title, placeholder: '강함 / 인기 / 위험도 / 매력 …', oninput: (e) => { t.title = e.target.value.trim() || '강함'; save(); } }),
-      h('label', { class: 'f' }, '줄'), list,
-      h('button', { class: 'btn small', onclick: () => { t.rows.push({ name: `${t.rows.length + 1}`, color: TIER_COLORS[t.rows.length % TIER_COLORS.length] }); save(); draw(); } }, '+ 줄'));
+      h('input', { type: 'text', value: c.title, placeholder: '강함 / 전투력 / 위험도 / 인기 …', oninput: (e) => { c.title = e.target.value.trim() || '강함'; save(); } }),
+      h('label', { class: 'f' }, '줄 (위가 높음)'), list,
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn small', onclick: () => { c.rows.push({ name: `${c.rows.length + 1}`, color: TIER_MORE_COLORS[c.rows.length % TIER_MORE_COLORS.length] }); save(); draw(); } }, '+ 줄'),
+        h('button', { class: 'btn small', title: '줄 옆 작은 글자를 위에서부터 S, A, B … 로 채워요', onclick: () => { const L = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']; c.rows.forEach((r, i) => { r.sub = L[i] || ''; }); save(); draw(); } }, '작은 글자 S~F 채우기'),
+        h('button', { class: 'btn small', onclick: () => { c.rows.forEach((r) => delete r.sub); save(); draw(); } }, '작은 글자 지우기')),
+      c !== t && h('button', { class: 'btn small danger', style: { marginTop: '14px' }, onclick: () => { if (!confirm(`"${tierShort(c)}" 기준을 지울까요? 이 기준의 순위도 같이 지워져요`)) return; snapshot(); t.more.splice(t.more.indexOf(c), 1); tierUi.crit = 0; save(); close(); } }, '이 기준 지우기'));
+    onClose(redraw);
+  };
+  const addCrit = () => {
+    const name = h('input', { type: 'text', placeholder: '예: 전투력 / 위험도 / 영향력 / 인기' });
+    const close = sheet('새 기준',
+      h('p', { class: 'hint' }, '같은 인물을 다른 잣대로 줄 세워요. 기준마다 순위가 따로예요.'),
+      h('label', { class: 'f' }, '기준 이름'), name,
+      h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => {
+        const v = name.value.trim(); if (!v) return toast('이름을 적어 주세요');
+        t.more.push({ title: v, rows: tierRowsOf(['S', 'A', 'B', 'C', 'D']), items: {} });
+        tierUi.crit = t.more.length; save(); close();
+      } }, '만들기'));
+    onClose(redraw);
+  };
+  // 무리(탭) 나누기 + 인물 아닌 항목 올리기
+  const groupSheet = () => {
+    const folders = b.lore.filter((l) => groupIdOf(l)).map((l) => ({ id: groupIdOf(l), name: l.name }));
+    const list = h('div', {});
+    const draw = () => list.replaceChildren(...t.groups.map((g, i) => h('div', { class: 'row', style: { marginBottom: '6px', gap: '4px' } },
+      h('input', { type: 'text', value: g.name, style: { flex: 1, minWidth: 0 }, onchange: (e) => {
+        const nv = e.target.value.trim(); if (!nv || t.groups.some((x) => x !== g && x.name === nv)) { e.target.value = g.name; return toast('비었거나 겹치는 이름이에요'); }
+        for (const k of Object.keys(t.groupOf)) if (t.groupOf[k] === g.name) t.groupOf[k] = nv;
+        if (tierUi.group === g.name) tierUi.group = nv;
+        g.name = nv; save();
+      } }),
+      h('select', { style: { maxWidth: '45%' }, onchange: (e) => { if (e.target.value) g.folder = e.target.value; else delete g.folder; save(); } },
+        h('option', { value: '' }, '나머지 모두'), folders.map((f) => h('option', { value: f.id, selected: g.folder === f.id }, '📁 ' + f.name))),
+      h('button', { class: 'btn small', onclick: () => { if (i) { [t.groups[i - 1], t.groups[i]] = [t.groups[i], t.groups[i - 1]]; save(); draw(); } } }, '↑'),
+      h('button', { class: 'btn small danger', onclick: () => { for (const k of Object.keys(t.groupOf)) if (t.groupOf[k] === g.name) delete t.groupOf[k]; t.groups.splice(i, 1); save(); draw(); } }, '✕'))));
+    draw();
+    const base = new Set(castOf(b));
+    const others = b.lore.filter((l) => !groupIdOf(l) && l.name && !base.has(l.name) && kindOf(l) !== 'place');
+    const fname = (l) => { const f = folders.find((x) => x.id === parentOf(l)); return f ? f.name : ''; };
+    const pick = h('div', { class: 'tpick' }, others.map((l) => h('label', { class: 'chk' },
+      h('input', { type: 'checkbox', checked: t.extra.includes(l.name), onchange: (e) => { t.extra = e.target.checked ? [...new Set([...t.extra, l.name])] : t.extra.filter((x) => x !== l.name); save(); } }),
+      ' ', l.name, fname(l) ? h('small', { class: 'hint' }, ` · ${fname(l)}`) : '')));
+    sheet('무리 나누기',
+      h('p', { class: 'hint' }, '탭으로 나눠 봐요. 📁 로어북 묶음을 고르면 그 안의 항목이 그 무리로 가요. "나머지 모두"는 어디에도 안 든 인물을 받아요. 한 사람만 옮기려면 그 사람 칸을 눌러요.'),
+      list,
+      h('button', { class: 'btn small', onclick: () => { let n = t.groups.length + 1; while (t.groups.some((g) => g.name === `무리 ${n}`)) n++; t.groups.push({ name: `무리 ${n}` }); save(); draw(); } }, '+ 무리'),
+      h('label', { class: 'f', style: { marginTop: '14px' } }, '인물이 아닌 항목도 올리기 (몬스터 등)'),
+      others.length ? pick : h('p', { class: 'hint' }, '올릴 만한 항목이 없어요.'));
     onClose(redraw);
   };
   const aiBtn = h('button', { class: 'btn small ai' }, '✨ AI로 매기기');
   aiBtn.onclick = async () => {
-    if (cast.length < 2) return toast('로어북에 인물이 있어야 해요');
+    if (cast.length < 2) return toast('티어에 올릴 인물이 두 명 이상 있어야 해요');
     busy(aiBtn, true);
     try {
       const { text } = fullContext(b, 40000);
-      const j = await ai.chatJson(state.settings, ai.TIER_SYSTEM, `기준: ${t.title}\n티어(높은 순): ${t.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 });
-      const names = new Set(t.rows.map((r) => r.name));
+      const j = await ai.chatJson(state.settings, ai.TIER_SYSTEM, `기준: ${c.title}\n티어(높은 순): ${c.rows.map((r) => r.name).join(', ')}\n인물: ${cast.join(', ')}\n\n봇 설정:\n${text}`, { maxTokens: 4000 });
+      const names = new Set(c.rows.map((r) => r.name));
       const got = (j.items || []).filter((x) => x && cast.includes(x.name) && names.has(String(x.tier)));
       if (!got.length) throw new Error('AI가 티어를 못 매겼어요');
       snapshot();
-      for (const x of got) t.items[x.name] = { tier: String(x.tier), note: String(x.note || '') };
+      for (const x of got) c.items[x.name] = { tier: String(x.tier), note: String(x.note || '') };
       save(); redraw();
       toast(`${got.length}명을 매겼어요. 칸을 눌러 고치거나 끌어서 옮겨요`, 8000, ['되돌리기', undoNow]);
     } catch (e) { toast(e.message, 6000); busy(aiBtn, false, '✨ AI로 매기기'); }
   };
-  const unranked = cast.filter((n) => !t.items[n] || !t.rows.some((r) => r.name === t.items[n].tier));
-  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+  const unranked = cast.filter((n) => !rowOk(n));
+  const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래, 다른 기준 자리). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
+  const lblSize = (r) => { const n = [...r.name].length; return n <= 2 ? '22px' : n <= 3 ? '17px' : '14px'; };
   return h('div', { class: 'tierwrap' },
-    h('div', { style: { fontSize: '18px', fontWeight: 800, marginBottom: '6px' } }, `🏆 ${t.title} 티어`),
+    h('div', { class: 'tcrits' }, crits.map((x, i) => h('button', { class: 'tcrit' + (i === tierUi.crit ? ' on' : ''), onclick: () => { tierUi.crit = i; redraw(); } }, tierShort(x))),
+      h('button', { class: 'tcrit add', title: '기준 더하기', onclick: addCrit }, '+ 기준')),
+    t.groups.length > 0 && h('div', { class: 'seg tgroups' },
+      [['*', '전체', allCast.length], ...t.groups.map((g) => [g.name, g.name, allCast.filter((n) => tierGroupOf(b, n) === g.name).length])].map(([k, label, cnt]) =>
+        h('button', { class: tierUi.group === k ? 'on' : '', onclick: () => { tierUi.group = k; redraw(); } }, label, h('small', {}, ` ${cnt}`)))),
+    h('div', { class: 'ttitle' }, `🏆 ${c.title}`),
     h('div', { class: 'row', style: { marginBottom: '10px', flexWrap: 'wrap', gap: '6px' } },
-      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '줄·기준 고치기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
-    cast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
-    h('div', { class: 'tside' }, h('span', {}, `↑ ${t.title} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
+      aiBtn, h('button', { class: 'btn small', onclick: rowSheet }, '기준·줄 고치기'), h('button', { class: 'btn small', onclick: groupSheet }, '무리 나누기'), h('button', { class: 'btn small', onclick: () => moduleOutSheet('tier') }, '📦 리스 모듈로'), lore),
+    allCast.length < 2 && h('p', { class: 'hint' }, '로어북에 종류가 "인물"인 항목이 있으면 여기 올라와요.'),
+    h('div', { class: 'tside' }, h('span', {}, `↑ ${tierShort(c)} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
-      t.rows.map((r) => h('div', { class: 'trow' },
-        h('div', { class: 'tlabel', style: { background: r.color, fontSize: [...r.name].length <= 2 ? '22px' : [...r.name].length <= 3 ? '17px' : '14px' } }, r.name),
-        zone(r.name, cast.filter((n) => t.items[n] && t.items[n].tier === r.name).map(chip))))),
-    h('div', { class: 'tside' }, h('span', {}, `↓ ${t.title} 낮음`)),
+      c.rows.map((r) => h('div', { class: 'trow' + (cast.some((n) => c.items[n] && c.items[n].tier === r.name) ? '' : ' tempty') },
+        h('div', { class: 'tlabel', style: { background: r.color } }, h('span', { class: 'tl-in' }, h('span', { style: { fontSize: lblSize(r) } }, r.name), r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
+        zone(r.name, cast.filter((n) => c.items[n] && c.items[n].tier === r.name).map(chip))))),
+    h('div', { class: 'tside' }, h('span', {}, `↓ ${tierShort(c)} 낮음`)),
     h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
     zone(null, unranked.map(chip)),
-    Object.keys(t.items).some((n) => cast.includes(n) && t.items[n].note) && h('div', { class: 'tnotes' },
-      t.rows.flatMap((r) => cast.filter((n) => t.items[n] && t.items[n].tier === r.name && t.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, r.name), h('b', {}, n), ' ', t.items[n].note)))),
+    cast.some((n) => rowOk(n) && c.items[n].note) && h('div', { class: 'tnotes' },
+      c.rows.flatMap((r) => cast.filter((n) => c.items[n] && c.items[n].tier === r.name && c.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)), h('b', {}, n), ' ', c.items[n].note)))),
     h('div', { style: { height: '90px' } }));
 }
 
@@ -4561,9 +4677,14 @@ function moduleFor(b, kind, auto = false) {
   }
   if (kind === 'tier') {
     const t = tiersOf(b);
-    const ranked = t.rows.map((r) => ({ r, names: castOf(b).filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
+    const tcast = tierCast(b);
+    const ranked = t.rows.map((r) => ({ r, names: tcast.filter((n) => t.items[n] && t.items[n].tier === r.name) })).filter((x) => x.names.length);
     if (!ranked.length) throw new Error('티어에 올린 인물이 없어요');
-    const lines = ranked.map((x) => `${x.r.name}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    const lines = ranked.map((x) => `${tierRowLabel(x.r)}: ` + x.names.map((n) => `${nm(n)}${t.items[n].note ? `(${t.items[n].note})` : ''}`).join(', '));
+    for (const c of t.more) {
+      const rk = c.rows.map((r) => ({ r, names: tcast.filter((n) => c.items[n] && c.items[n].tier === r.name) })).filter((x) => x.names.length);
+      if (rk.length) lines.push('', `${c.title} (위가 더 높음):`, ...rk.map((x) => `${tierRowLabel(x.r)}: ` + x.names.map((n) => `${nm(n)}${c.items[n].note ? `(${c.items[n].note})` : ''}`).join(', ')));
+    }
     const seed = { title: t.title, rows: t.rows.map((r) => r.name), items: Object.fromEntries(Object.entries(t.items).filter(([n, v]) => v && v.tier)) };
     return {
       name: `${main} · ${t.title} 티어표`,
