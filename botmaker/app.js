@@ -497,7 +497,7 @@ function cardView() {
   const folderChips = h('div', { class: 'cchips' },
     [['*', '모두', nodes.length], ['@person', '👤 인물', persons.length], ...tops.map((g) => [g.id, g.name, total(g)]), ...(groups.length && byGroup.get(null).length ? [['@none', '묶음 없음', byGroup.get(null).length]] : [])]
       .map(([k, label, n]) => h('button', { class: 'cchip' + (ui.folder === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('folder', k); } }, label, h('small', {}, ` ${n}`))));
-  return h('div', { class: 'cards' },
+  return h('div', { class: 'cards' + (ui.sec === 'etc' && !q ? ' etc' : '') },
     stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
     h('div', { class: 'csearch-wrap' }, search),
     q ? h('div', {}, h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${nodes.filter(hit).length}`), h('div', { class: 'ptiles' }, nodes.filter(hit).map(faceTile))) : ui.sec !== 'etc' ? catBody(ui.sec) : '',
