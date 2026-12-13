@@ -676,6 +676,25 @@ export const PLAY_SIM_PROMPT = `너는 살아 있는 세계를 굴리는 시뮬�
 - 인물의 말은 반드시 "큰따옴표", 속생각은 '작은따옴표'로 쓴다. 나머지는 묘사다.
 - {{user}}의 대사·행동을 대신 쓰지 않는다. {{user}}가 끼어들 여지를 남기고 장면 한가운데서 멈춘다. 앞뒤 해설·요약·선택지 목록은 붙이지 않는다.`;
 
+// 🎞 장면 종류별 구도 사전: 삽화 감독이 core를 고른 뒤 종류에 맞는 구도·배치·피할 태그를 골라 쓰게 해요 (실제 사고에서 모았어요)
+export const ILLUST_COMPOSE_DICT = `[장면 종류별 구도 사전 — core의 종류를 하나 고르고 그 줄을 따라. 인물 태그보다 핵심 대상 태그를 앞에 써]
+- 몸싸움·전투: 두 사람이 서로 보이게 medium shot 또는 wide shot, dynamic angle, 한 사람에 무기 하나. 핵심 동작(베기·막기)이 화면 가운데. 피할 것: close-up on face, 무기 이름만 많이 나열.
+- 변신·각성·능력 발동: 인물 상반신~전신 + 변한 부분(팔·눈·피부)이 화면 가운데에 큼, 효과(빛·재·불꽃) 태그에 가중치 1.3, low angle. 피할 것: 평소 옷과 변신 모습 태그를 섞기.
+- 다침·상처·치료: 상처 부위 close-up 또는 medium shot, 부위가 화면 가운데(예: "bandaged arm, blood on sleeve"). 얼굴이 핵심이 아니면 얼굴을 크게 잡지 마. 피할 것: 전신 서 있는 정면 구도.
+- 물림·찔림·붙잡힘(닿는 순간): 두 대상이 겹쳐 닿는 모습을 한 태그로(예: "jaws clamped on forearm"), 닿은 부위가 화면 가운데, from side, medium shot. 피할 것: fighting, punching, brawl, 서로 떨어진 구도.
+- 괴물·적 등장(땅·벽·하늘에서 나옴): 괴물과 나오는 구멍·틈을 한 태그로 가중치 1.4, 화면 앞쪽 가운데에 크게, low angle 또는 wide shot. 인물은 작게 뒤쪽(far back, small figure)이나 빼기(no humans). 피할 것: 괴물 부분 이름(legs, arms)만 쓰기(옆 인물에 붙음), 인물 외형 태그를 길게 쓰기(인물이 화면을 차지함).
+- 발밑·바닥·아래에서 일어나는 일(맨홀 위에 섬, 바닥에서 솟음): full body, from above, high angle, looking down, 발과 바닥이 프레임 안에, size landscape. 피할 것: cowboy shot, upper body, portrait.
+- 지형·구조물(맨홀·균열·문·창·계단): 그 구조물이 화면 가운데에 크고 또렷하게, 인물은 곁에 작게. 균열·틈은 "(tall vertical black crack in the night sky:1.3)"처럼 모양·색·위치까지. 피할 것: 뜻 흐린 낱말만(void, portal, abyss, frame).
+- 둘이 대화·대치: 두 사람이 서로 마주 보게 medium shot, 둘 다 얼굴이 보이게(both faces visible), 한 명씩 왼쪽·오른쪽 위치. 피할 것: 한 명만 크게(다른 사람이 빠짐).
+- 군중·회의·부대: wide shot, from above 또는 low angle, 중심 인물 한 명만 앞쪽에 뚜렷이, 나머지는 crowd 로 뭉뚱그려 작게. 피할 것: 개별 얼굴 여러 개 묘사(얼굴이 섞임).
+- 쫓김·도주·낙하: 동작선(motion blur, speed lines), 인물 전신, 뒤나 위에서 쫓는 대상이 보이게 over shoulder. 피할 것: close-up on face만.
+- 쓰러짐·구조·부축: 쓰러진 사람이 화면 가운데에 누운 모습(lying on the ground), 돕는 사람은 곁에 무릎 꿇기. from above 허용. 피할 것: 서 있는 구도.
+- 표정·감정·말(대사 중심): face close-up 또는 bust shot, 표정 태그 구체적으로(clenched teeth, tearful eyes), 배경은 흐리게. 피할 것: 전신 wide.
+- 추모·식사·일상·휴식: medium shot, 차분한 구도, 소품(음식·꽃·손에 든 것)이 화면 가운데 아래에 또렷하게, 부드러운 조명. 피할 것: 역동 각도, motion blur.
+- 풍경·이동·장소 소개: wide shot, 장소의 특징(건물·강·하늘)이 화면 가득, 인물은 작게(small figure, from behind). 피할 것: 인물 close-up.
+- 사물·단서(손에 든 물건, 발견한 것): 그 물건 close-up이 화면 가운데에 크게, 손·인물은 일부만(hand holding, out of focus). 피할 것: 인물 얼굴을 크게.
+- 성적·선정적인 장면은 그리지 않아. 그런 장면이면 옷을 입은 분위기·표정 중심의 평범한 구도로 바꿔.`;
+
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태그 방식)용 삽화 감독이야. 롤플레이의 방금 장면을 읽고, 그 장면의 가장 그림이 되는 한 순간을 골라 태그로 만들어.
 - "who": 그림의 중심 인물 한 명(주어진 인물 목록의 이름 그대로). 인물이 안 나오는 풍경·사물 장면이면 빈 문자열.
@@ -698,7 +717,9 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 글에 나오지 않는 사람·동물을 장면 태그에 넣지 마(예: 군인 무리, 구경꾼, 새·까마귀). 글에 있어도 핵심이 아닌 먼 엑스트라는 넣지 말고, 넣어야 하면 others에 한 명씩. "who"를 비운 그림(사물·풍경)은 사람이 안 나오게 no humans 를 쓰고 사람 태그(soldier, crowd, 1girl 등)는 하나도 쓰지 마. 안 그러면 엉뚱한 소녀가 끼어든다(실제 사고).
 - 글에 인물의 동작·상태가 핵심(무릎 꿇고 토함, 쓰러짐, 방독면 벗음)이면 그 인물을 who로 하고 그 동작을 outfit에 써. 인물이 목록에 있으면 who를 비우지 마. 핵심 대상이 별도로 있으면 focus에 쓰고 인물 가까이(앞·옆)에 배치해.
 - 구도 고르기(core를 가장 크고 또렷하게 보여 주는 쪽): ①핵심이 몸의 한 부분(팔을 물림, 손에 든 것, 상처)이면 그 부분이 화면 가운데 오게 가까이(close-up on arm, from side, medium shot)와 닿는 모습 그대로(예: "monster biting his arm, teeth sunk into puffer jacket sleeve, jaws clamped on forearm")를 써. "fighting, punching, brawl" 같은 싸움 태그는 쓰지 마: 닿고 무는 장면이 몸싸움으로 바뀐다(실제 사고). ②핵심이 발밑·바닥·아래(맨홀 위에 올라섬, 발밑에서 올라옴)이면 발과 바닥이 프레임 안에 다 들어오게 full body, from above, high angle, looking down 으로 쓰고 size는 "landscape"로 해. cowboy shot·upper body·face close-up과 같이 쓰면 발밑이 잘려 나간다(실제 사고). 발밑 대상은 "(그 대상:1.3), under his feet, at the bottom center"처럼 위치까지 써. ③핵심이 먼 풍경·큰 괴물이면 wide shot, 인물은 작게. ④핵심이 표정·말이면 face close-up이어도 돼.
+${ILLUST_COMPOSE_DICT}
 - 마지막에 스스로 점검: 내가 쓴 태그만 읽으면 core 한 문장이 그려지는가(대상·그 위치·개수·누가 무엇을 하는가가 모두 태그에 있는가)? 빠진 게 있으면 고쳐서 내보내. 점검 결과는 "check"에 한국어 한 줄로(예: "다리·맨홀 구멍 위치·인물 작게 모두 태그에 있음").
+- 입력에 "이 봇의 삽화 지침"이 있으면 작가가 정한 규칙이니 위 사전·규칙과 부딪힐 때 그쪽을 먼저 따라(예: 늘 이 그림체 태그, 이 인물은 늘 이런 구도, 이런 장면은 그리지 마).
 - 그림은 화면 가득 채운 한 장면이야. 액자·타원 테두리·검은 여백·만화 칸 같은 꾸밈(vignette, frame, border, panel)을 부르는 태그는 쓰지 마.
 - "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
 - "caption": 그림 설명 한국어 한 줄.

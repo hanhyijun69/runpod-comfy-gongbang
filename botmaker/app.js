@@ -557,6 +557,7 @@ function cardView() {
     !q && show('more') && sec('더 보기', null,
       fcard('mes_example', '대화 예시'), fcard('system_prompt', '시스템 프롬프트'), fcard('post_history_instructions', '마지막 지시'),
       fcard('creator_notes', '제작자 메모 (봇 소개)'),
+      h('div', { class: 'fcard', onclick: () => illustGuideSheet() }, h('div', { class: 'fl' }, '🎨 삽화 지침 (플레이 그림 규칙)'), h('div', { class: 'fv' + (String(b.illustGuide || '').trim() ? '' : ' none') }, String(b.illustGuide || '').trim() ? clip(b.illustGuide, 90) : '비어 있어요 · 이 봇의 그림에만 더할 규칙을 적어요')),
       h('div', { class: 'fcard', onclick: () => tagsSheet() }, h('div', { class: 'fl' }, '태그 · 제작자 · 버전'), h('div', { class: 'fv' }, [b.tags.join(', ') || '태그 없음', b.creator, b.character_version].filter(Boolean).join(' · ')))),
     h('div', { style: { height: '90px' } }),
   );
@@ -1361,6 +1362,18 @@ function calSheet() {
     h('p', { class: 'hint' }, 'D+n 은 "시작한 날로부터 n번째 날"이에요. 몇 시에 시작했든 다음 날 0시가 되면 D+1이에요.'),
     prev, sched);
   paint();
+  onClose(redraw);
+}
+
+function illustGuideSheet() {
+  const b = state.bot;
+  const ta = h('textarea', { rows: 9, placeholder: '예) 모든 그림은 어두운 톤. 한도윤이 나오면 늘 헬멧을 벗은 모습. 괴물이 나오는 장면은 인물을 작게. 목욕·잠자리 장면은 그리지 마.', oninput: (e) => { b.illustGuide = e.target.value; touch(); } });
+  ta.value = b.illustGuide || '';
+  sheet('🎨 삽화 지침',
+    h('p', { class: 'hint' }, '▶ 플레이에서 그림을 그릴 때 그림 감독 AI가 늘 읽는 이 봇만의 규칙이에요. 한국어로 편하게 적으면 돼요. 기본 구도 규칙(전투·괴물 등장·발밑·대화 등)과 부딪히면 여기 적은 게 먼저예요.'),
+    ta,
+    h('div', { class: 'row', style: { marginTop: '8px', gap: '6px', flexWrap: 'wrap' } },
+      ['늘 같은 분위기: ', '이 인물은 늘: ', '이런 장면은 그리지 마: ', '괴물이 나오면: '].map((t) => h('button', { class: 'btn small', onclick: () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, '\n') : '') + t; ta.focus(); b.illustGuide = ta.value; touch(); } }, '+ ' + t.replace(/: $/, '')))));
   onClose(redraw);
 }
 
@@ -3356,7 +3369,7 @@ async function playScreen(p, fresh) {
       const ag = st && st.age && st.age.tags ? st.age : null;
       return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
-    const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
+    const j = await ai.chatJson(state.settings, ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
     return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
   };
   // 🩹 연출 결과를 그리기 전에 한 번 더 바로잡아요 (실제 사고 두 건: 핵심 대상이 인물 등에 붙어 그려짐 / 인물 없는 그림에 엉뚱한 소녀가 끼어듦)
