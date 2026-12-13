@@ -734,7 +734,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 구도 고르기(core를 가장 크고 또렷하게 보여 주는 쪽): ①핵심이 몸의 한 부분(팔을 물림, 손에 든 것, 상처)이면 그 부분이 화면 가운데 오게 가까이(close-up on arm, from side, medium shot)와 닿는 모습 그대로(예: "monster biting his arm, teeth sunk into puffer jacket sleeve, jaws clamped on forearm")를 써. "fighting, punching, brawl" 같은 싸움 태그는 쓰지 마: 닿고 무는 장면이 몸싸움으로 바뀐다(실제 사고). ②핵심이 발밑·바닥·아래(맨홀 위에 올라섬, 발밑에서 올라옴)이면 발과 바닥이 프레임 안에 다 들어오게 full body, from above, high angle, looking down 으로 쓰고 size는 "landscape"로 해. cowboy shot·upper body·face close-up과 같이 쓰면 발밑이 잘려 나간다(실제 사고). 발밑 대상은 "(그 대상:1.3), under his feet, at the bottom center"처럼 위치까지 써. ③핵심이 먼 풍경·큰 괴물이면 wide shot, 인물은 작게. ④핵심이 표정·말이면 face close-up이어도 돼.
 ${ILLUST_COMPOSE_DICT}
 ${ILLUST_PITFALLS}
-- 인물 목록의 "스킬 이펙트"는 그 인물이 장면 글에서 그 스킬(또는 같은 힘)을 **실제로 쓰는 순간**에만, 그 인물의 outfit(여럿이면 composition)에 짧은 영어 이펙트 태그 1~3개로 넣어. 이펙트는 몸·무기 둘레에 덧붙는 효과일 뿐이야: core·subject·focus·구도·사람 수를 바꾸지 말고, 이펙트 때문에 새 인물·괴물·사물을 만들지 마. 숙련 단계가 초급이면 작고 희미하게(faint, small), 달인·극이면 크고 선명하게 — 목록에 적힌 태그를 그대로 쓰면 돼. 스킬을 안 쓰는 장면(대화·휴식)에는 넣지 마.
+- 인물 목록의 "스킬 이펙트"는 그 인물이 장면 글에서 그 스킬(또는 같은 힘)을 **실제로 쓰는 순간**에만, 그 인물의 outfit(여럿이면 composition)에 짧은 영어 이펙트 태그 1~3개로 넣어. 이펙트는 몸·무기 둘레에 덧붙는 효과일 뿐이야: core·subject·focus·구도·사람 수를 바꾸지 말고, 이펙트 때문에 새 인물·괴물·사물을 만들지 마. 숙련 단계가 초급이면 작고 희미하게(faint, small), 달인·정점이면 크고 선명하게 — 목록에 적힌 태그를 그대로 쓰면 돼. 스킬을 안 쓰는 장면(대화·휴식)에는 넣지 마.
 - 마지막에 스스로 점검: 내가 쓴 태그만 읽으면 core 한 문장이 그려지는가(대상·그 위치·개수·누가 무엇을 하는가가 모두 태그에 있는가)? 빠진 게 있으면 고쳐서 내보내. 점검 결과는 "check"에 한국어 한 줄로(예: "다리·맨홀 구멍 위치·인물 작게 모두 태그에 있음").
 - 입력에 "이 봇의 삽화 지침"이 있으면 작가가 정한 규칙이니 위 사전·규칙과 부딪힐 때 그쪽을 먼저 따라(예: 늘 이 그림체 태그, 이 인물은 늘 이런 구도, 이런 장면은 그리지 마).
 - 그림은 화면 가득 채운 한 장면이야. 액자·타원 테두리·검은 여백·만화 칸 같은 꾸밈(vignette, frame, border, panel)을 부르는 태그는 쓰지 마.
