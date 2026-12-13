@@ -24,6 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: 문법 검사 (깨진 파일이 있으면 올리지 않아요)
+        run: |
+          for f in botmaker/*.js; do
+            cp "$f" "/tmp/check-$(basename "$f" .js).mjs"
+            node --check "/tmp/check-$(basename "$f" .js).mjs" || { echo "::error file=$f::문법 오류"; exit 1; }
+          done
       - name: 리스 엔진 묶기 (RisuAI 원본, 시험 대화용)
         run: bash botmaker/engine/build.sh
       - name: 새 버전 표시 (폰 브라우저가 옛 파일을 쓰지 않게)
