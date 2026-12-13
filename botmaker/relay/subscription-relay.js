@@ -107,11 +107,20 @@ function flatten(messages) {
 }
 
 const MODEL_OK = /^[\w.\-:\[\]]{1,80}$/;
-async function askClaude({ system, messages, model }, dir, signal, onDelta) {
+// 그림 검수용: 이미지를 같이 보낼 수 있어요 (Claude Code의 stream-json 입력에 이미지 블록으로)
+const IMG_TYPES = /^image\/(png|jpeg|webp|gif)$/;
+function userImageLine(text, images) {
+  const content = images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.type, data: im.b64 } }));
+  content.push({ type: "text", text });
+  return JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+}
+async function askClaude({ system, messages, model, images }, dir, signal, onDelta) {
   const sp = path.join(dir, "system.txt");
   fs.writeFileSync(sp, system || "", "utf8");
-  const live = typeof onDelta === "function";
-  const args = ["-p", "--output-format", live ? "stream-json" : "json", ...(live ? ["--verbose", "--include-partial-messages"] : []), "--tools", "", "--no-session-persistence", "--system-prompt-file", sp];
+  const withImg = Array.isArray(images) && images.length > 0;
+  const live = typeof onDelta === "function" || withImg;
+  if (typeof onDelta !== "function") onDelta = () => {};
+  const args = ["-p", ...(withImg ? ["--input-format", "stream-json"] : []), "--output-format", live ? "stream-json" : "json", ...(live ? ["--verbose", "--include-partial-messages"] : []), "--tools", "", "--no-session-persistence", "--system-prompt-file", sp];
   if (model) args.push("--model", model);
   let buf = "", last = null;
   const onOut = live ? (chunk) => {
@@ -129,7 +138,7 @@ async function askClaude({ system, messages, model }, dir, signal, onDelta) {
       }
     }
   } : null;
-  const r = await run("claude", args, flatten(messages), dir, signal, onOut);
+  const r = await run("claude", args, withImg ? userImageLine(flatten(messages), images) : flatten(messages), dir, signal, onOut);
   let j = last;
   if (!j) { try { j = JSON.parse(r.out.trim().split(/\r?\n/).pop()); } catch {} }
   if (j && !j.is_error && typeof j.result === "string") return j.result;
@@ -161,12 +170,15 @@ async function chat(body, signal, onDelta) {
   const model = String(body.model || "").trim();
   if (model && !MODEL_OK.test(model)) throw Object.assign(new Error("모델 이름이 이상해요"), { status: 400 });
   const messages = Array.isArray(body.messages) ? body.messages : [{ role: "user", text: String(body.user || "") }];
+  const images = (Array.isArray(body.images) ? body.images : []).slice(0, 4).map((im) => ({ type: String((im && im.type) || ""), b64: String((im && im.b64) || "") })).filter((im) => IMG_TYPES.test(im.type) && /^[A-Za-z0-9+\/=]+$/.test(im.b64) && im.b64.length < 8e6);
+  if (Array.isArray(body.images) && body.images.length && !images.length) throw Object.assign(new Error("그림 형식을 읽지 못했어요"), { status: 400 });
+  if (images.length && engine !== "claude") throw Object.assign(new Error("그림을 보는 일은 Claude Code로만 할 수 있어요 (Codex는 안 돼요)"), { status: 400 });
   if (running >= MAX_RUNNING) throw Object.assign(new Error("이미 AI가 일하는 중이에요. 잠시 뒤 다시 해 주세요."), { status: 429 });
   running++;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gongbang-sub-"));
   const started = Date.now();
   try {
-    const text = engine === "claude" ? await askClaude({ system: String(body.system || ""), messages, model }, dir, signal, onDelta) : await askCodex({ system: String(body.system || ""), messages, model }, dir, signal);
+    const text = engine === "claude" ? await askClaude({ system: String(body.system || ""), messages, model, images }, dir, signal, onDelta) : await askCodex({ system: String(body.system || ""), messages, model }, dir, signal);
     if (signal && signal.aborted) throw new Error("멈췄어요");
     console.log(`[${new Date().toLocaleTimeString()}] ${engine} 답 ${text.length}자 (${Math.round((Date.now() - started) / 1000)}초)`);
     return text;
@@ -218,7 +230,7 @@ const server = http.createServer((req, res) => {
   }
   const url = new URL(req.url, "http://127.0.0.1");
   if (req.method === "GET" && url.pathname === "/health") {
-    return send(req, res, 200, { ok: true, app: "gongbang-sub-relay", claude: versionOf("claude"), codex: versionOf("codex") });
+    return send(req, res, 200, { ok: true, app: "gongbang-sub-relay", vision: true, claude: versionOf("claude"), codex: versionOf("codex") });
   }
   if (req.method === "POST" && url.pathname === "/chat") {
     if (!/^application\/json/i.test(req.headers["content-type"] || "")) return send(req, res, 415, { error: "JSON만 받아요" });
