@@ -2232,6 +2232,7 @@ async function testChat() {
     const block = async (idx, role) => {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
+      if (role !== 'user') { try { readify(body, rd, b); } catch (e) { console.warn('읽기 모양 실패', e); } }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx < 0 && greets.filter(Boolean).length > 1 && !msgs.length) {
         const go = (d) => async () => { do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); draw(); };
@@ -2919,6 +2920,92 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 [data-gb="뉴스"],[data-gb="속보"],[data-gb="게시판"]{cursor:pointer;position:relative}
 [data-gb="뉴스"]::after,[data-gb="속보"]::after{content:'기사 전문 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
 [data-gb="게시판"]::after{content:'게시글 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}`;
+// ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true };
+const READ_OPTS = {
+  size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
+};
+const readOf = () => ({ ...READ_DEFAULT, ...(state.settings.read || {}) });
+function readCss(r, dialog) {
+  const sc = [0.9, 1, 1.15, 1.3][r.size] ?? 1;
+  const lh = [1.6, 1.8, 2.05][r.line] ?? 1.8;
+  const gp = [0.45, 0.75, 1.15][r.gap] ?? 0.75;
+  const mw = [700, 860, 0][r.width] || 0;
+  return `.body{font-size:${(15.5 * sc).toFixed(1)}px;line-height:${lh}} .body p{margin-bottom:${gp}em} .body p:last-child{margin-bottom:0}
+@media (min-width:900px){.body{font-size:${(17 * sc).toFixed(1)}px;line-height:${(lh + 0.1).toFixed(2)}}${mw ? ` .m{max-width:${mw}px;margin-left:auto;margin-right:auto}` : ''}}
+.body blockquote{margin:12px 0 4px;padding:8px 12px;border-left:3px solid #6d5fe0;background:#1d1d27;border-radius:0 10px 10px 0;font-size:.92em}
+.body blockquote p{margin:0 0 .4em} .body blockquote p:last-child{margin:0} .body hr{border:0;border-top:1px dashed #3b3b4c;margin:16px 0}
+.scene{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:20px 0 10px;padding-top:12px;border-top:1px dashed #3d3d50;font-size:.78em;line-height:1.4;color:#8d8aa5}
+.body>.scene:first-child{margin-top:0;padding-top:0;border-top:0}
+.scene .t{font-variant-numeric:tabular-nums;letter-spacing:.02em;color:#a9a3c9;font-weight:700} .scene .pl{padding:1px 9px;border-radius:999px;background:#2b2550;color:#b9adff;border:1px solid #4a4470}
+.ln{display:block} .ln.say{margin:.3em 0;padding-left:.65em;border-left:3px solid ${dialog}66}
+.chatbox{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:.55em 0;padding:8px 10px;border-radius:12px;background:#1a1a23;border:1px solid #2e2e3c}
+.cb{max-width:94%;padding:3px 12px;border-radius:4px 14px 14px 14px;background:#2d2d3c;font-size:.92em;line-height:1.55;color:#dcdcf0}`;
+}
+// 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
+function readify(body, r, b) {
+  const wrap = buzzWrapOf(body);
+  const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote');
+  const when = (t) => { try { const c = K.calOf(b); return c && /D\s*\+\s*\d+/i.test(t) ? K.fmtWhen(c, t, { keepD: false }) : t; } catch { return t; } };
+  if (r.head) {
+    for (const pEl of [...body.querySelectorAll('p')]) {
+      if (skip(pEl)) continue;
+      let time = '', place = '', n = 0;
+      for (const nd of [...pEl.childNodes]) {
+        if (nd.nodeType === 3) {
+          let t = nd.textContent;
+          const re = /\[\s*(시기|era|장소|place)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi;
+          t = t.replace(re, (_, k, v) => { n++; if (/^(시기|era)$/i.test(k)) time = time || v; else place = place || v; return ''; });
+          if (t !== nd.textContent) nd.textContent = t;
+        } else if (nd.nodeType === 1 && nd.tagName === 'SPAN' && /^\s*(?:⏳|📍)/.test(nd.textContent) && nd.textContent.length < 70) {
+          const v = nd.textContent.replace(/^\s*(?:⏳|📍)\s*/, '').trim();
+          if (nd.textContent.trim().startsWith('⏳')) time = time || v; else place = place || v; n++;
+          nd.remove();
+        }
+      }
+      if (!n) continue;
+      const head = h('div', { class: 'scene' }, time && h('span', { class: 't' }, '🕓 ' + when(time)), place && h('span', { class: 'pl' }, '📍 ' + place));
+      if (!pEl.textContent.trim() && !pEl.querySelector('img,mark')) pEl.replaceWith(head); else pEl.before(head);
+    }
+  }
+  if (r.bubble || r.say) {
+    for (const pEl of body.querySelectorAll('p')) {
+      if (skip(pEl)) continue;
+      const parts = pEl.innerHTML.split(/<br\s*\/?>\s*/i).map((x) => x.trim()).filter(Boolean);
+      const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
+      const kind = (x) => (r.bubble && /^[—–]\s*\S/.test(plain(x)) ? 'chat' : r.say && /^<mark risu-mark="quote2"/.test(x) ? 'say' : '');
+      if (!parts.some(kind)) continue;
+      if (parts.some((x) => (x.match(/<mark/g) || []).length !== (x.match(/<\/mark>/g) || []).length)) continue;
+      const out = [];
+      let box = null;
+      for (const x of parts) {
+        const k = kind(x);
+        if (k === 'chat') {
+          if (!box) { box = h('span', { class: 'chatbox' }); out.push(box); }
+          const sp = h('span', { class: 'cb' }); sp.innerHTML = x.replace(/^(\s*(?:<[^>]+>)*)[—–]\s*/, '$1'); box.append(sp);
+        } else {
+          box = null;
+          const sp = h('span', { class: 'ln' + (k === 'say' ? ' say' : '') }); sp.innerHTML = x; out.push(sp);
+        }
+      }
+      pEl.replaceChildren(...out);
+    }
+  }
+}
+// 읽기 모양 고르는 칸들 (플레이 화면의 Aa 버튼과 ⚙ 설정에서 같이 써요)
+function readControls(onChange) {
+  const box = h('div', {});
+  const set = (k, v) => { state.settings.read = { ...readOf(), [k]: v }; saveSettings(); onChange(); draw(); };
+  const seg = (k, label) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'hint', style: { margin: '0 0 4px' } }, label),
+    h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, READ_OPTS[k].map((t, i) => h('button', { class: 'btn small' + (readOf()[k] === i ? ' primary' : ''), onclick: () => set(k, i) }, t))));
+  const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
+  const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
+    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'),
+    h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
+    h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
+  draw();
+  return box;
+}
 // 프롬프트: 가져온 리스 프리셋이 있고 켜 두었으면 그것, 아니면 기본 시뮬 프롬프트(직접 고친 글이 있으면 그것)
 async function applyPlayPrompt(E) {
   const s = state.settings;
@@ -3166,7 +3253,8 @@ async function playScreen(p, fresh) {
   const draw = async (pending) => {
     const msgs = E.messages();
     const st = styleOf(b);
-    const parts = [h('style', {}, PLAY_CSS + (st.on ? colorCss(st) : ''))];
+    const rd = readOf();
+    const parts = [h('style', {}, PLAY_CSS + (st.on ? colorCss(st) : '') + readCss(rd, st.dialog))];
     const bg = await E.background().catch(() => '');
     if (bg) { const d = h('div', {}); d.innerHTML = bg; parts.push(d); }
     const block = async (idx, role) => {
@@ -4110,6 +4198,8 @@ async function playScreen(p, fresh) {
       h('select', { onchange: async (e) => { await setIllN(Number(e.target.value)); } }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: illN() === n }, n === 1 ? '1장' : `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
       state.settings.podUrl && styleSel,
+      h('h3', {}, '📖 읽기 모양'),
+      readControls(() => draw()),
       h('h3', {}, '🎨 글자 색'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: st.on, onchange: async (e) => { b.playStyle = { ...st, on: e.target.checked }; touch(); await saveNow(); await draw(); c(); optSheet(); } }), ' 대사·묘사 색 입히기 (봇 파일에도 들어가서 포켓리스에서도 똑같이 보여요)'),
       st.on && h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap' } }, [['dialog', '대사 "…"'], ['narr', '묘사'], ['thought', "속생각 '…'"]].map(([k, t]) =>
@@ -4145,6 +4235,7 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-head' },
       h('button', { class: 'pp-back', title: '나가기', onclick: () => closeMe() }, '‹'),
       h('div', { class: 'pp-title' }, h('b', {}, p.title), h('small', {}, b.name || '봇')),
+      h('button', { class: 'pp-menu', title: '읽기 모양 (글자 크기·간격·말풍선)', style: { fontSize: '16px', fontWeight: '700' }, onclick: () => sheet('📖 읽기 모양', readControls(() => draw())) }, 'Aa'),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
     info, recapEl, host,
