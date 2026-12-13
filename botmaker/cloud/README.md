@@ -31,3 +31,15 @@ tiers{title, rows[{name,color}], items{인물:{tier,note}}}, items{grades, list[
 주소: `https://zdsnatztoirwyjqnqyyh.supabase.co/functions/v1/botmaker-mcp?k=<코드>` → Claude 설정 → 커넥터 → 커스텀 커넥터 추가.
 도구: list_bots, get_bot, update_text, set_greetings, upsert_lore, delete_lore, set_part(relations·tiers·items·world·look·eras), create_bot. 고치면 edited_by='claude'.
 고친 뒤 다시 올리기: 같은 이름으로 `deploy_edge_function` (verify_jwt=false).
+
+## 공방(런팟) 주소 자동으로 따라가기
+
+팟을 새로 만들면 공방 주소가 바뀌어요. 지금 주소는 `botmaker_kv` 의 `gongbangUrl` 에 적혀 있고(비밀번호 없음), 앱은 열릴 때·돌아올 때·그림 그리기 전에 읽어서 알아서 바꿔요.
+
+팟을 새로 만든 쪽(Claude)은 SQL 한 줄만 실행하면 돼요:
+
+```sql
+select bm_gongbang_url_set('https://<pod id>-8080.proxy.runpod.net');
+```
+
+앱 설정에서 주소를 직접 바꿔도 같은 곳에 적혀요. 비밀번호는 여기에 넣지 않아요.
