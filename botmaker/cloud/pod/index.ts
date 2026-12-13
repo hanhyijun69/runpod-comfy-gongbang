@@ -11,7 +11,7 @@
 // 주의: 팟 안의 settings_server 를 죽이면 start.sh 가 팟을 지워요. 이 함수는 팟 안을 건드리지 않아요.
 
 export const CONF = {
-  volumeId: '8m12ykcgut',
+  volumeId: '4vg9v9t22e',
   namePrefix: 'comfy-gongbang',
   // 새로 만들 때 차례로 시도할 GPU (희준님이 PRO 4500 도 괜찮다고 했어요)
   gpus: ['NVIDIA GeForce RTX 4090', 'NVIDIA RTX PRO 4500 Blackwell'],
@@ -25,7 +25,7 @@ export const CONF = {
     ports: ['8080/http', '28202/http', '22/tcp'],
     entrypoint: ['bash', '-c'],
     cmd: ['R=/workspace/runpod-comfy-gongbang; if [ -d $R/.git ]; then git -C $R pull --ff-only || true; else git clone https://github.com/hanhyijun69/runpod-comfy-gongbang $R || exit 1; fi; exec bash $R/start.sh'],
-    env: { IDLE_STOP_MINUTES: '60', PROXY_PORT: '8080' },
+    env: { IDLE_STOP_MINUTES: '20', PROXY_PORT: '8080' },
   },
 };
 const PASSWORD_SECRET = '{{ RUNPOD_SECRET_gongbang_password }}';
