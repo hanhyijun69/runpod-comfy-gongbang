@@ -3392,7 +3392,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 [data-gb="뉴스"]::after,[data-gb="속보"]::after{content:'기사 전문 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}
 [data-gb="게시판"]::after{content:'게시글 보기 ›';display:block;margin-top:4px;font-size:.76em;color:#7fb4ff;text-align:right}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -3410,6 +3410,7 @@ function readCss(r, dialog) {
 .body>.scene:first-child{margin-top:0;padding-top:0;border-top:0}
 .scene .t{font-variant-numeric:tabular-nums;letter-spacing:.02em;color:#a9a3c9;font-weight:700} .scene .pl{padding:1px 9px;border-radius:999px;background:#2b2550;color:#b9adff;border:1px solid #4a4470}
 .ln{display:block} .ln.say{margin:.3em 0;padding-left:.65em;border-left:3px solid ${dialog}66}
+.memo{margin:12px 0 2px} .memo>summary{cursor:pointer;display:inline-block;padding:2px 12px;border-radius:999px;font-size:.78em;color:#8d8aa5;border:1px solid #3d3d50;background:#1d1d27;list-style:none} .memo>summary::-webkit-details-marker{display:none} .memo[open]>summary{margin-bottom:6px;color:#b9adff}
 .spk{display:inline-block;margin-right:.55em;padding:0 8px;border-radius:999px;font-size:.74em;font-weight:700;line-height:1.7;vertical-align:.12em;color:#17171d;background:var(--sc,#b9adff)}
 .ln.sfx{margin:.5em 0;text-align:center;font-weight:800;font-size:1.35em;letter-spacing:.12em;color:#fff !important}
 .ln.big{margin:.7em 0;padding:6px 12px;text-align:center;font-weight:800;border-top:1px solid #4a4470;border-bottom:1px solid #4a4470;background:#211f33}
@@ -3422,6 +3423,22 @@ function readify(body, r, b, names = []) {
   const wrap = buzzWrapOf(body);
   const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote');
   const when = (t) => { try { const c = K.calOf(b); return c && /D\s*\+\s*\d+/i.test(t) ? K.fmtWhen(c, t, { keepD: false }) : t; } catch { return t; } };
+  // 📝 '관찰 메모'로 시작하는 인용 줄(작가용 요약)은 접어 둬요
+  if (r.memo) {
+    for (const q of [...body.querySelectorAll('blockquote')]) {
+      if (skip(q) && !(q.parentElement === body)) continue;
+      const t = q.textContent.trim();
+      if (!/^(📝\s*)?관찰\s*메모/.test(t)) continue;
+      const d = h('details', { class: 'memo' }, h('summary', {}, '📝 관찰 메모 보기'));
+      q.replaceWith(d); d.append(q);
+    }
+    for (const pEl of [...body.querySelectorAll('p')]) {
+      if (skip(pEl) || pEl.closest('details')) continue;
+      if (!/^(📝\s*)?관찰\s*메모\s*[:：]/.test(pEl.textContent.trim())) continue;
+      const d = h('details', { class: 'memo' }, h('summary', {}, '📝 관찰 메모 보기'));
+      pEl.replaceWith(d); d.append(pEl);
+    }
+  }
   if (r.head) {
     for (const pEl of [...body.querySelectorAll('p')]) {
       if (skip(pEl)) continue;
@@ -3505,7 +3522,7 @@ function readControls(onChange) {
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, READ_OPTS[k].map((t, i) => h('button', { class: 'btn small' + (readOf()[k] === i ? ' primary' : ''), onclick: () => set(k, i) }, t))));
   const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
-    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'),
+    chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
   draw();
@@ -3685,9 +3702,10 @@ async function playScreen(p, fresh) {
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
   // 📅 이어하기 요약: 열 때 지난 줄거리·인물 근황을 한눈에 (AI 호출 없이 기록에서 바로 만들어요)
   const recapEl = h('div', { class: 'pp-recap' });
-  const recap = () => {
+  const recap = (force) => {
     const m = p.mem; const n = E.messages().length;
-    if (fresh || n < 6 || !(m.now || m.events.length)) return;
+    if (!force && (!state.settings.recapAuto || fresh || n < 6)) return;
+    if (!(m.now || m.events.length)) return toast('아직 요약할 기록이 없어요');
     const recent = Object.entries(m.cast || {}).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).slice(0, 4);
     const rels = Object.values(m.rels || {}).filter((r) => r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 2);
     const line = (t) => h('div', { style: { margin: '2px 0' } }, t);
@@ -5061,6 +5079,7 @@ async function playScreen(p, fresh) {
       h('select', { onchange: async (e) => { await setIllN(Number(e.target.value)); } }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: illN() === n }, n === 1 ? '1장' : `${n}장 (서로 다른 순간·인물)`))),
       h('p', { class: 'hint' }, state.settings.podUrl ? '인물의 대표 그림 얼굴(시드)과 외형에, 이야기에서 바뀐 지금 모습(기계 팔·흉터·옷·피범벅 등)을 얹어 그려요.' : '공방 주소가 아직 없어요. 홈 ⚙ 설정에서 넣으면 삽화를 그릴 수 있어요.'),
       state.settings.podUrl && styleSel,
+      h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: !!state.settings.recapAuto, onchange: (e) => { state.settings.recapAuto = e.target.checked; saveSettings(); } }), ' 열 때마다 "📅 지난 이야기" 요약 카드 자동으로 띄우기 (꺼 두면 ☰ 더보기에서만)'),
       h('h3', {}, '📖 읽기 모양'),
       readControls(() => draw()),
       h('h3', {}, '🎨 글자 색'),
@@ -5833,6 +5852,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       h('div', { class: 'menu-h' }, '이야기 만지기'),
+      h('button', { onclick: () => { c(); recap(true); host.scrollTop = 0; } }, h('b', {}, '📅 지난 이야기'), h('small', {}, '지금까지 줄거리·최근 일·인물 근황 요약을 맨 위에 띄워요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
       h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
