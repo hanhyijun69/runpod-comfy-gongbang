@@ -1696,6 +1696,9 @@ const ILLUST_GUIDE_BASE = `[찐빠 방지 기본 문구]
 - 괴물이 핵심인 장면은 괴물을 크게 가운데에, 사람은 작게.
 - 한 사람이 손에 든 것은 글에 나온 것만, 하나씩.
 - 시간·장소는 글 맨 앞 [시기][장소] 그대로.
+- 끌려가거나 넘어지는 사람은 읽기 쉬운 자세로: 서서 발목이 잡힘, 한쪽 무릎 꿇음, 쓰러져 앉음. 거꾸로 서거나 몸이 꺾인 자세, 엉덩이·다리가 화면을 채우는 구도는 절대 그리지 마. 사람은 항상 얼굴이 보이게 전신이나 허리 위로.
+- 물 장면은 knee-deep water, ripples, 인물 전신이 보이게. 물에 빠져도 얼굴은 물 위에.
+- 여러 명이면 모두 같은 방·같은 조명. 한 사람 뒤만 흰 문·흰 배경이 되지 않게(문은 어두운 문으로).
 - 인원수는 글 그대로: 한 명이면 한 명(solo), 여럿이면 각자 머리색·옷 색을 다르게. 군중은 멀리 흐리게만, 큰 얼굴로 끼어들지 못하게.
 - 무기는 글에 나온 것만 한 사람에 하나씩, 어느 손인지. 총·창·칼 모두 두 자루로 그리지 마. 헬멧을 쓴 사람은 머리카락이 삐져나오지 않게.
 - 낮이면 daytime·bright sunlight, 밤이면 night·dark sky 하나만. 실내·실외도 하나만.
@@ -4244,6 +4247,8 @@ async function playScreen(p, fresh) {
     const ones = (t.match(/\b1(girl|boy)\b/g) || []).length;
     if (ones === 1 && !/\b([2-9])(girls|boys|people|others?)\b|\bmultiple\b|\bcrowd\b/.test(t)) out.push('2girls, multiple girls, multiple boys, extra people, clone');
     else if (ones >= 2) out.push('same face, clone, twins, identical faces, mixed clothes');
+    // 거꾸로·꺾인 자세, 몸 일부 크롭이 나오지 않게 (사람이 나오면 늘)
+    if (/\b(1girl|1boy|2girls|2boys|girl|boy|man|woman|child|people|2people|3people)\b/.test(t)) out.push('upside down, bent over, head down, headstand, ass focus, butt focus, legs focus, upskirt, panties, crotch focus, body part focus');
     return out.join(', ');
   };
   const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
@@ -4280,6 +4285,15 @@ async function playScreen(p, fresh) {
         if (!sh.others.length) sh.composition = '';
       }
     }
+    // 거꾸로·꺾인 자세, 몸 일부가 화면을 채우는 구도는 어떤 장면에서도 지워요 (물구나무처럼 머리가 박힌 사고)
+    const BAD_POSE = /\b(upside[- ]?down|bent over|bending over|head down|head first|headstand|face[- ]?down|ass|butt|buttocks|hips? (focus|up)|legs? (up|focus)|thighs? focus|spread legs|upskirt|panties|(?<!long |thermal )underwear|crotch|body part focus)\b/i;
+    let strippedPose = false;
+    for (const k of ['scene', 'outfit', 'appearance', 'focus', 'composition']) {
+      if (!sh[k] || typeof sh[k] !== 'string') continue;
+      const kept = sh[k].split(',').map((x) => x.trim()).filter(Boolean).filter((x) => { if (BAD_POSE.test(x.replace(/^\(|:[\d.]+\)$/g, ''))) { strippedPose = true; return false; } return true; });
+      sh[k] = kept.join(', ');
+    }
+    if (strippedPose && !thing) sh.scene = [sh.scene, 'full body, standing or sitting upright, from side, wide shot, face visible'].filter(Boolean).join(', ');
     sh.thing = thing;
     return sh;
   };
@@ -4610,6 +4624,8 @@ async function playScreen(p, fresh) {
     return { name, hasRef: !!img, form: fr ? fr.outfit : '' };
   };
   const SKETCH_TAGS = 'anime style, (sketchy lineart:1.1), loose lines, thin lines, (painterly:1.3), (soft painted shading:1.2), visible brush strokes, (muted colors:1.1), matte colors';
+  // 칸마다 도감식 흰 배경 태그가 새면 한 사람만 흰 사각형에 붙은 것처럼 나와요
+  const noWhiteBg = (s) => String(s || '').split(',').map((z) => z.trim()).filter((z) => z && !/^\(?(white|simple|plain|grey|gray) background|^\(?(isolated|transparent) background|^\(?standing figure|^\(?full body on white/i.test(z)).join(', ');
   const drawMulti = async (x, sh, cast, quiet, fix) => {
     // 인물 목록에 없는 엑스트라(다친 군인·환자·아이 등)도 appearance가 있으면 한 사람으로 그려요. 적어도 한 명은 목록의 인물이어야 해요
     const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => { const nm = String((o && o.who) || '').trim(); const who = cast.find((c) => c.name === nm); return who ? { o, who } : (o !== sh && nm && String(o.appearance || '').trim() ? { o, who: { name: nm, t: null, extra: true } } : { o, who: null }); }).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who.name === y.who.name) === i).slice(0, 3);
@@ -4631,7 +4647,7 @@ async function playScreen(p, fresh) {
       const app = String(o.appearance || ageOf(who).tags || lk.appearance || '').trim(); const fit = String(o.outfit || ((lk.outfits || [])[0] || {}).tags || '').trim();
       const reg = await sceneRegister(who, o.form, String(ageOf(who).tags || lk.appearance || app), String(((lk.outfits || [])[0] || {}).tags || fit));
       if (!reg.hasRef) plog(`⚠️ ${who.name}: 얼굴 참조 그림이 없어서 얼굴이 흔들릴 수 있어요 (대표 그림을 먼저 만들어 두면 맞아요)`);
-      chars.push({ name: reg.name, prompt: [app, fit, '(face visible:1.2)'].filter(Boolean).join(', '), ref: 'face' });
+      chars.push({ name: reg.name, prompt: noWhiteBg([app, fit, '(face visible:1.2)'].filter(Boolean).join(', ')), ref: 'face' });
       if (reg.form) x.form = reg.form;
     }
     if (x.cancel) return true;
@@ -4640,9 +4656,9 @@ async function playScreen(p, fresh) {
     const boys = chars.filter((c) => /\b1?boy\b|\bmale\b/.test(c.prompt) && !/\b1?girl\b/.test(c.prompt)).length; const girls = chars.filter((c) => /\b1?girl\b|\bfemale\b/.test(c.prompt)).length;
     const headTag = boys + girls === n ? [boys && (boys > 1 ? `${boys}boys` : '1boy'), girls && (girls > 1 ? `${girls}girls` : '1girl')].filter(Boolean).join(', ') : (n === 2 ? '2people' : '3people');
     const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ');
-    const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them'].filter(Boolean).join(', ');
+    const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them', 'same room and same lighting for everyone, one continuous background behind all of them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
+    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, split background, collage, panel border, cutout, white rectangle, bright white doorway, overexposed doorway, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
     x.mid = r.id; x.beat = Date.now(); driving.add(x.id);
     await playSave(p);
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
