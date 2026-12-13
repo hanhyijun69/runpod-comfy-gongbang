@@ -6229,6 +6229,8 @@ const tierCrits = (t) => [t, ...t.more];
 // 줄 하나를 X+ / X / X− 로 쪼개요. 가운데 줄이 원래 이름을 그대로 가져서 이미 올려 둔 순위는 하나도 안 바뀌어요.
 // grp = 어느 큰 등급에 속하나, fine = + / − 줄 ("큰 등급만 보기"에서 접혀요)
 const tierShade = (hex, amt) => { const n = parseInt(String(hex).replace('#', ''), 16); if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex; const m = (v) => Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt)); return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => m(v).toString(16).padStart(2, '0')).join(''); };
+// 줄 색이 어두우면 글자를 흰색으로
+const tierInk = (hex) => { const m = /^#([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return ''; const n = parseInt(m[1], 16); const L = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)); return L < 140 ? '#fff' : ''; };
 const TIER_LETTER_RE = /^(S{1,3}|[A-F])$/;
 const tierLetterOf = (r) => (TIER_LETTER_RE.test(r.name) ? r.name : TIER_LETTER_RE.test(r.sub || '') ? r.sub : '');
 function tierSplitFine(c) {
@@ -6251,7 +6253,7 @@ function tierAddTop(c) {
     const mk = (sg) => ({ name: L + sg, color: tierShade(base.color, sg === '+' ? 0.28 : -0.14), grp: L, fine: sg });
     top.push(...[mk('+'), base, mk('-')].filter((r) => !have.has(r.name)));
   }
-  if (!have.has('측정 불가')) top.unshift({ name: '측정 불가', color: '#2b2838', sub: '∞' });
+  if (!have.has('측정 불가')) top.unshift({ name: '측정 불가', color: '#6d4aff', sub: '∞' });
   c.rows = [...top, ...c.rows];
   return top.length;
 }
@@ -6384,7 +6386,7 @@ function tierView() {
       h('label', { class: 'f' }, '이유'), note,
       t.groups.length > 1 && h('label', { class: 'f' }, '무리'),
       t.groups.length > 1 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } }, t.groups.map((g) => h('button', { class: 'btn small' + (grp === g.name ? ' on' : ''), onclick: () => { t.groupOf[n] = g.name; save(); close(); } }, g.name))),
-      crits.length > 1 && h('div', { class: 'tother' }, crits.filter((x) => x !== c).map((x) => { const r = x.items[n] && x.rows.find((y) => y.name === x.items[n].tier); return h('div', {}, h('span', { class: 'hint' }, tierShort(x) + ' '), r ? h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)) : h('span', { class: 'hint' }, '미정')); })),
+      crits.length > 1 && h('div', { class: 'tother' }, crits.filter((x) => x !== c).map((x) => { const r = x.items[n] && x.rows.find((y) => y.name === x.items[n].tier); return h('div', {}, h('span', { class: 'hint' }, tierShort(x) + ' '), r ? h('span', { class: 'tdot', style: { background: r.color, color: tierInk(r.color) } }, tierRowLabel(r)) : h('span', { class: 'hint' }, '미정')); })),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: () => { if (c.items[n]) c.items[n].note = note.value.trim(); else if (note.value.trim()) return toast('줄을 먼저 골라 주세요'); save(); close(); } }, '저장'));
     onClose(redraw);
   };
@@ -6497,13 +6499,13 @@ function tierView() {
     h('div', { class: 'tside' }, h('span', {}, `↑ ${tierShort(c)} 높음`), h('span', { class: 'hint' }, '같은 줄 = 동급')),
     h('div', { class: 'tiers' },
       viewRows.map((r) => h('div', { class: 'trow' + (cast.some((n) => inRow(n, r)) ? '' : ' tempty') },
-        h('div', { class: 'tlabel', style: { background: r.color } }, h('span', { class: 'tl-in' }, h('span', { style: { fontSize: lblSize(r) } }, r.name), r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
+        h('div', { class: 'tlabel', style: { background: r.color, color: tierInk(r.color) } }, h('span', { class: 'tl-in' }, h('span', { style: { fontSize: lblSize(r) } }, r.name), r.sub ? h('small', { class: 'tsub' }, r.sub) : '')),
         zone(r.name, cast.filter((n) => inRow(n, r)).map(chip))))),
     h('div', { class: 'tside' }, h('span', {}, `↓ ${tierShort(c)} 낮음`)),
     h('div', { class: 'row', style: { margin: '14px 0 6px' } }, h('b', { class: 'grow' }, `미정 ${unranked.length}`), h('span', { class: 'hint' }, '칸을 누르거나 끌어서 옮겨요')),
     zone(null, unranked.map(chip)),
     cast.some((n) => rowOk(n) && c.items[n].note) && h('div', { class: 'tnotes' },
-      c.rows.flatMap((r) => cast.filter((n) => c.items[n] && c.items[n].tier === r.name && c.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color } }, tierRowLabel(r)), h('b', {}, n), ' ', c.items[n].note)))),
+      c.rows.flatMap((r) => cast.filter((n) => c.items[n] && c.items[n].tier === r.name && c.items[n].note).map((n) => h('div', { class: 'tnote' }, h('span', { class: 'tdot', style: { background: r.color, color: tierInk(r.color) } }, tierRowLabel(r)), h('b', {}, n), ' ', c.items[n].note)))),
     h('div', { style: { height: '90px' } }));
 }
 
