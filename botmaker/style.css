@@ -876,6 +876,24 @@ button.vs-x { cursor: pointer; border: 1px dashed #8886; border-radius: 10px; }
 .etc-lore { margin: 10px 0; }
 /* PC: 위쪽 탭·시험 문장 줄도 본문과 같은 폭으로 가운데에 */
 @media (min-width: 900px) {
-  .subbar { padding-left: max(10px, calc((100vw - 1000px) / 2 + 12px)); padding-right: max(10px, calc((100vw - 1000px) / 2 + 12px)); }
+
   .subbar input { max-width: 460px; }
+}
+
+/* PC: 화면 폭을 넓게 (폰은 그대로) */
+@media (min-width: 1100px) {
+  .subbar { padding-left: max(14px, calc((100vw - 1560px) / 2 + 14px)); padding-right: max(14px, calc((100vw - 1560px) / 2 + 14px)); }
+  .cards { max-width: 1560px; padding: 16px 20px; }
+  .cards.etc { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .csearch-wrap { max-width: 640px; }
+  .ptiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 14px; }
+  .ptile img, .ptile .ph { max-width: 164px; border-radius: 16px; }
+  .ptile .pn { font-size: 14.5px; }
+  .tierwrap { max-width: 1400px; padding: 16px 20px; }
+  main.home { max-width: 1200px; }
+  .sheet { max-width: 1040px; }
+  .sheet.wiki { max-width: 1240px; }
+  .wk-info { width: 340px; }
+  .wk-cards, .wk-rels { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .items { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 }
