@@ -1956,7 +1956,7 @@ async function playSave(p, pulled) {
   if (!pulled) p.updated = Date.now();
   await db.setKv(playKey(p.id), p);
   const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
-  list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length });
+  list.unshift({ id: p.id, title: p.title, updated: p.updated, turns: (p.snap?.message || []).length, ...(p.fork ? { fork: { root: p.fork.root, fromTitle: p.fork.fromTitle, at: p.fork.at } } : {}) });
   list.sort((a, c) => c.updated - a.updated);
   await db.setKv(playsKey(p.botId), list);
   if (!pulled) playPushSoon(p.id);
@@ -2456,7 +2456,7 @@ async function playHome() {
       } }, '📥 리스 대화 가져오기')),
     list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
-        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)),
+        h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${new Date(x.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
@@ -3047,11 +3047,21 @@ async function playScreen(p, fresh) {
   const pushSnap = async () => {
     const l = ((await db.getKv(snapKey)) || []).filter((x) => x.to < p.mem.recordedTo);
     l.push({ to: p.mem.recordedTo, mem: JSON.parse(JSON.stringify({ ...p.mem, prev: null })) });
-    while (l.length > 12) l.shift();
-    await db.setKv(snapKey, l);
+    // 최근 12개는 모두, 더 오래된 것은 40번째 말마다 하나씩만 남겨요 (오래전 지점으로 되돌리거나 갈라 볼 때 써요)
+    const old = l.slice(0, -12).filter((x, i, a) => !i || Math.floor(x.to / 40) !== Math.floor(a[i - 1].to / 40));
+    while (old.length > 24) for (let i = old.length - 2; i > 0; i -= 2) old.splice(i, 1);
+    await db.setKv(snapKey, [...old, ...l.slice(-12)]);
   };
   // 대화 n번째 이후가 바뀌었을 때: 그 뒤 내용으로 적은 기억을 버리고, n번째 이전까지만 알던 기억으로 되돌려요.
   // 되돌린 뒤 아직 안 적힌 대화는 다음 기록 때 다시 적혀요.
+  const trimMem = (mem, n) => {
+    const ea = mem.eventAt || [];
+    if (ea.length === mem.events.length) { const keepN = ea.filter((t) => t < n).length; mem.events = mem.events.slice(0, keepN); mem.eventAt = ea.slice(0, keepN); if (mem.eventWhen) mem.eventWhen = mem.eventWhen.slice(0, keepN); }
+    for (const [k, c] of Object.entries(mem.cast || {})) if ((c.at || 0) > n) delete mem.cast[k];
+    for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
+    for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
+    mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
+  };
   const rewindMem = async (n) => {
     if (p.mem.recordedTo <= n) return true;
     const l = (await db.getKv(snapKey)) || [];
@@ -3069,12 +3079,7 @@ async function playScreen(p, fresh) {
       return true;
     }
     // 너무 오래전이라 사본이 없을 때: 그 뒤에 생긴 사건 줄만 빼고 알려요
-    const ea = p.mem.eventAt || [];
-    if (ea.length === p.mem.events.length) { const keepN = ea.filter((t) => t < n).length; p.mem.events = p.mem.events.slice(0, keepN); p.mem.eventAt = ea.slice(0, keepN); if (p.mem.eventWhen) p.mem.eventWhen = p.mem.eventWhen.slice(0, keepN); }
-    for (const [k, c] of Object.entries(p.mem.cast || {})) if ((c.at || 0) > n) delete p.mem.cast[k];
-    for (const [k, s] of Object.entries(p.mem.sites || {})) if ((s.first || s.at || 0) > n) delete p.mem.sites[k];
-    for (const t of Object.values(p.mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
-    p.mem.recordedTo = n; p.mem.chapteredTo = Math.min(p.mem.chapteredTo || 0, p.mem.events.length);
+    trimMem(p.mem, n);
     plog('📖 오래전 대화라 기억을 완전히 되돌리지 못했어요', 'error');
     toast('아주 오래전 대화를 바꿔서 기억을 다 되돌리지는 못했어요. ☰ 더보기 → 📖 이야기 기록에서 확인해 주세요', 9000);
     return false;
@@ -3129,6 +3134,64 @@ async function playScreen(p, fresh) {
     if (n > 0 && m[n - 1].role === 'user') n--;
     await cutTo(n); await after();
   };
+  // ---------- 🔀 갈림길: 이야기의 한 지점까지를 새 이야기로 떼어 "다른 선택"을 해 봐요. 원래 이야기는 그대로 남아요 ----------
+  const forkRoot = () => (p.fork && p.fork.root) || p.id;
+  const forkAt = async (n, draft) => {
+    if (busyNow) return toast('답을 쓰는 중이에요. 끝난 뒤에 해 주세요');
+    await recQ; await persist();
+    const total = p.snap.message.length; n = Math.max(0, Math.min(n, total));
+    // 기억: 그 지점까지만 아는 기억으로 (지우기와 같은 규칙. 지금 이야기의 기억은 건드리지 않아요)
+    let mem, exact = true;
+    if ((p.mem.recordedTo || 0) <= n) mem = { ...p.mem, prev: null };
+    else {
+      const cand = ((await db.getKv(snapKey)) || []).filter((x) => x.to <= n);
+      if (p.mem.prev && p.mem.prev.recordedTo <= n) cand.push({ to: p.mem.prev.recordedTo, mem: p.mem.prev });
+      cand.sort((x, y) => x.to - y.to);
+      const best = cand[cand.length - 1];
+      if (best) mem = { ...best.mem, prev: null };
+      else { mem = JSON.parse(JSON.stringify({ ...p.mem, prev: null })); trimMem(mem, n); exact = false; }
+    }
+    mem = JSON.parse(JSON.stringify(mem));
+    const fam = (await playList(b.id)).filter((x) => x.fork && x.fork.root === forkRoot()).length;
+    const q = { id: crypto.randomUUID(), botId: b.id, title: `${p.title.replace(/ · 갈림길 \d+$/, '')} · 갈림길 ${fam + 1}`, created: Date.now(),
+      snap: { ...JSON.parse(JSON.stringify(p.snap)), message: JSON.parse(JSON.stringify(p.snap.message.slice(0, n))) },
+      mem, opts: JSON.parse(JSON.stringify(p.opts)), illust: [], buzzViews: {},
+      fork: { root: forkRoot(), from: p.id, fromTitle: p.title, at: n, when: mem.when || '' } };
+    for (const [k, v] of Object.entries(p.buzzViews || {})) if (Number(k.split(':')[0]) < n) q.buzzViews[k] = v;
+    // 삽화도 그 지점까지 복사해요 (한쪽에서 지워도 다른 쪽 그림은 남게 새 이름으로)
+    const copies = [];
+    for (const x of p.illust.filter((y) => y.at < n && y.state === 'done')) {
+      const nx = { ...JSON.parse(JSON.stringify(x)), id: crypto.randomUUID() }; delete nx.jid; delete nx.mid; delete nx.cancel;
+      q.illust.push(nx); copies.push([x.id, nx.id]);
+    }
+    for (const lk of Object.values(mem.looks || {})) for (const a of [lk && lk.age, ...((lk && lk.ages) || [])]) if (a && a.img) copies.push([a.img, a.img]);
+    for (const [from, to] of copies) { if (from === to) continue; const blob = await db.getKv('playimg:' + from); if (blob) await db.setKv('playimg:' + to, blob); }
+    await playSave(q);
+    if (cloud.configured(state.settings)) (async () => { // 다른 기기에서도 보이게 그림을 차례로 올려요
+      for (const [from, to] of copies) {
+        try { let blob = await db.getKv('playimg:' + to); if (!blob) { blob = await cloud.playBlobGet(state.settings, p.id, 'ill:' + from); if (blob) await db.setKv('playimg:' + to, blob); } if (blob) await cloud.playBlobPut(state.settings, q.id, 'ill:' + to, blob); } catch (e) { console.warn('갈림길 그림 올리기 실패', e); }
+      }
+    })();
+    closeMe();
+    await playScreen(q);
+    if (draft) { const ta = document.querySelector('.playpage textarea'); if (ta) { ta.value = draft; ta.dispatchEvent(new Event('input')); } }
+    toast(exact ? '🔀 갈림길을 만들었어요. 여기서 다른 선택을 해 보세요. 원래 이야기는 그대로 있어요 (☰ 더보기 → 🔀 갈림길)' : '🔀 갈림길을 만들었어요. 아주 오래전 지점이라 기억에 그 뒤의 일이 조금 남아 있을 수 있어요. 📖 이야기 기록에서 확인해 주세요', 9000);
+  };
+  const forkSheet = async () => {
+    await recQ;
+    const root = forkRoot();
+    const list = (await playList(b.id)).filter((x) => x.id === root || (x.fork && x.fork.root === root));
+    const total = E.messages().length;
+    let c = () => {};
+    const go = async (x) => { let np; try { np = await playLoad(x); } catch (e) { return toast(e.message || String(e), 6000); } if (!np) return toast('이 이야기를 못 찾았어요'); c(); await persist(); closeMe(); playScreen(np); };
+    c = sheet('🔀 갈림길',
+      h('p', { class: 'hint' }, '지금 지점을 저장해 두고 "그때 다르게 했다면?"을 해 보는 곳이에요. 갈라 보면 지금까지의 대화·기억·삽화가 새 이야기로 복사되고, 원래 이야기는 그대로 남아요.'),
+      h('button', { class: 'btn primary', style: { width: '100%' }, disabled: !total, onclick: () => { c(); forkAt(total); } }, '🔀 지금 여기서 갈라 보기'),
+      h('p', { class: 'hint' }, '더 앞에서 갈라 보려면 그 말의 ⋯ 를 눌러 "🔀 여기서 갈라 보기"를 고르세요.'),
+      list.length > 1 || p.fork ? h('div', {}, h('b', {}, '이 이야기의 갈래'), list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px', cursor: x.id === p.id ? 'default' : 'pointer' }, onclick: () => { if (x.id !== p.id) go(x); } },
+        h('div', { class: 'grow' }, h('b', {}, (x.id === p.id ? '▶ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `${x.fork ? `"${x.fork.fromTitle}" ${x.fork.at}번째 말에서 갈라짐` : '처음 이야기'} · 메시지 ${x.turns}개${x.id === p.id ? ' · 지금 보는 중' : ''}`)),
+        x.id === p.id ? '' : h('span', { class: 'hint' }, '열기 ›')))) : h('p', { class: 'hint' }, '아직 갈래가 없어요.'));
+  };
   // 메시지마다 ⋯ : 지우기 · 고쳐서 다시 보내기 · 다시 쓰기 · 글만 고치기
   const msgMenu = (idx) => {
     const m = E.messages(); const me = m[idx];
@@ -3146,6 +3209,7 @@ async function playScreen(p, fresh) {
       !isUser && !last && h('button', { onclick: async () => { if (!confirm(`이 답부터 뒤의 대화 ${tail}개를 지우고 여기서 다시 쓸까요?`)) return; c(); await cutTo(idx); await run(''); } }, h('b', {}, '↻ 여기서부터 다시 쓰기'), h('small', {}, `이 답과 그 뒤 ${tail - 1}개를 지우고 새 답을 받아요`)),
       !isUser && h('button', { onclick: () => { c(); povSheet(idx); } }, h('b', {}, '👁 인물 시점으로 보기'), h('small', {}, '이 장면을 한 인물의 눈과 속마음으로 다시 써요')),
       !isUser && h('button', { onclick: () => { c(); editBox('✏️ 답 글 고치기', '답의 글만 직접 고쳐요. 새 답을 받지 않아요.', '저장', async (t) => { await recQ; const s0 = E.snapshot(); s0.message[idx].data = t; E.restore(s0); if (p.alts && p.alts.at === idx) p.alts.list[p.alts.cur] = t; await rewindMem(idx); applyMem(); await after(); }); } }, h('b', {}, '✏️ 글만 고치기'), h('small', {}, '마음에 안 드는 부분을 직접 고쳐요')),
+      h('button', { onclick: () => { c(); forkAt(isUser ? idx : idx + 1, isUser ? String(me.data || '') : ''); } }, h('b', {}, '🔀 여기서 갈라 보기'), h('small', {}, isUser ? '이 말을 하기 직전까지를 새 이야기로 복사해요. 다른 선택을 해 보세요. 원래 이야기는 그대로예요' : '이 답까지를 새 이야기로 복사해요. 원래 이야기는 그대로예요')),
       h('button', { onclick: async () => { if (!confirm(tail > 1 ? `이 말과 그 뒤의 대화까지 ${tail}개를 지울까요?` : '이 말을 지울까요?')) return; c(); await cutTo(idx); await after(); } }, h('b', {}, tail > 1 ? '🗑 여기부터 지우기' : '🗑 지우기'), h('small', {}, tail > 1 ? `이 말과 그 뒤 ${tail - 1}개가 지워져요. 기억도 그 전으로 돌아가요` : '기억에 적힌 내용도 같이 되돌려요'))));
   };
   const exportSheet = () => sheet('📲 포켓리스로 가져가기',
@@ -3803,6 +3867,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
       h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
       h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
+      h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
       h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
