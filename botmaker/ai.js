@@ -667,6 +667,9 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 인물에 "전투·변신 모습"이 적혀 있고 장면에서 그 인물이 싸우거나 변신한 상태면, 평소 옷차림 대신 그 전투·변신 모습 태그를 outfit(몸이 바뀌는 변신이면 appearance에도)에 써. 싸움이 끝난 평소 장면이면 쓰지 마.
 - "scene": 동작·자세·표정·구도·카메라(예: fighting stance, slashing, dynamic angle, motion blur, from below, cowboy shot), 함께 보이는 다른 인물은 간단히(예: 1other, monster, crowd), 시간·날씨·조명, 배경(장소) 태그. 전투는 역동적으로, 일상은 차분하게. 12~25개.
 - 배경은 꼭 구체적으로: 실내/실외(indoors, outdoors), 장소, 시간(night, dusk 등), 밝기(dark, dim light 등)를 넣고 끝에 detailed background, scenery 를 붙여. 흰 배경·단색 배경으로 두지 마.
+- "focus": 글이 지금 가리키는 핵심 대상(사물·현상·괴물·장치. 예: 창밖 강 위에 세로로 선 검은 틈, 하늘의 균열, 바닥의 문양, 손에 든 물건)이 있으면 그것을 그림에 "그대로" 보이게 하는 태그 4~8개. 생김새(모양·색·크기)와 어디에 있는지를 함께 써: 예) "(tall vertical black crack in the night sky:1.3), black fissure floating above river, thin jagged dark rift, glowing silver dust around it, seen through window, outside window, in background". 뜻이 흐린 낱말(void, portal, black hole, darkness, frame, abyss)만 쓰면 그림 테두리나 액자처럼 나오니 쓰지 마(실제 시험). 대상이 없으면 빈 문자열.
+- focus를 썼으면 그 대상이 화면에 보이는 구도를 scene에 골라: 인물 뒤·어깨 너머로 대상이 보이게(from behind, over shoulder, looking at 대상), 창밖이면 window 가 화면에 크게. 얼굴만 가까이 잡아서 대상이 안 보이는 그림으로 만들지 마. 여러 장이면 적어도 한 장은 그 대상이 크게 보이는 그림으로 하고, caption에 적은 것은 반드시 태그에도 있어야 해.
+- 그림은 화면 가득 채운 한 장면이야. 액자·타원 테두리·검은 여백·만화 칸 같은 꾸밈(vignette, frame, border, panel)을 부르는 태그는 쓰지 마.
 - "size": 인물 중심이면 "portrait", 넓은 풍경·여럿이 싸우는 장면이면 "landscape".
 - "caption": 그림 설명 한국어 한 줄.
 - 영어 Danbooru 태그만 쓰고 문장은 쓰지 마. 장면에 없는 것은 지어내지 마. 선정적인 태그는 넣지 마.
@@ -676,7 +679,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "anchor": 그 그림이 들어갈 자리. 그 순간이 나오는 본문 문장에서 10~20자를 글자 그대로 베껴 써(고치거나 줄이지 마). 그림은 그 문단 바로 아래에 놓여.
 - "others": 인물 목록의 사람 둘이나 셋이 한 화면에서 서로 맞서거나 함께 무언가를 하는 순간(대결, 마주 보고 대화, 부축, 나란히 싸움)을 그릴 때만, 중심 인물 말고 함께 그릴 사람을 최대 2명 적어. 각자 {"who","appearance","outfit","form"}를 중심 인물과 같은 규칙으로 써. 한 사람이 중심인 그림이면 빈 배열. 여러 장을 그릴 때 이런 순간이 있으면 한 장은 여럿이 나오는 그림으로 해.
 - "composition": others를 썼을 때만. 누가 왼쪽·오른쪽에서 무엇을 들고 무엇을 하는지 영어 한 문장(예: "the armored man on the left swings a greatsword, the blindfolded man on the right blocks with a wooden sword"). 무기는 한 사람에 하나씩 분명히. 화면 왼쪽 사람부터 who → others 순서로 맞춰.
-JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":""}]}`;
+JSON만 답해: {"shots":[{"who":"","appearance":"","outfit":"","form":"","focus":"","scene":"","size":"portrait","caption":"","anchor":"","others":[],"composition":""}]}`;
 
 // ▶ 플레이 → 봇에 합치기: 이야기에서 생긴 것을 봇(로어북·관계·도감)에 겹치지 않게 넣어요
 // 📰 세상 반응 카드의 뉴스·게시판 줄을 눌렀을 때: 진짜 기사·게시글 한 편으로 펼쳐요

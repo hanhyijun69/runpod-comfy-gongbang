@@ -107,7 +107,9 @@ export async function sceneStyle(s, wanted) {
   if (wanted && list.includes(wanted)) return wanted;
   return SCENE_STYLE_PREFER.find((n) => list.includes(n)) || '';
 }
-export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference, style }) {
+// 장면 그림에 액자·테두리·검은 여백이 끼지 않게 늘 붙이는 네거티브 (실제 플레이에서 타원 액자처럼 나온 적이 있어요)
+export const FRAME_NEGATIVE = 'vignette, oval frame, round frame, circular frame, picture frame, framed, border, black border, black frame, letterboxed, pillarboxed, comic panel, multiple views, black background, simple background';
+export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference, style, negative }) {
   const stylePreset = await sceneStyle(s, style);
   return json(s, '/api/dusk/batch', {
     method: 'POST',
@@ -118,7 +120,7 @@ export async function startScene(s, { character, appearance, outfitTags, prompt,
       character,
       appearance: appearance || '',
       outfits: [{ name: '플레이', tags: outfitTags || '' }],
-      scenes: [{ name: '플레이 장면', prompt: [prompt || '', /background|scenery/.test(prompt || '') ? '' : 'detailed background'].filter(Boolean).join(', '), size: size || 'portrait', seed: Number.isInteger(seed) && seed >= 0 ? seed : newSeed() }],
+      scenes: [{ name: '플레이 장면', prompt: [prompt || '', /background|scenery/.test(prompt || '') ? '' : 'detailed background'].filter(Boolean).join(', '), size: size || 'portrait', seed: Number.isInteger(seed) && seed >= 0 ? seed : newSeed(), ...(negative ? { negative } : {}) }],
       meta: { from: 'botmaker-play', ...(meta || {}) },
     }),
   });
