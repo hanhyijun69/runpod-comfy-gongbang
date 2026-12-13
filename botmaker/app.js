@@ -2239,7 +2239,8 @@ const PLAY_TAG = '[기록] ';
 const playsKey = (botId) => 'plays:' + botId;
 const playKey = (id) => 'play:' + id;
 const KIND_LABEL = { person: '👤 인물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
-const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, prev: null });
+const FACT_KIND = { death: '죽음·실종', promise: '약속·맹세', secret: '비밀', change: '영구 변화', rule: '금기·조건' };
+const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
 async function playSave(p, pulled) {
   if (!pulled) p.updated = Date.now();
@@ -2445,6 +2446,17 @@ function memLore(mem, recall = '') {
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
   const relNow = Object.values(mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14);
   if (relNow.length) out.push({ name: '💞 지금 관계', always: true, order: 850, content: `[인물 사이의 지금 관계 — 이야기에서 달라진 사이. 이 사이를 어기지 말고 이어 써]\n${relNow.map((r) => { const l = r.hist[r.hist.length - 1] || {}; return `- ${r.a} ↔ ${r.b}: ${r.label}${l.why ? ` (${l.why})` : ''}`; }).join('\n')}` });
+  const facts = (mem.facts || []).filter((f) => f && f.text);
+  if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl = [...facts].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0)).slice(-50);
+    out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- [${FACT_KIND[f.kind] || '기타'}] ${f.text}`).join('\n')}` }); }
+  const openTh = (mem.threads || []).filter((t) => t && !t.done && t.text).slice(-14);
+  if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}` });
+  for (const [name, c] of Object.entries(mem.cast || {})) {
+    if (!c || !c.voice || !c.voice.trim()) continue;
+    const w = mem.wiki.find((x) => x.name === name);
+    const keys = [...new Set([name, ...((w && w.keys) || [])].map((k) => String(k || '').trim()).filter(Boolean))];
+    out.push({ name: '🗣 ' + name, key: keys.join(','), order: 310, content: `[${name}의 말투 — 대사를 쓸 때 이 결을 지켜]\n${c.voice.trim()}` });
+  }
   const story = [];
   for (const a of mem.arcs) story.push(`■ ${a.title}\n${a.text}`);
   for (const c of mem.chapters) story.push(`■ ${c.title}\n${c.text}`);
@@ -2502,6 +2514,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
+    (mem.facts || []).length && `확정된 사실(이미 적힌 것 · facts에 다시 적지 마):\n${mem.facts.slice(-60).map((f) => `- [${FACT_KIND[f.kind] || '기타'}] ${f.text}`).join('\n')}`,
+    (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean).slice(-30).join('\n')}`,
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
@@ -2575,7 +2589,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     name = (lo && lo.name) || (wk && wk.name) || name;
     const line = (v) => String(v || '').trim().slice(0, 80);
     const prevWhere = (mem.cast[name] || {}).where || '';
-    mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), at: to, when: when || mem.when || '' };
+    mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), depth: line(c.depth) || ((mem.cast[name] || {}).depth || ''), voice: String(c.voice || '').trim().slice(0, 90) || ((mem.cast[name] || {}).voice || ''), at: to, when: when || mem.when || '' };
     // 🗺 지나온 길: 있는 곳이 바뀌면 한 칸씩 쌓아요
     const nowWhere = mem.cast[name].where;
     if (nowWhere && geoKey(nowWhere) !== geoKey(prevWhere)) {
@@ -2604,6 +2618,28 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     if (cur.hist.length > 24) cur.hist.splice(1, cur.hist.length - 24); // 맨 처음과 최근 것을 남겨요
     cur.label = label; cur.at = to;
   }
+  // 🔒 확정된 사실(죽음·약속·비밀·영구 변화·금기) · 🧵 열린 떡밥
+  mem.facts ||= []; mem.threads ||= [];
+  for (const f of Array.isArray(j.facts) ? j.facts : []) {
+    const text = String((f && f.text) || '').trim().slice(0, 120);
+    if (!text) continue;
+    const kind = FACT_KIND[f.kind] ? f.kind : 'rule';
+    const who = (Array.isArray(f.who) ? f.who : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4);
+    const nn = (x) => String(x || '').replace(/\s+/g, '');
+    if (f.replace) { const i = mem.facts.findIndex((o) => !o.locked && nn(o.text).includes(nn(f.replace))); if (i >= 0) { mem.facts[i] = { ...mem.facts[i], text, kind, who, at: to, when: when || mem.when || '' }; continue; } }
+    if (mem.facts.some((o) => nn(o.text) === nn(text))) continue;
+    mem.facts.push({ id: crypto.randomUUID(), kind, text, who, at: to, when: when || mem.when || '', src: 'ai' });
+  }
+  if (mem.facts.length > 120) { const keep = mem.facts.filter((f) => f.locked || f.kind === 'death'); const rest = mem.facts.filter((f) => !f.locked && f.kind !== 'death').slice(-(120 - keep.length)); mem.facts = [...keep, ...rest].sort((x, y) => (x.at || 0) - (y.at || 0)); }
+  for (const t of Array.isArray(j.threads) ? j.threads : []) {
+    const text = String(typeof t === 'string' ? t : (t && t.text) || '').trim().slice(0, 120);
+    if (!text) continue;
+    const nn = (x) => String(x || '').replace(/\s+/g, '');
+    if (mem.threads.some((o) => nn(o.text) === nn(text))) continue;
+    mem.threads.push({ id: crypto.randomUUID(), text, at: to, when: when || mem.when || '', done: false });
+  }
+  for (const n of Array.isArray(j.threadsDone) ? j.threadsDone : []) { const t = mem.threads[(+n || 0) - 1]; if (t && !t.done) { t.done = true; t.doneAt = to; } }
+  if (mem.threads.length > 80) mem.threads = [...mem.threads.filter((t) => !t.done), ...mem.threads.filter((t) => t.done).slice(-20)].sort((x, y) => (x.at || 0) - (y.at || 0));
   // 🗺 지도에 올릴 곳(균열·출몰·전투·사건)과 그 좌표
   mem.sites ||= {};
   for (const x of Array.isArray(j.sites) ? j.sites : []) {
@@ -3396,8 +3432,9 @@ async function playScreen(p, fresh) {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
     const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서/;
     const hits = [];
-    for (const [name, c] of Object.entries(p.mem.cast || {})) {
-      if (!/사망|죽음|숨졌|전사|실종/.test(String(c.state || '')) || name.length < 2) continue;
+    const deadNames = new Set([...Object.entries(p.mem.cast || {}).filter(([, c]) => /사망|죽음|숨졌|전사|실종|순직/.test(String((c && c.state) || ''))).map(([n]) => n), ...(p.mem.facts || []).filter((f) => f.kind === 'death').flatMap((f) => f.who || [])]);
+    for (const name of deadNames) {
+      if (name.length < 2) continue;
       const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
       const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2))];
       let bad = false;
@@ -3430,6 +3467,8 @@ async function playScreen(p, fresh) {
     for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
     for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
     for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
+    mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n);
+    mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
   };
   const rewindMem = async (n) => {
@@ -4441,6 +4480,25 @@ function memSheet(p, ctx) {
     const wiki = [...m.wiki].sort((a, c) => (a.kind || '').localeCompare(c.kind || '') || a.name.localeCompare(c.name));
     body.replaceChildren(...[
       h('h3', {}, '📌 지금 상황'), h('p', { class: 'hint' }, '매 답마다 항상 들어가요.'), area(m.now, 5, (v) => { m.now = v; }),
+      h('h3', {}, `🔒 확정된 사실 (${(m.facts || []).length})`), h('p', { class: 'hint' }, '죽음·약속·비밀·영구 변화·금기처럼 되돌릴 수 없는 일이에요. 기록이 알아서 적고, 매 답마다 항상 들어가요. 직접 추가하거나 고칠 수 있어요.'),
+      (m.facts || []).map((f) => h('div', { style: { margin: '6px 0', paddingBottom: '6px', borderBottom: '1px solid var(--line)' } },
+        h('div', { class: 'row', style: { gap: '6px', alignItems: 'center', marginBottom: '3px' } },
+          h('select', { style: { width: 'auto', flex: '0 0 auto' }, onchange: async (e) => { f.kind = e.target.value; await save(); } }, Object.entries(FACT_KIND).map(([v, t]) => { const o = h('option', { value: v }, t); if (f.kind === v) o.selected = true; return o; })),
+          h('span', { class: 'hint grow', style: { margin: 0 } }, f.when || ''),
+          h('button', { class: 'btn small', title: '잠그면 기록이 덮어쓰거나 지우지 못해요', onclick: async () => { f.locked = !f.locked; await save(); draw(); } }, f.locked ? '🔒' : '🔓'),
+          h('button', { class: 'btn small danger', onclick: async () => { m.facts.splice(m.facts.indexOf(f), 1); await save(); draw(); } }, '✕')),
+        h('input', { value: f.text, style: { width: '100%' }, onchange: async (e) => { f.text = e.target.value.trim().slice(0, 160); f.src = 'user'; await save(); } }))),
+      h('div', { class: 'row', style: { gap: '4px', margin: '4px 0 10px' } },
+        (() => { const inp = h('input', { class: 'grow', placeholder: '예) 윤재원 소방사는 빈 집에서 순직했다', style: { minWidth: 0 } });
+          return [inp, h('button', { class: 'btn small', onclick: async () => { const t = inp.value.trim(); if (!t) return; (m.facts ||= []).push({ id: crypto.randomUUID(), kind: /죽|순직|사망|실종/.test(t) ? 'death' : /약속|맹세|계약/.test(t) ? 'promise' : /비밀|모른|알게/.test(t) ? 'secret' : 'rule', text: t.slice(0, 160), who: [], at: m.recordedTo || 0, when: m.when || '', src: 'user', locked: true }); await save(); draw(); } }, '+ 추가')]; })()),
+      h('h3', {}, `🧵 열린 떡밥 (${(m.threads || []).filter((t) => !t.done).length})`), h('p', { class: 'hint' }, '아직 풀리지 않은 복선·약속이에요. 풀린 건 기록이 체크해 주고, 안 풀린 것만 항상 들어가요. 억지로 서둘러 풀지 않게 안내해요.'),
+      (m.threads || []).map((t) => h('div', { class: 'row', style: { gap: '4px', alignItems: 'center', margin: '3px 0', flexWrap: 'nowrap' } },
+        h('input', { type: 'checkbox', checked: !!t.done, title: '풀림', onchange: async (e) => { t.done = e.target.checked; await save(); draw(); } }),
+        h('input', { value: t.text, class: 'grow', style: { minWidth: 0, opacity: t.done ? 0.5 : 1, textDecoration: t.done ? 'line-through' : 'none' }, onchange: async (e) => { t.text = e.target.value.trim().slice(0, 160); await save(); } }),
+        h('button', { class: 'btn small danger', onclick: async () => { m.threads.splice(m.threads.indexOf(t), 1); await save(); draw(); } }, '✕'))),
+      h('div', { class: 'row', style: { gap: '4px', margin: '4px 0 10px' } },
+        (() => { const inp = h('input', { class: 'grow', placeholder: '예) 석규가 숨기고 있는 문양 돌 조각의 정체', style: { minWidth: 0 } });
+          return [inp, h('button', { class: 'btn small', onclick: async () => { const t = inp.value.trim(); if (!t) return; (m.threads ||= []).push({ id: crypto.randomUUID(), text: t.slice(0, 160), at: m.recordedTo || 0, when: m.when || '', done: false }); await save(); draw(); } }, '+ 추가')]; })()),
       h('h3', {}, `📖 이야기 위키 (${m.wiki.length})`), h('p', { class: 'hint' }, '이름(키)이 대화에 나올 때만 들어가요. "항상"으로 바꾸면 매번 들어가고, "끔"이면 안 들어가요. 🔒 잠그면 Claude가 안 고쳐요.'),
       wiki.length ? wiki.map((w) => h('details', { class: 'diff' },
         h('summary', {}, h('b', {}, `${(KIND_LABEL[w.kind] || '📄').split(' ')[0]} ${w.name}`), ' ', h('span', { class: 'hint' }, [w.policy === 'always' ? '항상' : w.policy === 'off' ? '끔' : '', w.locked ? '🔒' : ''].filter(Boolean).join(' '))),
