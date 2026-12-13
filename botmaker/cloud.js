@@ -241,3 +241,21 @@ export const kvPut = (s, key, updated, data) => rpc(s, 'bm_kv_put', { p_key: key
 export const playBlobPut = async (s, playId, key, blob) => rpc(s, 'bm_blob_put', { p_id: 'play:' + playId, p_key: key, p_type: blob.type || '', p_size: blob.size, p_b64: await b64of(blob) });
 export const playBlobGet = async (s, playId, key) => { const r = await rpc(s, 'bm_blob_get', { p_id: 'play:' + playId, p_key: key }); return r && r.b64 ? blobOf(r.b64, r.type) : null; };
 export const playBlobKeep = (s, playId, keys) => rpc(s, 'bm_blob_keep', { p_id: 'play:' + playId, p_keys: keys });
+
+// 🎨 공방(런팟) 켜기·끄기·자동 교체: 수파베이스 Edge Function `gongbang-pod` (런팟 키는 그쪽에만 있어요)
+// action: 'status' | 'start' | 'stop' | 'setKey'
+export async function pod(s, action, extra = {}) {
+  const c = s.cloud;
+  let res;
+  try {
+    res = await fetch(c.url.replace(/\/+$/, '') + '/functions/v1/gongbang-pod', {
+      method: 'POST',
+      headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ k: c.code, action, ...extra }),
+    });
+  } catch { throw new Error('클라우드에 연결하지 못했어요 (인터넷 확인)'); }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok && !j.message) throw new Error(j.error || `공방 켜기 오류 (${res.status})`);
+  if (j.error) throw new Error(j.error);
+  return j;
+}
