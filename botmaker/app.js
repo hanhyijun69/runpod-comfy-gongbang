@@ -4569,7 +4569,7 @@ async function playScreen(p, fresh) {
       !state.settings.podUrl ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podSheet(() => status()) }, '🎨 공방 연결하기')) : '',
       state.settings.podUrl && cloud.configured(state.settings) ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podPower(() => status()) }, '⚡ 공방 켜기·끄기')) : '',
       good.length && good[0][0].caption ? h('p', { class: 'ps-cap' }, good[0][0].caption) : '',
-      good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => h('img', { src: u, title: x.caption || '', onclick: () => illustSheet(x) }))) : '',
+      good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => { const im = h('img', { src: illSmallHit(x, 300) || SMALL_BLANK, title: x.caption || '', onclick: () => illustSheet(x) }); if (im.src === SMALL_BLANK) illSmall(x, 300, (v) => { im.src = v || u; }); return im; })) : '',
       h('h3', {}, '📍 지금 상황'),
       h('p', { class: m.now ? '' : 'ps-dim' }, m.now || '두 번 주고받으면 여기에 지금 상황이 적혀요.'),
       looks.length ? h('h3', {}, '🧍 인물 모습') : '',
@@ -4679,21 +4679,33 @@ async function playScreen(p, fresh) {
   };
   // 🧠 화면에서 먼 삽화는 그림 데이터를 내려 둬요 (자리 높이는 그대로). 이야기가 길어도 한 번에 메모리에 있는 삽화는 화면 근처 몇 장뿐이에요
   let illFar = null;
+  // 글 사이 삽화 한 장: 처음엔 빈 칸(자리 비율만 잡아 둠) → 화면 근처에 오면 줄인 그림을 채워요
+  const illImg = (x, url) => {
+    const im = h('img', { class: 'ill', 'data-ill': x.id, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) });
+    im.dataset.full = url;
+    const hit = illSmallHit(x);
+    if (hit) im.src = hit; else { im.src = SMALL_BLANK; im.style.aspectRatio = '832 / 1216'; }
+    im.addEventListener('load', () => { if (im.src !== SMALL_BLANK) { im.style.height = ''; im.style.aspectRatio = ''; } });
+    return im;
+  };
+  const illFill = (im) => {
+    if (im.src !== SMALL_BLANK) return;
+    const x = (p.illust || []).find((y) => y.id === im.dataset.ill); if (!x) return;
+    const hit = illSmallHit(x); if (hit) { im.src = hit; return; }
+    illSmall(x, ILL_PX, (u) => { if (im.isConnected && im.dataset.on === '1') im.src = u || im.dataset.full; });
+  };
   const illFarWatch = () => {
     try {
       if (!illFar) illFar = new IntersectionObserver((es) => {
         for (const e of es) {
-          const im = e.target; const real = im.dataset.real; if (!real) continue;
-          if (e.isIntersecting) { if (im.src !== real) im.src = real; }
-          else if (im.complete && im.naturalHeight && im.clientHeight > 0 && im.src === real) { im.style.height = im.clientHeight + 'px'; im.src = SMALL_BLANK; }
+          const im = e.target;
+          if (e.isIntersecting) { im.dataset.on = '1'; illFill(im); }
+          else { im.dataset.on = '0'; if (im.src !== SMALL_BLANK && im.complete && im.naturalHeight && im.clientHeight > 0) { im.style.height = im.clientHeight + 'px'; im.src = SMALL_BLANK; } }
         }
       }, { rootMargin: lightOn() ? '500px 0px' : '1600px 0px' });
       illFar.disconnect();
-      root.querySelectorAll('img.ill[data-ill]').forEach((im) => {
-        if (!im.dataset.real) { im.dataset.real = im.src; im.addEventListener('load', () => { if (im.src === im.dataset.real) im.style.height = ''; }); }
-        illFar.observe(im);
-      });
-    } catch { /* 지원이 없으면 그냥 다 둬요 */ }
+      root.querySelectorAll('img.ill[data-ill]').forEach((im) => illFar.observe(im));
+    } catch { root.querySelectorAll('img.ill[data-ill]').forEach((im) => { im.dataset.on = '1'; illFill(im); }); }
   };
   const draw = async (pending) => {
     crumb('draw', { imgs: root.querySelectorAll('img').length, nodes: root.querySelectorAll('*').length });
@@ -4732,7 +4744,7 @@ async function playScreen(p, fresh) {
       for (const x of pics) {
         if (illHidden(x)) continue;
         const url = await illustUrl(x);
-        if (url) done.push({ x, el: illWrap(x, idx, h('img', { class: 'ill', 'data-ill': x.id, src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) })), badge: reviewBadge(x) });
+        if (url) done.push({ x, el: illWrap(x, idx, illImg(x, url)), badge: reviewBadge(x) });
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
@@ -5058,7 +5070,7 @@ async function playScreen(p, fresh) {
   };
   // ---------- 🎨 장면 삽화 (런팟 공방) ----------
   p.illust ||= [];
-  const imgUrls = new Map();
+  const imgUrls = new Map(), imgBlobs = new Map();
   const illKey = (x) => 'playimg:' + x.id;
   const illustUrl = async (x) => {
     if (x.state !== 'done') return '';
@@ -5070,9 +5082,13 @@ async function playScreen(p, fresh) {
     }
     if (!blob) return '';
     const u = URL.createObjectURL(blob);
-    imgUrls.set(x.id, u);
+    imgUrls.set(x.id, u); imgBlobs.set(x.id, blob);
     return u;
   };
+  // 🪶 글 사이·옆 칸 삽화는 화면 크기에 맞춰 줄인 그림으로 읽어요 (원본은 눌러서 크게 볼 때만) — 832×1216 한 장이 디코딩되면 4MB라 72장이면 폰이 무거워져요
+  const ILL_PX = 720;
+  const illSmall = (x, px, cb) => { const bl = imgBlobs.get(x.id); if (!bl) { cb(''); return; } smallAsk({ id: 'ill:' + x.id, blob: bl }, px || ILL_PX, cb); };
+  const illSmallHit = (x, px) => { const bl = imgBlobs.get(x.id); const hit = bl && smalls.get('ill:' + x.id); return hit && sameBlob(hit.blob, bl) && hit.px >= (px || ILL_PX) ? hit.url : ''; };
   const castForIllust = (text) => {
     const low = text.toLowerCase();
     const all = [{ name: b.name || '주인공', keys: [], t: null }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => ({ name: l.name, keys: l.keys || [], t: l }))];
