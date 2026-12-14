@@ -5839,7 +5839,7 @@ async function playScreen(p, fresh) {
     if (fxLive) { fxLive.done = true; try { cutIns(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); battleFx(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); await playSave(p); } catch (e) { console.warn('컷인 실패', e); } }
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
-    if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
+    if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) { const pr = illustrate(mm.length - 1, true); auto.ill = pr; Promise.resolve(pr).catch(() => {}).finally(() => { if (auto.ill === pr) auto.ill = null; }); }
     if (auto.on && !failed) { const li = E.messages().length - 1; // 🤖 자율주행 중 ⚠️ 경고가 뜨면 사람이 없으니 한 번은 알아서 다시 써요 (또 뜨면 경고를 남긴 채 이어가요)
       if ((p.warns || []).some((w) => w.at === li && !w.ok) && auto.rr !== li) { auto.rr = li; plog('🤖 ⚠️ 경고가 떠서 이 답을 한 번 다시 써요'); return reroll(); } }
     if (auto.on) { if (failed) autoStop('답을 못 받아서 멈췄어요: ' + failed); else autoNext(); }
@@ -5855,6 +5855,9 @@ async function playScreen(p, fresh) {
       if (!auto.on) return;
       if (!page.isConnected) { auto.on = false; return; }
       if (busyNow || recording) { auto.timer = setTimeout(tick, 1500); return; }
+      // 삽화(검수 포함)가 다 나온 뒤에 다음 턴으로 가요. 실패·건너뜀이면 바로 풀리고, 15분 넘게 멈춰 있으면 그냥 이어가요
+      if (auto.ill || p.illust.some((y) => y.state === 'wait' || holding.has(y.id))) { auto.since = auto.since || Date.now(); if (Date.now() - auto.since < 15 * 60 * 1000) { if (!auto.said) { auto.said = true; plog('🤖 삽화가 다 나오면 다음 턴으로 가요'); } auto.timer = setTimeout(tick, 1500); return; } plog('🤖 삽화가 15분째 안 끝나서 그냥 이어가요'); }
+      auto.since = 0; auto.said = false;
       if (inp.value.trim()) return autoStop('직접 쓰고 있어서');
       auto.n++; autoBtn(); plog(`🤖 자율주행 ${auto.n}턴째`); run('이야기 이어가기');
     }, wait);
