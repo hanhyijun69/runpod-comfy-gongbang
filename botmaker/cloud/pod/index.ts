@@ -25,7 +25,7 @@ export const CONF = {
     ports: ['8080/http', '28202/http', '22/tcp'],
     entrypoint: ['bash', '-c'],
     cmd: ['R=/workspace/runpod-comfy-gongbang; if [ -d $R/.git ]; then git -C $R pull --ff-only || true; else git clone https://github.com/hanhyijun69/runpod-comfy-gongbang $R || exit 1; fi; exec bash $R/start.sh'],
-    env: { IDLE_STOP_MINUTES: '20', PROXY_PORT: '8080' },
+    env: { IDLE_STOP_MINUTES: '30', PROXY_PORT: '8080' },
   },
 };
 const PASSWORD_SECRET = '{{ RUNPOD_SECRET_gongbang_password }}';
