@@ -743,7 +743,9 @@ export const ILLUST_NAI_ADDON = `
 - 군중·수십 개체·떼(낙하산 인원, 구경꾼, 괴물 무리, 병력)를 한 화면에 가득 그리지 마. 작은 개체가 빽빽하면 프랙탈·모자이크 무늬가 돼서 장면이 안 읽혀. 많은 것을 "소수(1~3)의 큰 대표 개체 + 나머지는 흐릿한 실루엣 몇 개"로 줄여. scene 태그에 crowd, many, swarm, dozens 같은 말을 쓰지 말고 "a few"·구체 수(three figures)로 써.
 - 주요 피사체(인물 또는 핵심 대상) 하나를 화면의 1/3 이상 크게, 가운데나 삼분할 위치에 둬. wide shot에서도 주인공은 작은 점이 되면 안 돼.
 - 어두운 장면(밤·실내·균열)도 읽혀야 해: 주요 피사체에 rim light, backlighting 또는 한 군데 밝은 빛(lantern glow, red emergency lights, crack glowing orange)을 꼭 넣고, "dark, black, pitch black, dim"만 쓰지 마. 균열·틈은 가로 전체를 덮는 어두운 틈 클로즈업 대신 "건물과 하늘 사이의 큰 균열 하나 + 인물 실루엣"으로 구도를 잡아.
-- 한 화면에 핵심 소재는 하나: 균열이면 균열, 군중이면 군중의 대표 한 명. 배경 디테일 태그는 3~4개까지만.`;
+- 한 화면에 핵심 소재는 하나: 균열이면 균열, 군중이면 군중의 대표 한 명. 배경 디테일 태그는 3~4개까지만.
+- 무기·장비는 개수를 꼭 써: "holding one sword in right hand", 둘이면 "each holding one sword", 쌍검이면 "two swords, one in each hand". 인물 수도 태그(2boys, 1girl 1boy)로 정확히. 손이 겹치는 포즈(양손 맞잡기·깍지·손 위에 손)는 피하고 한 손씩 분명하게 써.
+- 간판·모니터·종이·책 글씨가 읽히는 장면은 글씨가 깨져서 나와: "signboard text, 글자" 같은 태그를 쓰지 말고 간판·화면은 "blank sign", "glowing screen with no text"처럼 글자 없이, 글씨가 중요한 소품은 클로즈업하지 마.`;
 
 export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내기 전에 하나씩 확인해]
 1) 직업복·제복 오독: 그림 AI는 간호복을 세일러복·교복으로, 군복을 교복으로 읽어. 직업복·제복이 나오면 구체 태그(간호복 → navy scrubs, V-neck scrub top, stethoscope / 군복 → camouflage fatigues, tactical vest)를 쓰고, 헷갈리기 쉬운 옷을 "negative"에 넣어(예: school uniform, sailor uniform, serafuku, sailor collar, pleated skirt).
