@@ -1984,13 +1984,31 @@ function erasSheet() {
     h('p', { class: 'hint' }, '시기마다 인물 모습은 🎨 인물 그림 화면의 "시기별 모습"에서 적어요. 모습을 안 적은 인물은 모든 시기에 처음 모습 그대로 그려져요.'));
   onClose(() => { b.eras = eras.filter((e) => e.name.trim()); syncStoryRules(b); touch(); redraw(); });
 }
+const OUTFIT_PARTS = [
+  ['head', /\b(hat|cap|beanie|helmet|hood|crown|circlet|headband|headscarf|glasses|mask|hair ?(ornament|clip|pin)|ribbon|visor|loupe|earphones|headphones|earrings?)\b/i, '머리·얼굴', 'black beanie, round glasses'],
+  ['outer', /\b(coat|jacket|cloak|cape|vest|poncho|robe|cardigan|parka|blazer|armor|armour|pauldrons?|breastplate)\b/i, '겉옷·갑옷', 'long grey coat'],
+  ['top', /\b(shirt|t-?shirt|blouse|hoodie|sweater|turtleneck|tank top|uniform|kimono|kurta|scrubs|bodysuit|dress)\b/i, '상의', 'white shirt, tie'],
+  ['bottom', /\b(pants|trousers|skirt|jeans|shorts|hakama|leggings|cargo pants|slacks|overalls)\b/i, '하의', 'dark jeans'],
+  ['shoes', /\b(shoes|boots|sneakers|sandals|slippers|socks|stockings|barefoot|loafers)\b/i, '신발·양말', 'black boots'],
+  ['acc', /(?!)/, '소품·장신구·무기', 'silver earrings, holding sword']];
 function outfitEditor(outfits) {
   const box = h('div', {});
   const draw = () => box.replaceChildren(...outfits.map((o, i) => h('div', { class: 'card' },
     h('div', { class: 'row' },
       h('input', { type: 'text', class: 'grow', value: o.name, placeholder: '옷차림 이름 (예: 평소, 전투)', style: { flex: '1' }, oninput: (e) => { o.name = e.target.value; touch(); } }),
       h('button', { class: 'btn small danger', onclick: () => { outfits.splice(i, 1); touch(); draw(); } }, '지우기')),
-    h('textarea', { value: o.tags, placeholder: '옷·무기·장신구 태그 (예: black coat, holding sword, silver earrings)', style: { marginTop: '6px', minHeight: '70px' }, oninput: (e) => { o.tags = e.target.value; touch(); } }))));
+    (() => {
+      // 🧩 부위별 입력: 머리·겉옷·상의·하의·신발·소품 순서를 고정해서 태그로 합쳐요(순서가 늘 같으면 그림이 덜 흔들려요)
+      const ta = h('textarea', { value: o.tags, placeholder: '옷·무기·장신구 태그 (예: black coat, holding sword, silver earrings)', style: { marginTop: '6px', minHeight: '70px' }, oninput: (e) => { o.tags = e.target.value; if (o.parts) delete o.parts; touch(); } });
+      const compose = () => { o.tags = OUTFIT_PARTS.map(([k]) => String((o.parts || {})[k] || '').trim()).filter(Boolean).join(', '); ta.value = o.tags; touch(); };
+      const split = () => {
+        if (!o.parts) { o.parts = {}; const rest = []; for (const t of String(o.tags || '').split(/\s*,\s*/).filter(Boolean)) { const k = OUTFIT_PARTS.find(([, re]) => re.test(t)); if (k) o.parts[k[0]] = [o.parts[k[0]], t].filter(Boolean).join(', '); else rest.push(t); } o.parts.acc = [o.parts.acc, ...rest].filter(Boolean).join(', '); touch(); }
+      };
+      return h('div', {}, ta, h('details', { style: { marginTop: '6px' }, ontoggle: (e) => { if (e.target.open) { split(); [...e.target.querySelectorAll('input')].forEach((inp) => { inp.value = o.parts[inp.dataset.k] || ''; }); } } },
+        h('summary', {}, '🧩 부위별로 고치기 (머리·겉옷·상의·하의·신발·소품)'),
+        h('div', { class: 'hint' }, '태그를 부위별로 나눠 적으면 늘 같은 순서로 합쳐져서 그림이 덜 흔들려요. 위 칸에 직접 고치면 부위 나눔은 다시 계산해요.'),
+        ...OUTFIT_PARTS.map(([k, , label, ph]) => h('label', { class: 'f' }, label, h('input', { type: 'text', 'data-k': k, placeholder: ph, oninput: (e) => { split(); o.parts[k] = e.target.value; compose(); } })))));
+    })())));
   draw();
   return { el: box, redraw: draw, add: () => { outfits.push({ name: '', tags: '' }); touch(); draw(); } };
 }
