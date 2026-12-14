@@ -25,7 +25,11 @@ function freshDb() {
 }
 const char = () => DBState.db.characters[DBState.db.characters.length - 1] as any;
 const chat = () => { const c = char(); return c.chats[c.chatPage]; };
-const cond = (idx: number) => ({ firstmsg: idx < 0, chatRole: idx < 0 ? 'char' : chat().message[idx]?.role ?? null });
+// send() 동안 앞 대화를 잠깐 떼어 두는데, 그 사이에 화면이 다시 그려지면(삽화 완성 등) 글이 비거나 어긋나 보여요 → 떼어 둔 것까지 합쳐서 보여줘요
+let detached: any[] = [];
+let detachedFm: number | null = null;
+const allMsgs = () => detached.length ? detached.concat(chat().message) : chat().message;
+const cond = (idx: number) => ({ firstmsg: idx < 0, chatRole: idx < 0 ? 'char' : allMsgs()[idx]?.role ?? null });
 
 export async function load(bytes: Uint8Array, name = 'bot.charx', userName = '나') {
   freshDb();
@@ -41,11 +45,11 @@ export async function load(bytes: Uint8Array, name = 'bot.charx', userName = '�
 export function setGreeting(i: number) { chat().fmIndex = i; }
 export function reset() { const c = chat(); c.message = []; c.scriptstate = {}; c.localLore = []; }
 export function popLast() { chat().message.pop(); }
-export function messages() { return chat().message.map((m: any) => ({ role: m.role, data: m.data })); }
-export function firstMessageRaw() { const c = char(); const i = chat().fmIndex ?? -1; return i < 0 ? c.firstMessage : c.alternateGreetings[i]; }
+export function messages() { return allMsgs().map((m: any) => ({ role: m.role, data: m.data })); }
+export function firstMessageRaw() { const c = char(); const i = detachedFm ?? chat().fmIndex ?? -1; return i < 0 ? c.firstMessage : c.alternateGreetings[i]; }
 export async function render(idx: number) {
   const c = char();
-  const raw = idx < 0 ? firstMessageRaw() : chat().message[idx]?.data ?? '';
+  const raw = idx < 0 ? firstMessageRaw() : allMsgs()[idx]?.data ?? '';
   return ParseMarkdown(raw, c, 'normal', idx, cond(idx) as any);
 }
 // 사용자가 말하고 → 리스가 요청 글을 만들고 → model(messages) 로 답을 받아 → 리스가 답을 처리
@@ -60,6 +64,7 @@ export async function send(text: string, model: (msgs: any[]) => Promise<string>
   const fm = c.fmIndex ?? -1;
   if (keep > 0 && c.message.length > keep) {
     head = c.message.slice(0, c.message.length - keep);
+    detached = head; detachedFm = c.fmIndex ?? -1;
     c.message = c.message.slice(-keep);
     // 첫 메시지 자리에 '앞 이야기는 기록 참고' 안내를 잠깐 넣어요
     ch.alternateGreetings = [...(ch.alternateGreetings || []), bridge || '(앞 이야기는 지난 줄거리·이야기 위키에 정리되어 있다. 아래는 최근 장면이다.)'];
@@ -68,6 +73,7 @@ export async function send(text: string, model: (msgs: any[]) => Promise<string>
   let ok;
   try { ok = await proc.sendChat(-1, {}); }
   finally {
+    detached = []; detachedFm = null;
     if (head.length) {
       const cc = chat();
       cc.message = head.concat(cc.message);
