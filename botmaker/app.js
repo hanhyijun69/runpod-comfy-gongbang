@@ -5171,6 +5171,8 @@ async function playScreen(p, fresh) {
     const ones = (t.match(/\b1(girl|boy)\b/g) || []).length;
     if (ones === 1 && !/\b([2-9])(girls|boys|people|others?)\b|\bmultiple\b|\bcrowd\b/.test(t)) out.push('2girls, multiple girls, multiple boys, extra people, clone');
     else if (ones >= 2) out.push('same face, clone, twins, identical faces, mixed clothes');
+    // 네 발 괴물이 진짜 개로 그려짐(뚝섬 사고: '개만 한 괴물' → 도베르만·리트리버). 진짜 개가 나오는 장면은 빼고 막아요
+    if (/\b(monster|creature|beast|eyeless|faceless)\b/.test(t) && /\b(quadruped|four legs|on all fours|knee-high)\b/.test(t) && !/\b(1dog|poodle|puppy|pet dog)\b/.test(t)) out.push('real dog, doberman, labrador, retriever, dog collar, pet, cute animal');
     // 거꾸로·꺾인 자세, 몸 일부 크롭이 나오지 않게 (사람이 나오면 늘)
     if (/\b(1girl|1boy|2girls|2boys|girl|boy|man|woman|child|people|2people|3people)\b/.test(t)) out.push('upside down, bent over, head down, headstand, ass focus, butt focus, legs focus, upskirt, panties, crotch focus, body part focus');
     return out.join(', ');
@@ -5179,6 +5181,14 @@ async function playScreen(p, fresh) {
   // 서술 문장 정리: 영어 문장만, 너무 길면 자르고, 뒤집힘·꺾임 같은 나쁜 자세 말은 걸러요 (실험 기능)
   const cleanProse = (t) => String(t || '').replace(/[\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((x) => x && /[A-Za-z]{3}/.test(x) && !/upside[- ]?down|bent over|head ?first|headstand/i.test(x)).slice(0, 5).join(' ').slice(0, 600);
   const repairShot = (sh, plainScene, cast) => {
+    // 🧽 비유 정리: 비유 속 물건이 그림에 나오지 않게 ("like burning wet newspaper" → 괴물 대신 신문이 그려진 사고), 크기 비유 "dog-sized"는 진짜 개를 불러요 → 크기로 (동물을 장면 태그로 옮기는 아래 검사보다 먼저 해야 괴물이 '개'로 옮겨지지 않아요)
+    const SIMILE = /,?\s*(?<![\w-])(?:like|as if|as though|resembling|reminiscent of)\b[^,.;()|]*/gi;
+    const unSimile = (v) => String(v).replace(SIMILE, '').replace(/\bdog-sized\b/gi, 'knee-high, about one meter long').replace(/\(\s*:[\d.]+\)/g, '').replace(/,\s*,/g, ',').trim();
+    for (const k of ['scene', 'outfit', 'appearance', 'focus', 'composition']) {
+      if (sh[k] && typeof sh[k] === 'string') sh[k] = unSimile(sh[k]);
+      if (Array.isArray(sh.others)) for (const o of sh.others) if (o && typeof o[k] === 'string') o[k] = unSimile(o[k]);
+    }
+    if (sh.prose) sh.prose = unSimile(sh.prose);
     const hasOthers = Array.isArray(sh.others) && sh.others.length;
     const nm = String(sh.who || '').trim();
     let thing = String(sh.subject || '') === 'thing';
