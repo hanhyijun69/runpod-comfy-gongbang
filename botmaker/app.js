@@ -4685,9 +4685,10 @@ async function playScreen(p, fresh) {
     const put = (...kids) => sideEl.replaceChildren(...kids.flat(Infinity).filter((k) => k !== '' && k != null && k !== false));
     put(
       h('h3', {}, '🎨 삽화'),
-      good.length ? h('img', { class: 'ps-big', src: good[0][1], title: good[0][0].caption || '', onclick: () => illustSheet(good[0][0]) }) : h('p', { class: 'ps-dim' }, state.settings.podUrl ? '아직 삽화가 없어요. 아래 🎨 삽화를 누르면 방금 장면을 그려요.' : '삽화는 런팟 공방이 켜져 있을 때 그릴 수 있어요.'),
-      !state.settings.podUrl ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podSheet(() => status()) }, '🎨 공방 연결하기')) : '',
-      state.settings.podUrl && cloud.configured(state.settings) ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podPower(() => status()) }, '⚡ 공방 켜기·끄기')) : '',
+      good.length ? h('img', { class: 'ps-big', src: good[0][1], title: good[0][0].caption || '', onclick: () => illustSheet(good[0][0]) }) : h('p', { class: 'ps-dim' }, imgReady() ? '아직 삽화가 없어요. 아래 🎨 삽화를 누르면 방금 장면을 그려요.' : '삽화는 런팟 공방이 켜져 있을 때 그릴 수 있어요.'),
+      isNaiBot() ? h('p', { class: 'ps-dim', style: { marginTop: '6px' } }, '🖼 이 봇은 NAI로 그려요') : '',
+      !imgReady() ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podSheet(() => status()) }, '🎨 공방 연결하기')) : '',
+      !isNaiBot() && state.settings.podUrl && cloud.configured(state.settings) ? h('div', { class: 'ps-btns', style: { marginTop: '8px' } }, h('button', { class: 'btn small', onclick: () => podPower(() => status()) }, '⚡ 공방 켜기·끄기')) : '',
       good.length && good[0][0].caption ? h('p', { class: 'ps-cap' }, good[0][0].caption) : '',
       good.length > 1 ? h('div', { class: 'ps-thumbs' }, good.slice(1).map(([x, u]) => { const im = h('img', { src: illSmallHit(x, 300) || SMALL_BLANK, title: x.caption || '', onclick: () => illustSheet(x) }); if (im.src === SMALL_BLANK) illSmall(x, 300, (v) => { im.src = v || u; }); return im; })) : '',
       h('h3', {}, '📍 지금 상황'),
@@ -4947,7 +4948,7 @@ async function playScreen(p, fresh) {
   const illN = () => Math.min(6, Math.max(1, Number(p.opts.illustCount || state.settings.illustCount) || 3));
   const setIllN = async (n) => { p.opts.illustCount = Math.min(6, Math.max(1, n)); state.settings.illustCount = p.opts.illustCount; saveSettings(); await playSave(p); };
   const illQuick = () => {
-    if (!state.settings.podUrl) return illustrate();
+    if (!imgReady()) return illustrate();
     const num = h('b', { class: 'ill-n' }, `${illN()}장`);
     const step = (d) => async () => { await setIllN(illN() + d); num.textContent = `${illN()}장`; };
     const auto = h('input', { type: 'checkbox', checked: p.opts.illust !== 'off', onchange: async (e) => { p.opts.illust = e.target.checked ? 'auto' : 'off'; await playSave(p); } });
@@ -5058,7 +5059,7 @@ async function playScreen(p, fresh) {
         d.face = ''; d.body = '';
         await playSave(p);
       }
-      if (!state.settings.podUrl) { d.state = 'noimg'; ping(); await playSave(p); return; }
+      if (!imgReady()) { d.state = 'noimg'; ping(); await playSave(p); return; }
       d.seed = Number.isInteger(d.seed) ? d.seed : Math.floor(Math.random() * 2 ** 30);
       const save = async (blob) => {
         const id = 'dex-' + crypto.randomUUID();
@@ -5627,7 +5628,7 @@ async function playScreen(p, fresh) {
     if (a.img) return ageBlob(a.img).then((blob) => (blob ? { id: a.img, blob } : null));
     const key = who.name + '|' + (a.label || '') + '|' + a.tags;
     if (agePending.has(key)) return agePending.get(key);
-    if (!state.settings.podUrl || Date.now() - (ageFail.get(key) || 0) < 120000) return Promise.resolve(null);
+    if (!imgReady() || Date.now() - (ageFail.get(key) || 0) < 120000) return Promise.resolve(null);
     const job = (async () => {
       try {
         plog(`🌱 ${who.name}${a.label ? ` (${a.label})` : ''}의 새 모습을 그리는 중`); status();
@@ -5671,7 +5672,7 @@ async function playScreen(p, fresh) {
   };
   // 기록이 끝난 뒤: 새 시기가 생긴 인물이 있으면 미리 그려 둬요 (삽화를 꺼 뒀으면 안 그려요)
   const agesAfterRecord = () => {
-    if (p.opts.illust === 'off' || !state.settings.podUrl) return;
+    if (p.opts.illust === 'off' || !imgReady()) return;
     for (const [name, lk] of Object.entries(p.mem.looks || {})) {
       if (!lk || !lk.age || !lk.age.tags || lk.age.img) continue;
       const t = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
@@ -5904,7 +5905,7 @@ async function playScreen(p, fresh) {
     if (fxLive) { fxLive.done = true; try { cutIns(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); battleFx(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); await playSave(p); } catch (e) { console.warn('컷인 실패', e); } }
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
-    if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) { const pr = illustrate(mm.length - 1, true); auto.ill = pr; Promise.resolve(pr).catch(() => {}).finally(() => { if (auto.ill === pr) auto.ill = null; }); }
+    if (p.opts.illust !== 'off' && imgReady() && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) { const pr = illustrate(mm.length - 1, true); auto.ill = pr; Promise.resolve(pr).catch(() => {}).finally(() => { if (auto.ill === pr) auto.ill = null; }); }
     if (auto.on && !failed) { const li = E.messages().length - 1; // 🤖 자율주행 중 ⚠️ 경고가 뜨면 사람이 없으니 한 번은 알아서 다시 써요 (또 뜨면 경고를 남긴 채 이어가요)
       if ((p.warns || []).some((w) => w.at === li && !w.ok) && auto.rr !== li) { auto.rr = li; plog('🤖 ⚠️ 경고가 떠서 이 답을 한 번 다시 써요'); return reroll(); } }
     if (auto.on) { if (failed) autoStop('답을 못 받아서 멈췄어요: ' + failed); else autoNext(); }
@@ -7022,7 +7023,7 @@ ${out.join('\n')}
   };
   const duelDraw = async (d, want) => {
     await podPull(!state.settings.podUrl);
-    if (!state.settings.podUrl || !want) return;
+    if (!imgReady() || !want) return;
     const cast = [d.a, d.b].map((n) => ({ name: n, t: personLore(n) }));
     const xs = Array.from({ length: want }, () => ({ id: crypto.randomUUID(), at: -100, duel: d.id, state: 'wait', caption: '', who: '', t0: Date.now(), step: 0, stage: '어떤 순간을 그릴지 고르는 중' }));
     d.ill = [...(d.ill || []).filter((x) => x.state === 'done'), ...xs];
@@ -7059,7 +7060,7 @@ ${out.join('\n')}
     const again = h('button', { class: 'btn small ai' }, '↻ 다시 붙이기');
     const c = sheet(`⚔️ ${d.title}`, area,
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', marginTop: '12px' } }, again,
-        state.settings.podUrl && !(d.ill || []).some((y) => y.state === 'wait') ? h('button', { class: 'btn small', onclick: () => { duelDraw(d, Math.min(3, illN())); setTimeout(() => { lastSig = ''; paint(); }, 300); } }, '🎨 삽화 더 그리기') : '',
+        imgReady() && !(d.ill || []).some((y) => y.state === 'wait') ? h('button', { class: 'btn small', onclick: () => { duelDraw(d, Math.min(3, illN())); setTimeout(() => { lastSig = ''; paint(); }, 300); } }, '🎨 삽화 더 그리기') : '',
         h('button', { class: 'btn small', title: '이 결과를 실제 이야기에서 일어난 일로 만들어요', onclick: () => { if (busyNow) return toast('답을 쓰는 중이에요. 끝나면 해 주세요'); alive = false; c(); document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); run(`🎬 지금 ${d.a}${josa(d.a) === '이' ? '과' : '와'} ${d.b}${josa(d.b)} 맞붙는다${d.place ? ` (${d.place})` : ''}. 방식: ${d.rule}. 결과는 이렇게 된다: ${d.winner}${d.result ? ' — ' + d.result : ''}`); } }, '🎬 이야기에 일어난 일로 넣기'),
         h('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(`${d.title}\n\n${d.text}\n\n🏆 ${d.winner} — ${d.result}`).then(() => toast('복사했어요'), () => toast('복사를 못 했어요')); } }, '📋 복사'),
         h('button', { class: 'btn small danger', onclick: async () => { if (!confirm('이 대결을 지울까요?')) return; alive = false; for (const x of d.ill || []) { if (x.state === 'wait') await cancelIll(x, true); else db.setKv(illKey(x), null); } p.duels = (p.duels || []).filter((y) => y !== d); await playSave(p); c(); } }, '지우기')),
@@ -7090,7 +7091,7 @@ ${out.join('\n')}
     paintRule();
     const place = h('input', { style: { width: '100%' }, placeholder: '어디서? 비워 두면 어울리는 곳으로 (예: 무너진 지하철역)', value: pre.place || '' });
     const nowChk = h('input', { type: 'checkbox', checked: pre.now !== false });
-    const illChk = h('input', { type: 'checkbox', checked: !!state.settings.podUrl && p.opts.illust !== 'off' });
+    const illChk = h('input', { type: 'checkbox', checked: imgReady() && p.opts.illust !== 'off' });
     const go = h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' } }, '⚔️ 붙여 보기');
     const past = (p.duels || []).slice(0, 10);
     const c = sheet('⚔️ 대결 시뮬레이션',
@@ -7101,7 +7102,7 @@ ${out.join('\n')}
       h('details', { class: 'duel-more' }, h('summary', {}, '더 정하기'),
         h('label', { class: 'chk' }, nowChk, ' 이야기 속 지금 상태로 (부상·변신·지친 정도 반영)'),
         h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', marginTop: '6px' } }, h('span', {}, '승자'), pickSel)),
-      state.settings.podUrl ? h('label', { class: 'chk', style: { marginTop: '8px' } }, illChk, ` 삽화도 그리기 (${Math.min(3, illN())}장)`) : '',
+      imgReady() ? h('label', { class: 'chk', style: { marginTop: '8px' } }, illChk, ` 삽화도 그리기 (${Math.min(3, illN())}장)`) : '',
       go,
       past.length ? h('div', {}, h('h3', { class: 'pov-h' }, '지난 대결'), h('div', { class: 'duel-past' }, past.map((d) => h('button', { onclick: () => { c(); duelView(d); } }, h('b', {}, d.title), h('small', {}, `${d.a} vs ${d.b} · 🏆 ${d.winner || '?'}`))))) : '');
     go.onclick = async () => {
@@ -9395,9 +9396,12 @@ function tokenSheet() {
 }
 
 // ---------- 🎨 새로 생기면 공방에서 그림 자동 ----------
-const autoDrawOn = () => !!state.settings.autoDraw && !!state.settings.podUrl;
+// 그림을 그릴 수 있는 상태인가: 런팟 공방 주소가 있거나, 이 봇이 NAI 엔진이고 토큰이 있을 때
+const isNaiBot = (b) => gb.forBot(state.settings, b || state.bot).imageEngine === 'nai';
+const imgReady = (b) => !!state.settings.podUrl || isNaiBot(b);
+const autoDrawOn = (b) => !!state.settings.autoDraw && imgReady(b);
 async function autoDrawItem(b, it, extra = {}) {
-  if (!autoDrawOn() && !(extra.force && state.settings.podUrl)) return;
+  if (!autoDrawOn(b) && !(extra.force && imgReady(b))) return;
   const prevLook = it.look;
   try {
     if (extra.replaceAll) it.look = null; // 태그를 설명에 맞게 새로 뽑아요 (실패하면 옛 태그로 돌려놔요)
