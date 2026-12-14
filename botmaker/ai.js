@@ -707,16 +707,17 @@ export const PLAY_SIM_PROMPT = `너는 살아 있는 세계를 굴리는 시뮬�
 
 // 🎞 장면 종류별 구도 사전: 삽화 감독이 core를 고른 뒤 종류에 맞는 구도·배치·피할 태그를 골라 쓰게 해요 (실제 사고에서 모았어요)
 export const ILLUST_COMPOSE_DICT = `[장면 종류별 구도 사전 — core의 종류를 하나 고르고 그 줄을 따라. 인물 태그보다 핵심 대상 태그를 앞에 써]
-- 몸싸움·전투: 두 사람이 서로 보이게 medium shot 또는 wide shot, dynamic angle, 한 사람에 무기 하나. 핵심 동작(베기·막기)이 화면 가운데. 피할 것: close-up on face, 무기 이름만 많이 나열.
+- 몸싸움·전투: 두 사람이 서로 보이게 medium shot 또는 wide shot, dynamic angle, 한 사람에 무기 하나. 핵심 동작(베기·막기)이 화면 가운데. 공격하는 쪽의 outfit에는 동작을 꼭 명시("lunging forward, sword raised, mid-swing" 등): 안 쓰면 서서 바라보는 구도가 나와. 괴물과의 근접전도 같음: 괴물은 크게 low angle, 인물은 달려들거나 막는 자세. 피할 것: close-up on face, 무기 이름만 많이 나열.
 - 변신·각성·능력 발동: 인물 상반신~전신 + 변한 부분(팔·눈·피부)이 화면 가운데에 큼, 효과(빛·재·불꽃) 태그에 가중치 1.3, low angle. 피할 것: 평소 옷과 변신 모습 태그를 섞기.
 - 다침·상처·치료: 상처 부위 close-up 또는 medium shot, 부위가 화면 가운데(예: "bandaged arm, blood on sleeve"). 얼굴이 핵심이 아니면 얼굴을 크게 잡지 마. 피할 것: 전신 서 있는 정면 구도.
 - 물림·찔림·붙잡힘(닿는 순간): 두 대상이 겹쳐 닿는 모습을 한 태그로(예: "jaws clamped on forearm"), 닿은 부위가 화면 가운데, from side, medium shot. 피할 것: fighting, punching, brawl, 서로 떨어진 구도.
 - 괴물·적 등장(땅·벽·하늘에서 나옴): 괴물과 나오는 구멍·틈을 한 태그로 가중치 1.4, 화면 앞쪽 가운데에 크게, low angle 또는 wide shot. 인물은 작게 뒤쪽(far back, small figure)이나 빼기(no humans). 피할 것: 괴물 부분 이름(legs, arms)만 쓰기(옆 인물에 붙음), 인물 외형 태그를 길게 쓰기(인물이 화면을 차지함).
 - 발밑·바닥·아래에서 일어나는 일(맨홀 위에 섬, 바닥에서 솟음): full body, from above, high angle, looking down, 발과 바닥이 프레임 안에, size landscape. 피할 것: cowboy shot, upper body, portrait.
 - 지형·구조물(맨홀·균열·문·창·계단): 그 구조물이 화면 가운데에 크고 또렷하게, 인물은 곁에 작게. 균열·틈은 "(tall vertical black crack in the night sky:1.3)"처럼 모양·색·위치까지. 피할 것: 뜻 흐린 낱말만(void, portal, abyss, frame).
+- 바라봄·목격(창밖·하늘·먼 곳의 불길하거나 놀라운 것을 인물이 본다. "바라본다·내려다본다·올려다본다·목격한다"): 대상이 주인공이야. 인물은 over shoulder 또는 from behind 로 어깨·뒷모습 실루엣(silhouette)으로 프레임 한쪽 아래에 두고, 대상(균열·괴물·불·도시)은 화면의 반 이상을 차지하게 압도적으로 크게(wide shot, low angle 또는 from behind, "(huge … filling the sky:1.3)"). 빛은 대상 쪽에서 쏟아져 인물 윤곽을 비추게(backlighting, rim light, light streaming through the window, long shadow on the floor). 실내 어둠 vs 대상의 색 대비(어두운 방 / 불길한 붉은·보라·청백 빛). 인물 표정은 안 보여도 돼(뒷모습이 더 강함); 손이 창틀·난간을 잡거나 숨죽인 자세(gripping the windowsill, frozen)를 하나 넣어. 둘 이상이면 나란히 뒤에서(from behind, standing side by side). 피할 것: 인물 얼굴 close-up, 대상을 작게/구석에, 정면 서 있기, 대상 없는 평평한 방 안.
 - 둘이 대화·대치: 두 사람이 서로 마주 보게 medium shot, 둘 다 얼굴이 보이게(both faces visible), 한 명씩 왼쪽·오른쪽 위치. 피할 것: 한 명만 크게(다른 사람이 빠짐).
 - 군중·회의·부대: wide shot, from above 또는 low angle, 중심 인물 한 명만 앞쪽에 뚜렷이, 나머지는 crowd 로 뭉뚱그려 작게. 피할 것: 개별 얼굴 여러 개 묘사(얼굴이 섞임).
-- 쫓김·도주·낙하: 동작선(motion blur, speed lines), 인물 전신, 뒤나 위에서 쫓는 대상이 보이게 over shoulder. 피할 것: close-up on face만.
+- 쫓김·도주·낙하(괴물을 피해 도망친다): 두 가지 중 하나. ①뒤에서 본 추격: 인물은 앞쪽에서 달리는 전신(running, full body, leaning forward, looking back over shoulder, wide eyes, hair and clothes blowing), 쫓는 괴물은 뒤쪽에 인물보다 훨씬 크게(towering, looming, filling the background), low angle + wide shot, motion blur, speed lines, dust and debris flying, 인물 쪽에 rim light·괴물은 어둡고 큰 실루엣. ②정면 추격: 인물이 카메라 쪽으로 달려오고(running toward the viewer, dynamic foreshortening) 괴물은 멀리 커다랗게 뒤따름. 달리는 인물의 outfit에는 반드시 "sprinting, running, legs mid-stride, arms pumping, leaning forward"를 써(안 쓰면 그냥 걸어가는 뒷모습이 나와). 사람과 괴물은 "a wide gap between them, separate creatures"(몸이 안 섞이게), 인물 하나·괴물 하나만. 길(복도·골목·계단·황무지)이 깊게 뻗는 원근(vanishing point, leading lines)으로 속도감. 피할 것: 서 있거나 걷는 자세, 두 존재가 같은 크기로 나란히, close-up on face만, 괴물이 작거나 잘 안 보임.
 - 쓰러짐·구조·부축: 쓰러진 사람이 화면 가운데에 누운 모습(lying on the ground), 돕는 사람은 곁에 무릎 꿇기. from above 허용. 피할 것: 서 있는 구도.
 - 표정·감정·말(대사 중심): face close-up 또는 bust shot, 표정 태그 구체적으로(clenched teeth, tearful eyes), 배경은 흐리게. 피할 것: 전신 wide.
 - 추모·식사·일상·휴식: medium shot, 차분한 구도, 소품(음식·꽃·손에 든 것)이 화면 가운데 아래에 또렷하게, 부드러운 조명. 피할 것: 역동 각도, motion blur.
@@ -724,6 +725,16 @@ export const ILLUST_COMPOSE_DICT = `[장면 종류별 구도 사전 — core의 
 - 사물·단서(손에 든 물건, 발견한 것): 그 물건 close-up이 화면 가운데에 크게, 손·인물은 일부만(hand holding, out of focus). 피할 것: 인물 얼굴을 크게.
 - 동물·포획·구조(고양이·개를 틀·케이지에 넣음, 안아 듦, 쓰다듬음): 동물이 화면 가운데에 크고 또렷하게(medium shot 또는 close-up, "animal focus"), 틀·케이지·상자는 "그 동물이 안에 있는" 사물로 한 태그에(예: "(tabby cat inside a wire animal trap cage:1.4), metal mesh box with carry handles on top"), 사람은 손·팔만("hands gripping the handles, out of frame") 또는 멀리 작게. 피할 것: 사람을 중앙에 두고 동물을 구석에 작게 두기, 사람이 케이지 안에 들어간 모습.
 - 성적·선정적인 장면은 그리지 않아. 그런 장면이면 옷을 입은 분위기·표정 중심의 평범한 구도로 바꿔.`;
+
+// 🎬 연출 5요소: 구도 사전에 더해, 모든 그림이 밋밋하지 않게 카메라·빛·색·크기감·몸짓을 하나씩 일부러 고르게 해요
+export const ILLUST_DIRECTION = `[연출 5요소 — scene 태그를 쓰기 전에 아래 다섯 개를 각각 하나씩 골라서 태그에 넣어. 평평한 정면·반신·밝은 방은 기본값이 아니라 "일부러 고른 경우"에만 써]
+1) 카메라: 장면의 힘에 맞춰. 위압·거대함·각성=low angle / 고립·무력·내려다봄=high angle / 불안·공포=dutch angle, tilted frame / 긴장·대치=over shoulder, close-up on eyes / 스케일·풍경=wide shot, extreme wide shot / 소품·단서=close-up. 정면 eye level 반신(cowboy shot)은 대화·일상일 때만.
+2) 빛: 시간·장소의 빛을 구체적으로 한 방향으로(backlighting, rim light, window light streaming in, moonlight, neon glow, candlelight, god rays, lens flare). 어두운 장면은 dramatic lighting, high contrast, deep shadows. 밝은 일상은 soft sunlight, warm light. "빛이 어디서 와서 인물 어디를 비추는가"를 한 번 써.
+3) 색 분위기: 감정 하나에 색 두 개로. 공포·불길=black and deep red / 슬픔·고요=desaturated blue, grey / 각성·마법=glowing cyan·gold on dark / 평온·일상=warm orange, pastel / 긴장=cold teal vs warm orange 대비. 색 태그를 배경·빛 쪽에 넣어(인물 머리·옷 색과 섞이지 않게).
+4) 크기감·깊이: 앞(foreground 소품·실루엣) – 가운데(인물) – 뒤(background 큰 대상·풍경)를 나눠 겹쳐. depth of field, foreground blur, atmospheric perspective, small figure vs huge background 중 하나. 핵심이 크고 인물이 작을수록 이야기가 커 보여.
+5) 몸짓·시선: 서 있는 기본 자세 금지. 그 순간의 동작 하나(reaching, gripping, leaning forward, looking over shoulder, flinching, clenched fists, wind blowing hair and clothes, motion blur)와 시선 방향(looking at 대상). 두 사람이면 서로 다른 몸짓(한쪽은 앞으로, 한쪽은 물러남).
+- 여러 장을 그리거나 "최근 그림의 구도"가 주어지면 카메라·거리·빛이 서로 달라야 해(같은 shot 이름·같은 angle을 또 쓰지 마).
+- 이 요소는 core·subject·사람 수·위의 규칙을 바꾸지 마. 위 사전의 "피할 것"과 부딪히면 사전이 먼저야. 성적으로 읽힐 수 있는 구도는 쓰지 마.`;
 
 // ⚠️ 자주 틀리는 그림 패턴 (실제 플레이에서 모은 사고 목록) — 연출 감독이 그리기 전에 하나씩 확인해요
 export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내기 전에 하나씩 확인해]
@@ -781,6 +792,7 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - 글에 인물의 동작·상태가 핵심(무릎 꿇고 토함, 쓰러짐, 방독면 벗음)이면 그 인물을 who로 하고 그 동작을 outfit에 써. 인물이 목록에 있으면 who를 비우지 마. 핵심 대상이 별도로 있으면 focus에 쓰고 인물 가까이(앞·옆)에 배치해.
 - 구도 고르기(core를 가장 크고 또렷하게 보여 주는 쪽): ①핵심이 몸의 한 부분(팔을 물림, 손에 든 것, 상처)이면 그 부분이 화면 가운데 오게 가까이(close-up on arm, from side, medium shot)와 닿는 모습 그대로(예: "monster biting his arm, teeth sunk into puffer jacket sleeve, jaws clamped on forearm")를 써. "fighting, punching, brawl" 같은 싸움 태그는 쓰지 마: 닿고 무는 장면이 몸싸움으로 바뀐다(실제 사고). ②핵심이 발밑·바닥·아래(맨홀 위에 올라섬, 발밑에서 올라옴)이면 발과 바닥이 프레임 안에 다 들어오게 full body, from above, high angle, looking down 으로 쓰고 size는 "landscape"로 해. cowboy shot·upper body·face close-up과 같이 쓰면 발밑이 잘려 나간다(실제 사고). 발밑 대상은 "(그 대상:1.3), under his feet, at the bottom center"처럼 위치까지 써. ③핵심이 먼 풍경·큰 괴물이면 wide shot, 인물은 작게. ④핵심이 표정·말이면 face close-up이어도 돼.
 ${ILLUST_COMPOSE_DICT}
+${ILLUST_DIRECTION}
 ${ILLUST_PITFALLS}
 - 인물 목록의 "스킬 이펙트"는 그 인물이 장면 글에서 그 스킬(또는 같은 힘)을 **실제로 쓰는 순간**에만, 그 인물의 outfit(여럿이면 composition)에 짧은 영어 이펙트 태그 1~3개로 넣어. 이펙트는 몸·무기 둘레에 덧붙는 효과일 뿐이야: core·subject·focus·구도·사람 수를 바꾸지 말고, 이펙트 때문에 새 인물·괴물·사물을 만들지 마. 숙련 단계가 초급이면 작고 희미하게(faint, small), 달인·정점이면 크고 선명하게 — 목록에 적힌 태그를 그대로 쓰면 돼. 스킬을 안 쓰는 장면(대화·휴식)에는 넣지 마.
 - 마지막에 스스로 점검: 내가 쓴 태그만 읽으면 core 한 문장이 그려지는가(대상·그 위치·개수·누가 무엇을 하는가가 모두 태그에 있는가)? 빠진 게 있으면 고쳐서 내보내. 점검 결과는 "check"에 한국어 한 줄로(예: "다리·맨홀 구멍 위치·인물 작게 모두 태그에 있음").
