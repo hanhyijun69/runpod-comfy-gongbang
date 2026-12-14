@@ -66,11 +66,21 @@ function splitCount(tags) {
 }
 const genderWord = (count) => { const j = count.join(' ').toLowerCase(); return /girl/.test(j) ? 'girl' : /boy/.test(j) ? 'boy' : ''; };
 
+// 얼굴·머리·눈·피부 같은 '그 사람이라는 표시' 태그를 앞으로 모으고, 머리색·눈색·피부 태그는 약하게 힘을 줘서(1.15) 장면이 바뀌어도 덜 변하게 해요.
+// 이미 ::가중치:: 가 있는 태그는 그대로 둬요. 나머지(체형·표정 등)는 원래 순서 그대로 뒤에 붙어요.
+const IDENT = /\b(hair|eyes?|skin|ears?|freckles|mole|scar|glasses|heterochromia|beard|mustache|horns?|wings?|halo)\b/i;
+const IDENT_STRONG = /^(?!.*(?:ponytail|braid|bun|bangs|ahoge|hair over|hair ornament|hairpin|hairclip|hair tied|tied|scar|mole|glasses|wings|halo|horns)).*\b(hair|eyes?|skin)\b/i;
+export function identityFirst(tags) {
+  const id = []; const rest = [];
+  for (const t of tags) (IDENT.test(t) ? id : rest).push(t);
+  const w = id.map((t) => (/::/.test(t) || !IDENT_STRONG.test(t) || /\b(and|with|in)\b/.test(t) ? t : `1.15::${t}::`));
+  return [...w, ...rest];
+}
 // chars: [{appearance, outfit}] , scene: 장면 태그, style: 그림체 태그
 export function buildPrompt({ chars = [], scene = '', style = '', quality = '', neg = '', negative = '' }) {
   const parts = chars.map((c) => {
     const { count, rest } = splitCount(toNaiTags(c.appearance));
-    return { count, caption: [genderWord(count), ...rest, toNaiTags(c.outfit)].filter(Boolean).join(', ') };
+    return { count, caption: [genderWord(count), ...identityFirst(rest), toNaiTags(c.outfit)].filter(Boolean).join(', ') };
   });
   const tally = { girl: 0, boy: 0, other: 0 };
   for (const p of parts) tally[genderWord(p.count) || 'other']++;
