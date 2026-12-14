@@ -42,7 +42,8 @@ export async function health(s) { return json(s, '/api/dusk/health'); }
 // look: {appearance: "태그, 태그", outfits: [{name, tags}]}
 // seed: 얼굴 고정 시드(⭐ 고른 그림의 시드). 없으면 장면마다 새 시드를 정해서 보내고, 결과에 그 시드가 남아요.
 // 봇마다 그림 엔진이 달라요: bot.imageEngine === 'nai' 이면 NAI로 (토큰·모델은 설정에서)
-export const forBot = (s, b) => (b && b.imageEngine === 'nai' && nai.hasToken(s) ? { ...s, imageEngine: 'nai' } : s);
+// NAI 봇이면 토큰이 없어도 NAI 경로로 보내요 (토큰이 없으면 NAI가 "토큰을 넣어 주세요"라고 알려 줘요). 예전엔 토큰이 없으면 조용히 런팟 공방으로 갔어요.
+export const forBot = (s, b) => (b && b.imageEngine === 'nai' ? { ...s, imageEngine: 'nai' } : s);
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 // reference: 같은 얼굴로 그릴 때 참조할 그림(Blob). 공방이 이 그림을 보고 얼굴·머리·옷을 맞춰 그려요(시드보다 훨씬 잘 맞아요).
 async function refPayload(blob) {
