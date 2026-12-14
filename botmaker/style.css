@@ -1237,3 +1237,5 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .mg-conf b { color: #b4232a; }
 .mg-no { margin-top: 8px; font-size: 13px; }
 .mg-log.undone { opacity: .6; }
+.warn-note { display: flex; gap: 6px; margin-top: 6px; } .warn-note[hidden] { display: none; }
+.warnbar .warn-note input { flex: 1; min-width: 0; background: #0006; color: inherit; border: 1px solid #fff3; border-radius: 8px; padding: 6px 8px; font-size: 14px; }

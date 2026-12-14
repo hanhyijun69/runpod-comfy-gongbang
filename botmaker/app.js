@@ -3230,6 +3230,8 @@ function scheduleOf(b) {
 }
 const FLASH_RE = /회상|기억|떠올|예전|그날|그때|전에|이었|였던|했던|꿈|과거|옛/;
 // 실종자가 다시 나오는 '찾은 장면'에 흔히 나오는 말 (답 전체에서 찾아요)
+const KIN_AFTER = /^\s*(?:씨\s*)?(?:의\s*)?(?:마누라|아내|와이프|남편|신랑|부인|집사람|아들|딸|자식|애들|엄마|아빠|어머니|아버지|어머님|아버님|가족|식구|유족|동생|형님|누나|오빠|언니|조카|손자|손녀|할머니|할아버지|댁|네\s*(?:집|가족|식구|애|아이)|친구|동료|딸내미|아들내미)/;
+const GENERIC_NAME = /^[가-힣]{1,2}\s*(씨|군|양|님|형|누나|언니|오빠|선배|후배|아저씨|아줌마|아주머니|할머니|할아버지|할매|할배|영감|노인|사장|사장님|반장|팀장|과장|부장|실장|소장|순경|경장|경사|경위|형사|대원|병장|상병|일병|이병|하사|중사|상사|소위|중위|대위|소령|중령|대령|기사|선생|선생님|교수|박사|원장|씨네|씨 아저씨|씨 할머니)$/;
 const FOUND_RE = /찾았|찾아냈|찾아 ?냈|발견|살아\s*(?:있|돌아|서|남)|무사|생존|생환|귀환|구조|구출|돌아왔|돌아온|나타났|재회|갇혀\s*있었|끌어안|부둥켜|명단|기적|어디\s*(?:있었|갔었)/;
 // ⚰️ 지금 죽었거나 실종된 사람: 인물 근황의 상태 + '죽음' 사실. 사실 문장에서 목적어·곁사람(유하린을 감싸다…)으로만 나온 이름은 빼고,
 // 그 뒤 근황이 살아 있는 상태로 다시 적힌 사람(찾음·되살아남)도 빼요
@@ -3802,7 +3804,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const ws = (p.warns || []).filter((w) => w && w.at >= from && w.at < to); if (!ws.length) return '';
       const bad = ws.filter((w) => !w.ok), okd = ws.filter((w) => w.ok);
       return [bad.length && `⚠️ 주의: 새 대화의 답 중에 앱이 "기억과 어긋난다"고 경고했는데 작가가 그대로 둔 것이 있어. 실수로 쓰인 내용일 수 있으니, 그 어긋난 부분은 사실로 기록하지 마(죽었거나 실종된 사람을 살아 있거나 찾은 걸로 적지 말고, 확정된 사실을 뒤집거나 factsDone에 넣지 말고, 아직 올 날이 아닌 일을 일어난 걸로 적지 마). 그 답의 나머지는 평소처럼 기록해.\n${bad.map((w) => `- ${w.why}`).join('\n')}`,
-        okd.length && `작가가 "의도한 장면"이라고 확인한 것(이건 실제로 일어난 일이니 기록을 맞춰 고쳐. 실종자를 찾았거나 죽은 줄 알았던 사람이 살아 있으면 factsDone how "찾음"):\n${okd.map((w) => `- ${w.why}`).join('\n')}`].filter(Boolean).join('\n\n'); })(),
+        okd.length && `작가가 "의도한 장면"이라고 확인한 것(이건 실제로 일어난 일이니 기록을 맞춰 고쳐. 실종자를 찾았거나 죽은 줄 알았던 사람이 살아 있으면 factsDone how "찾음"):\n${okd.map((w) => `- ${w.why}${w.note ? ` (작가 메모: ${w.note})` : ''}`).join('\n')}`].filter(Boolean).join('\n\n'); })(),
     `새 대화(이걸 기록해):\n${cut(chunk, 24000)}`,
   ].filter(Boolean).join('\n\n');
   const j = await ai.chatJson(state.settings, ai.PLAY_RECORD_SYSTEM, prompt, { maxTokens: 6000 });
@@ -5143,7 +5145,10 @@ async function playScreen(p, fresh) {
           h('small', {}, '다시 쓰지 않으면 이 답은 옛 기억으로 꺼내지 않고, 어긋난 부분은 기록하지 않아요'),
           h('div', { class: 'row', style: { gap: '6px', marginTop: '4px' } },
             idx === msgs.length - 1 ? h('button', { class: 'gsw', onclick: () => reroll() }, '↻ 다시 쓰기') : '',
-            h('button', { class: 'gsw', onclick: async () => { for (const w of open) w.ok = true; plog('✓ 의도한 장면으로 뒀어요 — 기록이 이걸 사실로 받아들여요'); await recQ; if (p.mem.recordedTo > idx) { await rewindMem(idx); applyMem(); recordUpTo(E.messages().length); } await persist(); draw(); } }, '✓ 의도한 장면이에요')))
+            h('button', { class: 'gsw', onclick: async () => { for (const w of open) w.ok = true; plog('✓ 의도한 장면으로 뒀어요 — 기록이 이걸 사실로 받아들여요'); await recQ; if (p.mem.recordedTo > idx) { await rewindMem(idx); applyMem(); recordUpTo(E.messages().length); } await persist(); draw(); } }, '✓ 의도한 장면이에요'),
+            h('button', { class: 'gsw', onclick: (e) => { const box = e.currentTarget.closest('.warnbar').querySelector('.warn-note'); box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); } }, '✏️ 한마디 적기')),
+          h('div', { class: 'warn-note', hidden: true }, h('input', { placeholder: open.some((w) => w.kind === 'dead') ? '예) 정 씨는 구조돼서 돌아옴 / 다른 정 씨야' : '예) 회상 장면이야 / 날짜는 맞아', onkeydown: (e) => { if (e.key === 'Enter') e.currentTarget.nextSibling.click(); } }),
+            h('button', { class: 'gsw', onclick: async (e) => { const t = e.currentTarget.previousSibling.value.trim(); if (!t) return; await warnNote(idx, open, t); } }, '기억에 넣기')))
           : h('div', { class: 'warnbar ok' }, h('small', {}, '✓ 의도한 장면으로 둔 답 (기억과 달라도 이걸 따라요)'))); } }
       { const pvs = (p.povs || []).filter((v) => v.at === idx); if (pvs.length && !pending) rest.push(h('div', { class: 'povs' }, pvs.map((v) => h('button', { class: 'gsw', title: '이 장면을 이 인물의 눈으로', onclick: () => povView(v) }, `👁 ${v.who}의 시점`)))); }
       placeIll(body, done);
@@ -6199,6 +6204,25 @@ async function playScreen(p, fresh) {
   };
   const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자율주행 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자율주행'; bt.classList.toggle('primary', auto.on); };
   // ⚠️ 경고를 답에 붙여 둬요. 다시 쓰지 않고 넘어가면 그 답은 옛 기억으로 꺼내지 않고, 기록할 때도 어긋난 부분을 사실로 적지 않아요
+  // ✏️ 경고에 한마디: "정 씨는 구조돼서 돌아옴" / "다른 정 씨야" → 기억에 [정정]으로 넣고, 이 답은 의도한 장면으로 받아요
+  const warnNote = async (idx, ws, note) => {
+    await recQ;
+    const names = [...new Set(ws.flatMap((w) => w.names || []))];
+    for (const w of ws) { w.ok = true; w.note = note.slice(0, 120); }
+    const found = FOUND_RE.test(note) && !/다른|딴|아니/.test(note);
+    for (const n of names) {
+      addFact({ name: n, keys: [n], line: note }, '[정정]');
+      if (found) { // 돌아왔다고 적었으면 실종·사망 기록을 '찾음'으로 바꿔요
+        const c = (p.mem.cast || {})[n]; if (c && GONE_RE.test(String(c.state || ''))) c.state = '돌아옴';
+        for (const f of (p.mem.facts || []).filter((f) => f.kind === 'death' && (f.who || []).includes(n))) Object.assign(f, { kind: 'change', text: `${f.text} → ${note}`.slice(0, 120) });
+      }
+    }
+    (p.mem.facts ||= []).push({ id: crypto.randomUUID(), kind: 'rule', text: `[작가 메모] ${note}`.slice(0, 120), who: names.slice(0, 4), at: idx, when: p.mem.when || '', src: 'user' });
+    plog(`✏️ 기억에 넣었어요: ${note}`);
+    if (p.mem.recordedTo > idx) { await rewindMem(idx); for (const n of names) addFact({ name: n, keys: [n], line: note }, '[정정]'); applyMem(); recordUpTo(E.messages().length); }
+    applyMem(); await persist(); draw();
+    toast('✏️ 기억에 넣었어요. 다음 답부터 이걸 따라요', 4000);
+  };
   const addWarn = (at, kind, names, why, msg) => { p.warns ||= []; const w = p.warns.find((x) => x.at === at && x.kind === kind); if (w) Object.assign(w, { names, why, msg, ok: false }); else p.warns.push({ at, kind, names, why, msg, ok: false }); if (p.warns.length > 200) p.warns.splice(0, p.warns.length - 200); persist(); draw(); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
@@ -6212,10 +6236,12 @@ async function playScreen(p, fresh) {
     for (const name of deadNames) {
       if (name.length < 2) continue;
       const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
-      const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2))];
+      // '정 씨'·'김 반장'처럼 성 + 호칭만인 이름은 같은 성의 다른 사람일 때가 많아서 경고에 쓰지 않아요
+      const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2 && !GENERIC_NAME.test(k)))];
+      if (!names.length) continue;
       if (names.some((nm) => prevU.includes(nm))) continue; // 내가 직접 그 사람을 불러낸 장면이면 의도한 거예요
       let bad = false;
-      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
+      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (at > 0 && /[가-힣]/.test(clean[at - 1])) continue; /* 더 긴 이름의 일부(박정훈 속 정훈)는 빼요 */ if (KIN_AFTER.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '정씨 마누라'·'민규 어머니'처럼 가족을 가리키면 본인이 아니에요 */ if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
       // 실종자가 다시 나오는 건 대개 '찾은 장면'이에요: 답 어디에든 찾음·재회·갇혀 있었음 같은 말이 있으면 경고하지 않아요
       if (bad && missOnlyN(name) && FOUND_RE.test(clean)) { plog(`🔎 실종으로 적힌 ${name}이(가) 다시 나왔어요. 찾은 장면으로 보고 기록할게요`); bad = false; }
       if (bad) hits.push(name);
