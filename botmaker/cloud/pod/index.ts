@@ -41,6 +41,7 @@ const brief = (p) => ({ id: p.id, name: p.name, status: p.status, gpu: (p.gpu &&
 export function createBody(tpl, gpuId, name, conf = CONF) {
   const f = conf.fallback;
   const env = { ...f.env, ...((tpl && tpl.env) || {}) };
+  env.IDLE_STOP_MINUTES = f.env.IDLE_STOP_MINUTES; // 옛 팟 값(20 등)을 따라 하지 않고 항상 기본값(30분)
   env.GONGBANG_PASSWORD = PASSWORD_SECRET; // 옛 팟엔 비밀번호가 그대로 적혀 있기도 해요 → 늘 런팟 비밀(secret)로
   delete env.PUBLIC_KEY;
   return {
