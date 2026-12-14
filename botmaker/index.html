@@ -51,6 +51,21 @@
 <body>
 <div id="app"></div>
 <div id="toast" hidden></div>
+<!-- 🚀 app.js 가 불러올 파일들을 처음부터 같이 받아요 (느린 폰 회선에서 '받고 나서 다음 파일 받고'를 줄여요). 배포 때 주소 뒤 ?v= 가 붙어요 -->
+<link rel="modulepreload" href="db.js">
+<link rel="modulepreload" href="risum.js">
+<link rel="modulepreload" href="risu-auto.js">
+<link rel="modulepreload" href="card.js">
+<link rel="modulepreload" href="ai.js">
+<link rel="modulepreload" href="abilicons.js">
+<link rel="modulepreload" href="skillfx.js">
+<link rel="modulepreload" href="calendar.js">
+<link rel="modulepreload" href="cloud.js">
+<link rel="modulepreload" href="backup.js">
+<link rel="modulepreload" href="gongbang.js">
+<link rel="modulepreload" href="gongbang-bot.js">
+<link rel="modulepreload" href="assetcheck.js">
+<link rel="modulepreload" href="worldmap.js">
 <script type="module" src="app.js"></script>
 </body>
 </html>

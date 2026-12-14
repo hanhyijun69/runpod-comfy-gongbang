@@ -100,8 +100,18 @@ const srv = http.createServer((req, res) => {
         if (!(await p.evaluate(() => document.querySelectorAll('.sheet-bg').length))) { await click('☰ 더보기'); await p.waitForTimeout(400); }
         await must('☰ ' + t, await click(t, '.sheet-bg button')); await p.waitForTimeout(600); await closeSheets(); await p.waitForTimeout(200);
       }
+      // 🪶 글 사이 삽화는 줄인 그림(가로 720 이하)으로 읽고, 눌러서 크게 볼 때만 원본(832)을 읽어요
+      await p.evaluate(async () => {
+        const D = await import('./db.js'); const ks = await new Promise((r) => { const q = indexedDB.open('gongbang-botmaker'); q.onsuccess = () => { const g = q.result.transaction('kv').objectStore('kv').getAllKeys(); g.onsuccess = () => r(g.result); }; });
+        const key = ks.filter((k) => /^play:/.test(k))[0]; const pl = await D.getKv(key); pl.illust = [];
+        for (let i = 0; i < 4; i++) { const c = new OffscreenCanvas(832, 1216), x = c.getContext('2d'); x.fillStyle = `hsl(${i * 80} 60% 50%)`; x.fillRect(0, 0, 832, 1216); const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.8 }); pl.illust.push({ id: 'smk' + i, at: 1, state: 'done', caption: '점검 ' + i, who: '가람1' }); await D.setKv('playimg:smk' + i, blob); }
+        await D.setKv(key, pl);
+      });
       // 새로고침해도 그 이야기로 돌아오고, 멀쩡히 닫았다 연 것이니 연출이 꺼지면 안 돼요
       await p.reload(); await p.waitForSelector('.playpage', { timeout: 30000 }); await p.waitForTimeout(2500);
+      await p.evaluate(async () => { const h = document.querySelector('.playpage .chatlog'); const im = h.shadowRoot.querySelector('img.ill'); if (im) im.scrollIntoView(); });
+      await p.waitForTimeout(1500);
+      await must('글 사이 삽화가 줄여져 뜸', await p.evaluate(() => { const ims = [...document.querySelector('.playpage .chatlog').shadowRoot.querySelectorAll('img.ill')]; return ims.length === 4 && ims.some((i) => i.naturalWidth > 1 && i.naturalWidth <= 720); }));
       await must('새로고침 뒤 이야기 다시 열림', await p.evaluate(() => /비가 쏟아졌다/.test(document.querySelector('.playpage .chatlog').shadowRoot.textContent)));
       await must('새로고침을 꺼짐으로 잘못 보지 않음 (가벼운 모드가 저절로 안 켜짐)', await p.evaluate(async () => { const D = await import('./db.js'); const s = (await D.getKv('settings')) || {}; return !(s.read && (s.read.fx === false || s.read.light)); }));
     } catch (e) { errs.push('점검 중 멈춤: ' + String(e && e.message || e).slice(0, 300)); }
