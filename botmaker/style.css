@@ -1219,3 +1219,21 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .ptile { position: relative; } .ptile .pw-tb { position: absolute; top: 6px; right: 6px; z-index: 1; box-shadow: 0 1px 4px #0003; }
 .ptile.pw-chg { outline: 2px solid #e0b040; outline-offset: -2px; border-radius: 14px; } .ptile.pw-new { outline: 2px solid #2fae64; outline-offset: -2px; border-radius: 14px; }
 .pw-page .pw-body .btn.small, .pw-page .pw-body .btn.ai, .pw-page .pw-body label:has(> input[type="checkbox"]), .pw-page .pw-body select { display: none; }
+/* 🧩 원본에 반영 */
+.mg-grp { border: 1px solid var(--line); border-radius: 14px; margin: 8px 0; overflow: hidden; background: var(--paper); }
+.mg-gh { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--accent-weak); }
+.mg-gh small { color: var(--dim); }
+.mg-face { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--line); font-weight: 700; }
+.mg-stage { padding: 6px 10px; font-size: 13px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }
+.mg-stage input { flex: 1; min-width: 0; }
+.mg-it { padding: 8px 10px; border-top: 1px solid var(--line); }
+.mg-a { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.mg-a input { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.mg-sub { display: block; color: var(--dim); font-size: 12px; }
+.mg-opt { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 0 28px; }
+.mg-opt button { border: 1px solid var(--line2); background: var(--paper); border-radius: 8px; padding: 4px 9px; font-size: 12.5px; cursor: pointer; color: var(--text); }
+.mg-opt button.on { border-color: #2fae64; background: #e3f7ea; color: #1d7a45; font-weight: 700; }
+.mg-conf { margin: 6px 0 0 28px; background: #fdecee; border: 1px solid #f3b8bf; border-radius: 10px; padding: 6px 9px; font-size: 12.5px; }
+.mg-conf b { color: #b4232a; }
+.mg-no { margin-top: 8px; font-size: 13px; }
+.mg-log.undone { opacity: .6; }
