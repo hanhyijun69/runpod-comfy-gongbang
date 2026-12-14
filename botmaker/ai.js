@@ -700,6 +700,7 @@ export const ILLUST_COMPOSE_DICT = `[장면 종류별 구도 사전 — core의 
 - 추모·식사·일상·휴식: medium shot, 차분한 구도, 소품(음식·꽃·손에 든 것)이 화면 가운데 아래에 또렷하게, 부드러운 조명. 피할 것: 역동 각도, motion blur.
 - 풍경·이동·장소 소개: wide shot, 장소의 특징(건물·강·하늘)이 화면 가득, 인물은 작게(small figure, from behind). 피할 것: 인물 close-up.
 - 사물·단서(손에 든 물건, 발견한 것): 그 물건 close-up이 화면 가운데에 크게, 손·인물은 일부만(hand holding, out of focus). 피할 것: 인물 얼굴을 크게.
+- 동물·포획·구조(고양이·개를 틀·케이지에 넣음, 안아 듦, 쓰다듬음): 동물이 화면 가운데에 크고 또렷하게(medium shot 또는 close-up, "animal focus"), 틀·케이지·상자는 "그 동물이 안에 있는" 사물로 한 태그에(예: "(tabby cat inside a wire animal trap cage:1.4), metal mesh box with carry handles on top"), 사람은 손·팔만("hands gripping the handles, out of frame") 또는 멀리 작게. 피할 것: 사람을 중앙에 두고 동물을 구석에 작게 두기, 사람이 케이지 안에 들어간 모습.
 - 성적·선정적인 장면은 그리지 않아. 그런 장면이면 옷을 입은 분위기·표정 중심의 평범한 구도로 바꿔.`;
 
 // ⚠️ 자주 틀리는 그림 패턴 (실제 플레이에서 모은 사고 목록) — 연출 감독이 그리기 전에 하나씩 확인해요
@@ -728,7 +729,8 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 22) 끌려가다·당겨지다·넘어지다: 사람이 끌려가거나 넘어질 때는 읽기 쉬운 단순한 자세 하나로 옮겨. 서서 발목이 잡힘("standing, one ankle gripped, leaning back, off balance"), 한쪽 무릎 꿇음("kneeling on one knee"), 쓰러져 앉음("sitting down in the water, falling backwards"), 뒤로 넘어짐("falling backwards"). 몸이 꺾이거나 거꾸로 선 자세("upside down, bent over, head down, headstand, legs up")는 절대 쓰지 마. 머리가 물·바닥에 박히는 그림이 나와.
 23) 몸 일부가 화면을 채우는 구도 금지: 인물은 항상 전신 또는 허리 위가 보이고 얼굴이 보여야 해. 엉덩이·가랑이·허벅지·다리가 화면 중심이거나 몸 한 부분만 크게 잘리는 구도(from behind 가까이, low angle로 다리, close-up on hips/legs)는 쓰지 마. 성적으로 읽힐 수 있는 구도·자세는 어떤 장면에서도 그리지 않아.
 24) 물 장면: 물 깊이를 몸에 맞춰 분명히("knee-deep water", "water up to the shins", "ripples on the water surface") 쓰고 인물 전신이 보이게(full body, wide shot, from side). 물에 빠지거나 잠기는 장면도 얼굴이 물 위에 있고 서 있거나 앉은 자세로.
-25) 다인물 배경 이어짐: 두 명 이상이면 모든 사람이 같은 방·같은 조명 안에 있어야 해. 한 사람 뒤만 하얗게 밝은 문·창문·빈 흰 칸이 되지 않게 "same room, same dim lighting, continuous background"를 composition에 쓰고, 문·출입구는 "dark doorway"로(밝은 흰 문 금지). 인물 칸에 white background·simple background 같은 도감 배경 태그는 쓰지 마.`;
+25) 다인물 배경 이어짐: 두 명 이상이면 모든 사람이 같은 방·같은 조명 안에 있어야 해. 한 사람 뒤만 하얗게 밝은 문·창문·빈 흰 칸이 되지 않게 "same room, same dim lighting, continuous background"를 composition에 쓰고, 문·출입구는 "dark doorway"로(밝은 흰 문 금지). 인물 칸에 white background·simple background 같은 도감 배경 태그는 쓰지 마.
+26) 포획틀·우리·케이지·상자·가방(담는 물건): 그림 AI는 "cage"를 사람이 들어가 있는 우리로 그려. 글에서 동물·물건을 "넣는/담는" 용도면 "(animal trap cage:1.3), small wire mesh box with carry handles, empty of people"처럼 크기(작은 손잡이 달린 상자)와 안에 든 것(cat inside)을 쓰고 negative에 "girl in cage, person in cage, human in cage, locked up, prisoner"를 넣어. 사람이 정말 갇힌 장면일 때만 사람을 안에 둬.`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 // 🧪 실험: "이름: 외형" 서술형(prose) 보강. 기본은 꺼짐(태그 방식 그대로). 켜면 shot마다 "prose"(영어 문장)를 더 받아 태그 뒤에 덧붙여요.
@@ -750,9 +752,10 @@ export const PLAY_ILLUST_SYSTEM = `너는 애니메이션 그림 AI(Danbooru 태
 - "focus": 글이 지금 가리키는 핵심 대상(사물·현상·괴물·장치. 예: 창밖 강 위에 세로로 선 검은 틈, 하늘의 균열, 바닥의 문양, 손에 든 물건)이 있으면 그것을 그림에 "그대로" 보이게 하는 태그 4~8개. 생김새(모양·색·크기)와 어디에 있는지를 함께 써: 예) "(tall vertical black crack in the night sky:1.3), black fissure floating above river, thin jagged dark rift, glowing silver dust around it, seen through window, outside window, in background". 뜻이 흐린 낱말(void, portal, black hole, darkness, frame, abyss)만 쓰면 그림 테두리나 액자처럼 나오니 쓰지 마(실제 시험). 대상이 없으면 빈 문자열.
 - focus를 썼으면 그 대상이 화면에 보이는 구도를 scene에 골라: 인물 뒤·어깨 너머로 대상이 보이게(from behind, over shoulder, looking at 대상), 창밖이면 window 가 화면에 크게. 얼굴만 가까이 잡아서 대상이 안 보이는 그림으로 만들지 마. 여러 장이면 적어도 한 장은 그 대상이 크게 보이는 그림으로 하고, caption에 적은 것은 반드시 태그에도 있어야 해.
 - "core": 이 그림이 보여줄 "단 한 가지" 장면을 한국어 한 문장으로 먼저 정해(예: "맨홀 뚜껑이 들리며 검은 마디 다리가 바닥 구멍에서 올라온다"). 아래 모든 태그는 이 한 문장을 그리기 위한 것이어야 해. 글에서 가장 이야기를 끄는 사건·변화·대상이 core야(인물의 평범한 서 있는 모습이 아니라 "일어나는 일").
-- "subject": core의 주인공이 누구냐. "person"(사람의 동작·표정·몸이 핵심) / "thing"(괴물·사물·현상·장소가 핵심, 인물은 곁다리). 괴물이 땅·벽·하늘에서 나오거나 사물이 변하는 장면은 "thing"이야.
+- "subject": core의 주인공이 누구냐. "person"(사람의 동작·표정·몸이 핵심) / "thing"(괴물·동물·사물·현상·장소가 핵심, 인물은 곁다리). 괴물이 땅·벽·하늘에서 나오거나 사물이 변하는 장면은 "thing"이야.
 - subject가 "thing"이면: ①"focus" 태그를 가장 앞에 쓰고 가중치 1.3~1.4(예: "(black spider-like jointed legs reaching out of the open manhole:1.4)"), 그 대상이 "있는 곳"(바닥 구멍·벽·하늘)을 같은 태그 안에 같이 써서 인물 몸에 붙지 않게 해(다리·촉수·날개 같은 부분 이름만 쓰면 그림 AI가 곁에 선 인물의 등·팔에 붙여 그려: 실제 사고). ②장면 태그는 그 대상이 화면 가운데·앞쪽에 크게 오는 구도(close-up, low angle, foreground, wide shot 등), 인물은 작게 뒤쪽·옆에(small figure, standing far back, from behind) 두거나, 글에서 인물이 꼭 필요 없으면 who를 비우고 "no humans". ③"negative"에 그 대상이 잘못 붙을 곳을 막는 태그(예: "legs on back, backpack, tentacles, round hatch on wall, closed manhole")를 꼭 써.
 - 글에 나오지 않는 사람·동물을 장면 태그에 넣지 마(예: 군인 무리, 구경꾼, 새·까마귀). 글에 있어도 핵심이 아닌 먼 엑스트라는 넣지 말고, 넣어야 하면 others에 한 명씩. "who"를 비운 그림(사물·풍경)은 사람이 안 나오게 no humans 를 쓰고 사람 태그(soldier, crowd, 1girl 등)는 하나도 쓰지 마. 안 그러면 엉뚱한 소녀가 끼어든다(실제 사고).
+- "행동의 주체부터": core를 정하기 전에 글에서 "누가/무엇이 무엇을 하는가"의 주체·대상을 먼저 가려. 주체나 대상이 동물(고양이·개·새)·사물(틀·상자·문서)·인물 목록에 없는 사람(직원·아주머니·경찰)이고 목록 인물은 곁에서 지켜볼 뿐이면, 목록 인물을 중심(who)으로 두지 마: subject를 "thing"으로 하고 who는 비워. 가까이 있는 목록 인물이 화면 가운데에 끼어드는 것이 가장 흔한 사고야(실제 사고: 글은 "직원 둘이 고양이를 포획틀에 넣어 들어 올림"인데 그림은 목록 인물이 케이지 안에서 밥그릇을 보고 고양이는 구석에 작게). 이때 동물은 장면 태그 맨 앞에 가중치 1.3~1.4로 크게("(tabby cat sitting inside a wire animal trap cage:1.4), animal focus, no humans"), 목록에 없는 사람은 손·팔만 보이게("hands gripping the cage handles, out of frame") 하거나 아예 빼. 목록 인물이 core의 행위자일 때(그 인물이 고양이를 안아 올린다 등)만 who로 하고 동물은 같은 태그 안에서 크게.
 - 글에 인물의 동작·상태가 핵심(무릎 꿇고 토함, 쓰러짐, 방독면 벗음)이면 그 인물을 who로 하고 그 동작을 outfit에 써. 인물이 목록에 있으면 who를 비우지 마. 핵심 대상이 별도로 있으면 focus에 쓰고 인물 가까이(앞·옆)에 배치해.
 - 구도 고르기(core를 가장 크고 또렷하게 보여 주는 쪽): ①핵심이 몸의 한 부분(팔을 물림, 손에 든 것, 상처)이면 그 부분이 화면 가운데 오게 가까이(close-up on arm, from side, medium shot)와 닿는 모습 그대로(예: "monster biting his arm, teeth sunk into puffer jacket sleeve, jaws clamped on forearm")를 써. "fighting, punching, brawl" 같은 싸움 태그는 쓰지 마: 닿고 무는 장면이 몸싸움으로 바뀐다(실제 사고). ②핵심이 발밑·바닥·아래(맨홀 위에 올라섬, 발밑에서 올라옴)이면 발과 바닥이 프레임 안에 다 들어오게 full body, from above, high angle, looking down 으로 쓰고 size는 "landscape"로 해. cowboy shot·upper body·face close-up과 같이 쓰면 발밑이 잘려 나간다(실제 사고). 발밑 대상은 "(그 대상:1.3), under his feet, at the bottom center"처럼 위치까지 써. ③핵심이 먼 풍경·큰 괴물이면 wide shot, 인물은 작게. ④핵심이 표정·말이면 face close-up이어도 돼.
 ${ILLUST_COMPOSE_DICT}
@@ -766,7 +769,7 @@ ${ILLUST_PITFALLS}
 - 영어 Danbooru 태그만 쓰고 문장은 쓰지 마. 장면에 없는 것은 지어내지 마. 선정적인 태그는 넣지 마.
 - "form": 전투·변신 모습을 썼으면 그 모습의 이름을 대괄호 안 글자 그대로(예: 전투·변신: 각인 갑옷), 평소 모습이면 빈 문자열. 투구·가면으로 얼굴이 가려지는 모습이면 맨얼굴 태그를 appearance에서 빼고 가려진 모습으로 써.
 - "그릴 장수"가 2장 이상이면 그 수만큼 서로 다른 그림을 골라: 장면 속 다른 순간(처음·절정·끝), 다른 인물, 다른 구도(얼굴 가까이·전신·멀리서 본 풍경). 같은 그림을 되풀이하지 마. 장면에 나오는 인물이 여럿이면 중심 인물을 바꿔 가며 골라. 본문 순서대로 놓아.
-- 인물 목록에 사람이 있으면 모든 그림에 중심 인물을 한 명 정해("who"를 비우지 마). 풍경을 보여 주고 싶으면 인물을 작게 넣은 넓은 구도(wide shot, from behind, small figure)로 써. 사람 없는 풍경만 그리면 엉뚱한 얼굴이 끼어들어(실제 시험).
+- (단 위 "행동의 주체부터"에서 동물·사물·목록 밖 사람이 core의 주체인 그림은 예외로 who를 비워.) 인물 목록에 사람이 있으면 그 외의 그림에는 중심 인물을 한 명 정해("who"를 비우지 마). 풍경을 보여 주고 싶으면 인물을 작게 넣은 넓은 구도(wide shot, from behind, small figure)로 써. 사람 없는 풍경만 그리면 엉뚱한 얼굴이 끼어들어(실제 시험).
 - "anchor": 그 그림이 들어갈 자리. 그 순간이 나오는 본문 문장에서 10~20자를 글자 그대로 베껴 써(고치거나 줄이지 마). 그림은 그 문단 바로 아래에 놓여.
 - "others": 인물 목록의 사람 둘이나 셋이 한 화면에서 서로 맞서거나 함께 무언가를 하는 순간(대결, 마주 보고 대화, 부축, 나란히 싸움)을 그릴 때만, 중심 인물 말고 함께 그릴 사람을 최대 2명 적어. 각자 {"who","appearance","outfit","form"}를 중심 인물과 같은 규칙으로 써. 한 사람이 중심인 그림이면 빈 배열. 여러 장을 그릴 때 이런 순간이 있으면 한 장은 여럿이 나오는 그림으로 해.
 - 장면의 핵심이 인물 목록에 없는 사람(치료받는 부상자·쓰러진 군인·아이·적)이면 그 사람도 others에 넣어: who에 "다친 군인"처럼 짧은 이름을 쓰고 appearance에 나이·성별·머리·표정, outfit에 옷과 자세(lying on the ground, injured 등)를 영어 태그로 써. 이런 사람을 scene 태그에만 적으면 그림에서 빠지거나 엉뚱한 사람이 되니(실제 시험) 꼭 others에 넣어. 합쳐서 최대 3명(중심 인물 포함)이야.
