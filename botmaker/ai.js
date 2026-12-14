@@ -763,7 +763,8 @@ export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내
 23) 몸 일부가 화면을 채우는 구도 금지: 인물은 항상 전신 또는 허리 위가 보이고 얼굴이 보여야 해. 엉덩이·가랑이·허벅지·다리가 화면 중심이거나 몸 한 부분만 크게 잘리는 구도(from behind 가까이, low angle로 다리, close-up on hips/legs)는 쓰지 마. 성적으로 읽힐 수 있는 구도·자세는 어떤 장면에서도 그리지 않아.
 24) 물 장면: 물 깊이를 몸에 맞춰 분명히("knee-deep water", "water up to the shins", "ripples on the water surface") 쓰고 인물 전신이 보이게(full body, wide shot, from side). 물에 빠지거나 잠기는 장면도 얼굴이 물 위에 있고 서 있거나 앉은 자세로.
 25) 다인물 배경 이어짐: 두 명 이상이면 모든 사람이 같은 방·같은 조명 안에 있어야 해. 한 사람 뒤만 하얗게 밝은 문·창문·빈 흰 칸이 되지 않게 "same room, same dim lighting, continuous background"를 composition에 쓰고, 문·출입구는 "dark doorway"로(밝은 흰 문 금지). 인물 칸에 white background·simple background 같은 도감 배경 태그는 쓰지 마.
-26) 포획틀·우리·케이지·상자·가방(담는 물건): 그림 AI는 "cage"를 사람이 들어가 있는 우리로 그려. 글에서 동물·물건을 "넣는/담는" 용도면 "(animal trap cage:1.3), small wire mesh box with carry handles, empty of people"처럼 크기(작은 손잡이 달린 상자)와 안에 든 것(cat inside)을 쓰고 negative에 "girl in cage, person in cage, human in cage, locked up, prisoner"를 넣어. 사람이 정말 갇힌 장면일 때만 사람을 안에 둬.`;
+26) 포획틀·우리·케이지·상자·가방(담는 물건): 그림 AI는 "cage"를 사람이 들어가 있는 우리로 그려. 글에서 동물·물건을 "넣는/담는" 용도면 "(animal trap cage:1.3), small wire mesh box with carry handles, empty of people"처럼 크기(작은 손잡이 달린 상자)와 안에 든 것(cat inside)을 쓰고 negative에 "girl in cage, person in cage, human in cage, locked up, prisoner"를 넣어. 사람이 정말 갇힌 장면일 때만 사람을 안에 둬.
+27) 화면 밖 몸 일부·비유 물건(뚝섬 사고): 괴물이 팔을 무는 장면에 "괴물 턱만, 몸은 화면 밖"이라고 쓰면 그림 AI가 사람이 괴물 머리·탈을 손에 든 모습으로 그려. 무는·잡는 괴물은 머리와 몸통이 함께 화면 안에 보이게 써("body out of frame" 금지). 글의 비유(젖은 신문지가 타듯, 마른 강바닥처럼)는 사실로 바꿔 쓰고 비유 속 물건 이름(newspaper, riverbed)은 태그에 쓰지 마. "개만 한" 괴물은 dog-sized 대신 "knee-high, about one meter long"으로(dog 낱말이 진짜 개를 불러).`;
 
 // ▶ 플레이 삽화: 방금 장면을 그림 AI(Danbooru 태그)용으로 바꿔요
 // 🧪 실험: "이름: 외형" 서술형(prose) 보강. 기본은 꺼짐(태그 방식 그대로). 켜면 shot마다 "prose"(영어 문장)를 더 받아 태그 뒤에 덧붙여요.
