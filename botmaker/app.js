@@ -9425,14 +9425,14 @@ function naiLab() {
   const people = [{ name: b.name || '주인공', look: b.look || null, main: true }, ...b.lore.filter((l) => !groupIdOf(l) && extOf(l).gongbang_look && String(extOf(l).gongbang_look.appearance || '').trim()).map((l) => ({ name: l.name, look: extOf(l).gongbang_look }))].filter((x) => x.look && String(x.look.appearance || '').trim());
   if (!people.length) return toast('외형 태그가 있는 인물이 없어요', 5000);
   const sel = h('select', {}, people.map((x, i) => h('option', { value: i }, x.name)));
-  const scenes = { '대표(상반신)': ['upper body, looking at viewer, smile, simple background', 'portrait'], '전신': ['full body, standing, looking at viewer, simple background', 'portrait'], '장면(거리·밤)': ['upper body, walking on a city street at night, looking at viewer, detailed background', 'portrait'] };
+  const scenes = { '대표(상반신)': ['upper body, looking at viewer, smile, simple background', 'portrait', 'portrait'], '전신': ['full body, standing, looking at viewer, simple background', 'portrait', 'portrait'], '장면(거리·밤)': ['upper body, walking on a city street at night, looking at viewer, detailed background', 'portrait', 'scene'] };
   const scSel = h('select', {}, Object.keys(scenes).map((k) => h('option', { value: k }, k)));
   const nSel = h('select', {}, [2, 3, 4, 6].map((n) => h('option', { value: n, selected: n === 3 }, `모델마다 ${n}장`)));
   const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: '8px', marginTop: '10px' } });
   const msg = h('p', { class: 'hint' }, '모델 2개(V5 Full, V4.5 Full)를 같은 시드로 나란히 뽑아요. Opus면 안라스는 안 들어요(V5는 사용량 바만 조금 써요).');
   const urls = []; let stop = false;
   const go = h('button', { class: 'btn primary', onclick: async () => {
-    const p = people[+sel.value]; const [scene, size] = scenes[scApplied()]; stop = false; go.disabled = true; grid.textContent = '';
+    const p = people[+sel.value]; const [scene, size, kind] = scenes[scApplied()]; stop = false; go.disabled = true; grid.textContent = '';
     const outfit = ((p.look.outfits || [])[0] || {}).tags || '';
     const seeds = Array.from({ length: +nSel.value }, () => Math.floor(Math.random() * 2 ** 32));
     const models = [['nai-diffusion-5-full', 'V5 Full'], ['nai-diffusion-4-5-full', 'V4.5 Full']];
@@ -9441,7 +9441,7 @@ function naiLab() {
       if (stop || !grid.isConnected) break;
       const cell = h('div', { style: { textAlign: 'center', fontSize: '12px' } }, `${label} · ${sd} 그리는 중… (${++k}/${seeds.length * models.length}, 한 장씩)`); grid.append(cell);
       try {
-        const blob = await nai.lab(s, { model: m, appearance: p.look.appearance, outfit, scene, seed: sd, size });
+        const blob = await nai.lab(s, { model: m, appearance: p.look.appearance, outfit, scene, seed: sd, size, kind });
         const u = URL.createObjectURL(blob); urls.push(u);
         cell.textContent = '';
         cell.append(h('img', { src: u, style: { width: '100%', borderRadius: '8px', display: 'block' } }), h('div', {}, `${label} · ${sd}`),
@@ -9555,21 +9555,25 @@ function settingsSheet() {
       h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); saveSettings(); } }),
       h('label', { class: 'f' }, '모델'),
       h('select', { onchange: (e) => { s.naiModel = e.target.value; saveSettings(); } }, nai.NAI_MODELS.map(([v, n]) => h('option', { value: v, selected: (s.naiModel || nai.NAI_MODELS[0][0]) === v }, n))),
+      h('label', { class: 'f' }, '프리셋 ', h('small', {}, ' · 고르면 아래 칸이 그 프리셋 값으로 바뀌어요')),
+      h('select', { onchange: (e) => { nai.applyPreset(s, e.target.value); saveSettings(); const p = nai.presetOf(s); const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('nai-style', p.style); set('nai-quality', p.quality); set('nai-qscene', p.qualityScene != null ? p.qualityScene : p.quality); set('nai-neg', p.neg); set('nai-steps', p.steps); set('nai-scale', p.scale); set('nai-rescale', p.rescale); toast('프리셋을 바꿨어요. 스텝·가이던스 칸도 새로 맞췄어요', 4000); } }, Object.entries(nai.NAI_PRESETS).map(([id, p]) => h('option', { value: id, selected: (s.naiPreset || 'new') === id }, p.name))),
       h('label', { class: 'f' }, '그림체 태그 ', h('small', {}, ' · 작가·연도 등. NAI 문법 그대로 (0.8::artist:이름:: 형식). 지우면 비어요')),
-      h('textarea', { rows: 3, oninput: (e) => { s.naiStyle = e.target.value; saveSettings(); } }, s.naiStyle != null ? s.naiStyle : nai.NAI_STYLE_DEFAULT),
+      h('textarea', { id: 'nai-style', rows: 3, oninput: (e) => { s.naiStyle = e.target.value; saveSettings(); } }, s.naiStyle != null ? s.naiStyle : nai.presetOf(s).style),
       h('label', { class: 'f' }, '품질 태그 ', h('small', {}, ' · 그림 맨 뒤에 붙어요. NAI 품질 토글은 꺼 두고 여기서 직접 넣어요')),
-      h('textarea', { rows: 2, oninput: (e) => { s.naiQuality = e.target.value; saveSettings(); } }, s.naiQuality != null ? s.naiQuality : nai.NAI_QUALITY_DEFAULT),
+      h('textarea', { id: 'nai-quality', rows: 2, oninput: (e) => { s.naiQuality = e.target.value; saveSettings(); } }, s.naiQuality != null ? s.naiQuality : nai.presetOf(s).quality),
+      h('label', { class: 'f' }, '장면 삽화용 품질 태그 ', h('small', {}, ' · 인물 대표용과 달리 흰 배경 같은 걸 뺀 것. 장면 그림에만 써요')),
+      h('textarea', { id: 'nai-qscene', rows: 2, oninput: (e) => { s.naiQualityScene = e.target.value; saveSettings(); } }, s.naiQualityScene != null ? s.naiQualityScene : (nai.presetOf(s).qualityScene != null ? nai.presetOf(s).qualityScene : nai.presetOf(s).quality)),
       h('label', { class: 'f' }, '기본 네거티브 ', h('small', {}, ' · 모든 그림에 들어가는 안 나왔으면 하는 태그')),
-      h('textarea', { rows: 4, oninput: (e) => { s.naiNeg = e.target.value; saveSettings(); } }, s.naiNeg != null ? s.naiNeg : nai.NAI_NEG_DEFAULT),
+      h('textarea', { id: 'nai-neg', rows: 4, oninput: (e) => { s.naiNeg = e.target.value; saveSettings(); } }, s.naiNeg != null ? s.naiNeg : nai.presetOf(s).neg),
       h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } },
-        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '스텝', h('input', { type: 'number', min: 8, max: 50, value: s.naiSteps != null ? s.naiSteps : nai.NAI_GEN_DEFAULT.steps, oninput: (e) => { s.naiSteps = Number(e.target.value); saveSettings(); } })),
-        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '프롬프트 가이던스', h('input', { type: 'number', step: 0.5, min: 1, max: 20, value: s.naiScale != null ? s.naiScale : nai.NAI_GEN_DEFAULT.scale, oninput: (e) => { s.naiScale = Number(e.target.value); saveSettings(); } })),
-        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '가이던스 리스케일', h('input', { type: 'number', step: 0.05, min: 0, max: 1, value: s.naiRescale != null ? s.naiRescale : nai.NAI_GEN_DEFAULT.rescale, oninput: (e) => { s.naiRescale = Number(e.target.value); saveSettings(); } }))),
+        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '스텝', h('input', { id: 'nai-steps', type: 'number', min: 8, max: 50, value: s.naiSteps != null ? s.naiSteps : nai.presetOf(s).steps, oninput: (e) => { s.naiSteps = Number(e.target.value); saveSettings(); } })),
+        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '프롬프트 가이던스', h('input', { id: 'nai-scale', type: 'number', step: 0.5, min: 1, max: 20, value: s.naiScale != null ? s.naiScale : nai.presetOf(s).scale, oninput: (e) => { s.naiScale = Number(e.target.value); saveSettings(); } })),
+        h('label', { class: 'f', style: { flex: '1 1 90px' } }, '가이던스 리스케일', h('input', { id: 'nai-rescale', type: 'number', step: 0.05, min: 0, max: 1, value: s.naiRescale != null ? s.naiRescale : nai.presetOf(s).rescale, oninput: (e) => { s.naiRescale = Number(e.target.value); saveSettings(); } }))),
       h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } },
-        h('label', { class: 'f', style: { flex: '1 1 140px' } }, '샘플러', h('select', { onchange: (e) => { s.naiSampler = e.target.value; saveSettings(); } }, nai.NAI_SAMPLERS.map((v) => h('option', { value: v, selected: (s.naiSampler || nai.NAI_GEN_DEFAULT.sampler) === v }, v)))),
-        h('label', { class: 'f', style: { flex: '1 1 140px' } }, '노이즈 스케줄', h('select', { onchange: (e) => { s.naiSchedule = e.target.value; saveSettings(); } }, nai.NAI_SCHEDULES.map((v) => h('option', { value: v, selected: (s.naiSchedule || nai.NAI_GEN_DEFAULT.schedule) === v }, v))))),
+        h('label', { class: 'f', style: { flex: '1 1 140px' } }, '샘플러', h('select', { onchange: (e) => { s.naiSampler = e.target.value; saveSettings(); } }, nai.NAI_SAMPLERS.map((v) => h('option', { value: v, selected: (s.naiSampler || nai.presetOf(s).sampler) === v }, v)))),
+        h('label', { class: 'f', style: { flex: '1 1 140px' } }, '노이즈 스케줄', h('select', { onchange: (e) => { s.naiSchedule = e.target.value; saveSettings(); } }, nai.NAI_SCHEDULES.map((v) => h('option', { value: v, selected: (s.naiSchedule || nai.presetOf(s).schedule) === v }, v))))),
       h('p', { class: 'hint' }, 'Opus 무료는 스텝 28 이하·한 장씩·832×1216까지예요. 스텝을 올리면 안라스가 나가요. 해상도는 인물 832×1216, 가로 장면 1216×832로 고정이에요.'),
-      h('button', { class: 'btn small', style: { marginTop: '6px' }, onclick: async () => { if (!confirm('NAI 그림 설정(그림체·품질·네거티브·스텝 등)을 기본값으로 되돌릴까요?')) return; for (const k of ['naiStyle', 'naiQuality', 'naiNeg', 'naiSteps', 'naiScale', 'naiRescale', 'naiSampler', 'naiSchedule']) delete s[k]; await saveSettings(); toast('기본값으로 되돌렸어요. 설정 창을 다시 열어 주세요'); } }, '기본값으로 되돌리기'),
+      h('button', { class: 'btn small', style: { marginTop: '6px' }, onclick: async () => { if (!confirm('NAI 그림 설정(그림체·품질·네거티브·스텝 등)을 기본값으로 되돌릴까요?')) return; nai.applyPreset(s, s.naiPreset || 'new'); await saveSettings(); toast('선택한 프리셋 값으로 되돌렸어요. 설정 창을 다시 열면 칸에 보여요'); } }, '이 프리셋 값으로 되돌리기'),
       h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: s.naiVia === 'relay', onchange: (e) => { s.naiVia = e.target.checked ? 'relay' : ''; saveSettings(); } }), ' 항상 구독 연결 프로그램을 거쳐서 부르기 (브라우저가 NAI를 막을 때 자동으로 그렇게 해요)'),
       h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
         const btn = e.currentTarget; busy(btn, true);

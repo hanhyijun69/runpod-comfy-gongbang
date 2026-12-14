@@ -14,12 +14,23 @@ export const NAI_MODELS = [
 export const NAI_STYLE_DEFAULT = '0.8::artist:lobelia (saclia)::, [[artist:kusamie, artist:yuyuharu_1027]], artist:pigeon666, 0.7::artist:ugonba (howatoro)::, 0.9::artist:ciloranko::, year 2024, year 2025, 1.2::detail eyes, realistic eyes, animated texture, animated detaill::';
 export const NAI_QUALITY_DEFAULT = '1.2::best quality, amazing quality, very aesthetic, highres, incredibly absurdres, masterpiece::, very aesthetic, masterpiece, no text';
 export const NAI_NEG_DEFAULT = 'worst quality, bad quality, very displeasing, displeasing, lowres, error, artistic error, bad, bad anatomy, bad perspective, bad proportions, bad aspect ratio, bad face, bad teeth, bad neck, bad arm, bad hands, bad leg, bad feet, bad reflection, bad shadow, fewer digits, extra faces, extra eyes, extra eyebrows, extra mouth, extra tongue, extra teeth, extra ears, extra arms, extra hands, extra legs, extra digits, missing limb, missing eye, missing finger, wrong hand, wrong feet, mutation, deformed, disfigured, unfinished, jpeg artifacts, watermark, scan, scan artifacts, signature, artist name, username, artist logo, logo, brand logo, text, multiple views';
-export const NAI_GEN_DEFAULT = { steps: 28, scale: 7, rescale: 0.7, sampler: 'k_euler_ancestral', schedule: 'karras' };
+const GEN_BASE = { sampler: 'k_euler_ancestral', schedule: 'karras' };
+const NEW_NEG = 'blank page, watermark, too many watermarks, signature, artist name, dated, 2koma, 4koma, page number, english text, chinese text, korean text, scan artifacts, jpeg artifacts, upscaled, aliasing, film grain, heavy film grain, dithering, chromatic aberration, digital dissolve, halftone, screentones, artist collaboration, one-hour drawing challenge, oekaki, toon (style), 1990s (style), bad face, mob face, bad facial features, unnatural facial features, bad eyes, empty eyes, pointy ears, distorted, deformed, super deformed, malformed, disfigured, bad anatomy, distorted anatomy, anatomical error, bad proportions, bad body parts, bad limbs, impossible limb position, amputee, anatomically impossible pose, bad arm, bad hands, extra hands, bad hand structure, imperfect fingers, unclear fingertips, extra digits, fewer digits, bad leg, distorted composition, bad perspective, wrong perspective, multiple views, sketchy, graphite (medium), flat color, no lineart, incomplete, displeasing, very displeasing, artistic error, inconsistent disorganized messy unnatural disproportionate unsatisfactory inadequate deficient cluttered amateurish rough art, worst quality, bad quality, blurry, lowres, fewer details, bad portrait, bad illustration, worst portrait, worst illustration, thick lips';
+const NEW_STYLE = '0.8::artist:arisaka_ako::, 0.2::artist:hungry clicker::, 0.8::artist:naku (naku999ziye)::, 0.6::artist:pigeon666::, 0.6::artist:lal!role::, 0.65::artist:horikoshi_kouhei::, 0.5::artist:ebora::, 0.55::artist:xipa::, 0.3::artist:saadiya74::, 0.45::artist:reagan_long::, 0.5::artist:vanripper::, 0.4::artist:starshadowmagician::, 0.8::artist:dlckrpwjd111::, 0.8::artist:tacfigure::, 0.7::artist:riffraffhellyea::, 0.6::artist:mx2j::, year 2025, year 2024, -5::artist collaboration::';
+// 프리셋: quality = 인물 대표용(흰 배경 포함), qualityScene = 장면 삽화용(흰 배경·속눈썹 감소 뺀 것)
+export const NAI_PRESETS = {
+  new: { name: '새 프리셋 (작가 믹스·best illustration)', style: NEW_STYLE, quality: 'very aesthetic, masterpiece, best illustration, -1::eyelashes::, white background', qualityScene: 'very aesthetic, masterpiece, best illustration', neg: NEW_NEG, steps: 28, scale: 5, rescale: 0, ...GEN_BASE },
+  sample: { name: '이전 기본 (lobelia·ciloranko 믹스)', style: NAI_STYLE_DEFAULT, quality: NAI_QUALITY_DEFAULT, qualityScene: NAI_QUALITY_DEFAULT, neg: NAI_NEG_DEFAULT, steps: 28, scale: 7, rescale: 0.7, ...GEN_BASE },
+};
+export const presetOf = (s) => NAI_PRESETS[s.naiPreset] || NAI_PRESETS.new;
+export const NAI_GEN_DEFAULT = NAI_PRESETS.new;
+export const NAI_PRESET_KEYS = ['naiStyle', 'naiQuality', 'naiQualityScene', 'naiNeg', 'naiSteps', 'naiScale', 'naiRescale', 'naiSampler', 'naiSchedule'];
+export function applyPreset(s, id) { s.naiPreset = id; for (const k of NAI_PRESET_KEYS) delete s[k]; }
 export const NAI_SAMPLERS = ['k_euler_ancestral', 'k_euler', 'k_dpmpp_2s_ancestral', 'k_dpmpp_2m_sde', 'k_dpmpp_2m', 'k_dpmpp_sde'];
 export const NAI_SCHEDULES = ['karras', 'native', 'exponential', 'polyexponential'];
 const pick = (v, d) => (v == null || v === '' ? d : v);
 const orDef = (v, d) => (v == null ? d : v); // 칸을 비워 두면 비운 대로(기본값으로 안 돌아가요)
-const cfgOf = (s) => ({ style: orDef(s.naiStyle, NAI_STYLE_DEFAULT), quality: orDef(s.naiQuality, NAI_QUALITY_DEFAULT), neg: orDef(s.naiNeg, NAI_NEG_DEFAULT) });
+const cfgOf = (s, kind) => { const p = presetOf(s); return { style: orDef(s.naiStyle, p.style), quality: kind === 'scene' ? orDef(s.naiQualityScene, p.qualityScene != null ? p.qualityScene : p.quality) : orDef(s.naiQuality, p.quality), neg: orDef(s.naiNeg, p.neg) }; };
 // Opus 무료 조건: 한 장씩 · 1024×1024(1,048,576px) 이하 · 28스텝 이하
 const SIZES = { portrait: [832, 1216], landscape: [1216, 832], square: [1024, 1024] };
 
@@ -78,7 +89,7 @@ export function buildPrompt({ chars = [], scene = '', style = '', quality = '', 
 
 // ---- NAI 호출 ----
 function requestBody({ model, prompt, size, seed }, s = {}) {
-  const g = NAI_GEN_DEFAULT;
+  const g = presetOf(s);
   const [width, height] = SIZES[size] || SIZES.portrait;
   const empty = prompt.chars.map((c) => ({ char_caption: '', centers: c.centers }));
   return {
@@ -181,7 +192,7 @@ export function startJob(s, { character, look, outfit, scenes, seed, style, naiS
   const id = newId();
   const job = { id, state: 'queued', character, total: scenes.length, done: 0, failed: 0, items: scenes.map((sc) => ({ key: `${o.name}|${sc.name}`, scene: sc.name, outfit: o.name, state: 'queued', seed: Number.isInteger(seed) && seed >= 0 ? seed : rnd(), prompt: sc.prompt, size: 'portrait' })) };
   jobs.set(id, job);
-  run(job, s, (it) => ({ ...cfg(s), size: it.size, seed: it.seed, prompt: buildPrompt({ chars: [{ appearance: look.appearance, outfit: o.tags }], scene: it.prompt, ...cfgOf(s) }) }));
+  run(job, s, (it) => ({ ...cfg(s), size: it.size, seed: it.seed, prompt: buildPrompt({ chars: [{ appearance: look.appearance, outfit: o.tags }], scene: it.prompt, ...cfgOf(s, 'portrait') }) }));
   return { id, total: scenes.length };
 }
 // 장면 한 장 (gb.startScene 과 같은 인자)
@@ -191,7 +202,7 @@ export function startScene(s, { character, appearance, outfitTags, prompt, size,
   const sd = Number.isInteger(seed) && seed >= 0 ? seed : rnd();
   const job = { id, state: 'queued', character: character || '장면', total: 1, done: 0, failed: 0, items: [{ key: 'scene', scene: '장면', outfit: '', state: 'queued', seed: sd }] };
   jobs.set(id, job);
-  run(job, s, (it) => ({ ...cfg(s), size: size || 'portrait', seed: it.seed, prompt: buildPrompt({ chars: who, scene: prompt, ...cfgOf(s), negative }) }));
+  run(job, s, (it) => ({ ...cfg(s), size: size || 'portrait', seed: it.seed, prompt: buildPrompt({ chars: who, scene: prompt, ...cfgOf(s, /white background|simple background/i.test(prompt || '') ? 'portrait' : 'scene'), negative }) }));
   return { id, total: 1 };
 }
 // 여러 인물 장면 (gb.startMulti 와 같은 인자: scene, composition, negative, characters:[{name,prompt}])
@@ -200,7 +211,7 @@ export function startMulti(s, body) {
   const chars = (body.characters || []).map((c) => ({ appearance: c.prompt, outfit: '' }));
   const job = { id, multi: true, state: 'queued', character: '장면', total: 1, done: 0, failed: 0, items: [{ key: 'multi', scene: '장면', outfit: '', state: 'queued', seed: rnd() }] };
   jobs.set(id, job);
-  run(job, s, (it) => ({ ...cfg(s), size: 'landscape', seed: it.seed, prompt: buildPrompt({ chars, scene: [body.scene, body.composition].filter(Boolean).join(', '), ...cfgOf(s), negative: body.negative }) }));
+  run(job, s, (it) => ({ ...cfg(s), size: 'landscape', seed: it.seed, prompt: buildPrompt({ chars, scene: [body.scene, body.composition].filter(Boolean).join(', '), ...cfgOf(s, 'scene'), negative: body.negative }) }));
   return { id };
 }
 export function jobStatus(id) {
@@ -221,11 +232,11 @@ export function image(id, key) {
 }
 export function cancel(id) { const j = jobs.get(id); if (j && j.ctl) j.ctl.abort(); return { success: true }; }
 export async function ping(s) { // 연결 시험: 아주 작은 그림 1장 (Opus면 안라스 0)
-  const blob = await draw(s, { ...cfg(s), size: 'square', seed: rnd(), prompt: buildPrompt({ scene: '1girl, solo, upper body, smile, simple background', ...cfgOf(s) }) });
+  const blob = await draw(s, { ...cfg(s), size: 'square', seed: rnd(), prompt: buildPrompt({ scene: '1girl, solo, upper body, smile, simple background', ...cfgOf(s, 'portrait') }) });
   return blob;
 }
 
 // 🧪 비교 시험용: 모델·시드를 지정해서 한 장 (인물 look 의 외형·옷 태그 그대로)
-export async function lab(s, { model, appearance, outfit, scene, seed, size }) {
-  return draw({ ...s, naiModel: model }, { model, size: size || 'portrait', seed, prompt: buildPrompt({ chars: [{ appearance, outfit }], scene, ...cfgOf(s) }) });
+export async function lab(s, { model, appearance, outfit, scene, seed, size, kind }) {
+  return draw({ ...s, naiModel: model }, { model, size: size || 'portrait', seed, prompt: buildPrompt({ chars: [{ appearance, outfit }], scene, ...cfgOf(s, kind || 'portrait') }) });
 }
