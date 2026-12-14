@@ -3602,6 +3602,77 @@ function moodOf(text, hr) {
   if (hr != null) return hr >= 20 || hr < 5 ? 'night' : hr >= 17 ? 'dusk' : '';
   return /밤|새벽|달빛|한밤|자정/.test(t) ? 'night' : /노을|해질녘|해 질 녘|석양/.test(t) ? 'dusk' : '';
 }
+// ----- 🌧 날씨·분위기 입자 (AI 호출 없이 글에서 짐작, canvas 몇 십 개만 은은하게) -----
+const WX_RE = {
+  rain: /비가 (?:내리|내렸|내려|쏟|퍼붓|퍼부|왔|온다|오고|오는)|빗방울|빗줄기|빗소리|폭우|소나기|장대비|보슬비|가랑비|비에 젖|비를 맞|굵은 비/g,
+  snow: /눈발|눈송이|함박눈|눈보라|첫눈|눈이 (?:내리|내렸|내려|쌓|흩날|펑펑|왔|온다|오고)|흰 눈|설원|폭설/g,
+  ash: /잿가루|재가 (?:날|흩|떨|내)|재처럼|불티|불똥|불꽃이 (?:튀|날)|불길이 (?:번|치솟)|화염|타오르는|잿더미/g,
+  fog: /안개|자욱|짙은 연기|연기가 (?:가득|피어)|뿌연|운무|물안개/g,
+};
+const WX_STOP = /비가 (?:그쳤|멎|잦아들)|비는 그쳤|눈이 (?:그쳤|멎)|하늘이 개|구름이 걷|맑게 갰|안개가 (?:걷|사라|흩어)|연기가 (?:걷|사라)|재가 가라앉/;
+const WX_NAME = { rain: '🌧 비', snow: '❄ 눈', ash: '🔥 재', fog: '🌫 안개' };
+// 최근 답 3개를 새것부터 보며 날씨를 정해요. 비·눈은 한 번만 나와도, 재·안개는 두 번 이상 나와야 해요. 그쳤다는 말이 있으면 없음
+function weatherOf(texts, mood) {
+  for (const t0 of texts.slice(0, 3)) {
+    const t = String(t0 || '');
+    let best = '', bn = 0;
+    for (const k of Object.keys(WX_RE)) { const n = (t.match(WX_RE[k]) || []).length; if (n >= (k === 'rain' || k === 'snow' ? 1 : 2) && n > bn) { best = k; bn = n; } }
+    if (WX_STOP.test(t) && bn < 3) return { kind: '' };
+    if (best) return { kind: best, heavy: bn >= 3 };
+  }
+  return mood === 'horror' ? { kind: 'fog', heavy: false } : { kind: '' };
+}
+const fxReduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+const fxOn = (key) => !fxReduced() && document.documentElement.dataset.fx !== 'off' && readOf()[key] !== false;
+// 날씨 캔버스: 개수를 제한하고(폰 적게) 약 30프레임, 화면이 안 보이면 멈춰요
+function makeWeather(layer, canvas) {
+  const ctx = canvas.getContext('2d');
+  let kind = '', heavy = false, parts = [], W = 0, H = 0, raf = 0, last = 0, swapT = 0;
+  const small = () => Math.min(innerWidth, innerHeight) < 700;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const init = () => {
+    W = canvas.width = Math.max(1, canvas.clientWidth); H = canvas.height = Math.max(1, canvas.clientHeight);
+    const n = ({ rain: small() ? 42 : 80, snow: small() ? 34 : 60, ash: small() ? 26 : 46 }[kind] || 0) * (heavy ? 1.8 : 1);
+    parts = Array.from({ length: Math.round(n) }, () => mk(true));
+  };
+  const mk = (anyY) => {
+    const x = rnd(0, W), y = anyY ? rnd(0, H) : (kind === 'ash' ? H + 10 : -12);
+    if (kind === 'rain') return { x, y, v: rnd(9, 15), l: rnd(9, 18), a: rnd(0.12, 0.28) };
+    if (kind === 'snow') return { x, y, v: rnd(0.6, 1.6), r: rnd(1, 2.6), s: rnd(0, 6.28), a: rnd(0.35, 0.7) };
+    return { x, y, v: rnd(0.5, 1.4), r: rnd(0.8, 2.2), s: rnd(0, 6.28), a: rnd(0.25, 0.6), h: Math.random() < 0.6 ? 22 : 0 };
+  };
+  const frame = (t) => {
+    raf = 0;
+    if (!canvas.isConnected) return;
+    if (document.hidden || !kind || kind === 'fog') return;
+    raf = requestAnimationFrame(frame);
+    if (t - last < 33) return; last = t;
+    ctx.clearRect(0, 0, W, H);
+    for (const p of parts) {
+      if (kind === 'rain') {
+        ctx.strokeStyle = `rgba(190,210,255,${p.a})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.l * 0.18, p.y + p.l); ctx.stroke();
+        p.y += p.v; p.x -= p.v * 0.18; if (p.y > H) Object.assign(p, mk(false), { y: -p.l }); if (p.x < -10) p.x = W + 10;
+      } else if (kind === 'snow') {
+        ctx.fillStyle = `rgba(255,255,255,${p.a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+        p.s += 0.03; p.x += Math.sin(p.s) * 0.5; p.y += p.v; if (p.y > H + 4) Object.assign(p, mk(false));
+      } else {
+        ctx.fillStyle = p.h ? `rgba(255,150,70,${p.a})` : `rgba(170,170,180,${p.a * 0.8})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+        p.s += 0.04; p.x += Math.sin(p.s) * 0.6 + 0.2; p.y -= p.v; if (p.y < -6) Object.assign(p, mk(false));
+      }
+    }
+  };
+  const go = () => { cancelAnimationFrame(raf); raf = 0; ctx.clearRect(0, 0, canvas.width, canvas.height); layer.dataset.wx = kind; if (kind && kind !== 'fog') { init(); raf = requestAnimationFrame(frame); } layer.classList.toggle('on', !!kind); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && kind && kind !== 'fog' && !raf && canvas.isConnected) raf = requestAnimationFrame(frame); });
+  addEventListener('resize', () => { if (canvas.isConnected && kind && kind !== 'fog') init(); });
+  return {
+    set(k, hv) {
+      if (k === kind && !!hv === heavy) return;
+      clearTimeout(swapT);
+      const change = () => { kind = k; heavy = !!hv; go(); };
+      if (kind && k !== kind) { layer.classList.remove('on'); swapT = setTimeout(change, 700); } else change();
+    },
+  };
+}
 const PLAY_CSS = `:host{display:block} .povs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px} .warnbar{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(240,170,60,.12);border:1px solid rgba(240,170,60,.45);font-size:13px;line-height:1.5} .warnbar small{display:block;opacity:.75;margin-top:2px} .warnbar.ok{background:transparent;border-style:dashed;opacity:.7} .m{margin-bottom:14px} .who{font-size:12px;font-weight:700;color:#a9a3c9;margin-bottom:4px;display:flex;gap:6px;align-items:center}
 .body{background:#23232d;border:1px solid #34343f;border-radius:12px;padding:10px 14px;line-height:1.8;font-size:15.5px;color:#e8e8f0;overflow-wrap:anywhere}
 .u .body{background:#2c2940;border-color:#4a4470} .body p{margin:0 0 .75em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
@@ -3630,9 +3701,17 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @keyframes gbShake{0%,100%{transform:translateX(0)}15%{transform:translateX(-4px) rotate(-.4deg)}30%{transform:translateX(4px)}45%{transform:translateX(-3px)}60%{transform:translateX(3px)}80%{transform:translateX(-1px)}}
 .ln.shock{animation:gbShake .5s ease-in-out 1}
 @media (prefers-reduced-motion:reduce){.ln.shock{animation:none}}
+.body .illw{display:block;margin:2px -14px 16px;overflow:hidden;line-height:0;background:#111117}
+.body .illw img.ill{width:100%;max-width:none;max-height:none;margin:0;border-radius:0;transform-origin:var(--ko,50% 50%)}
+@media (min-width:900px){.body .illw{width:min(100%,560px);margin:4px auto 18px;border-radius:14px}}
+@keyframes illKb{from{transform:scale(1) translate(0,0)}to{transform:scale(var(--ks,1.08)) translate(var(--kx,-1.2%),var(--ky,-.8%))}}
+:host(.fx-kb) .illw.vis img.ill{animation:illKb 28s ease-in-out var(--kd,0s) infinite alternate;will-change:transform}
+@keyframes illRv{from{opacity:.15;filter:blur(14px) brightness(1.25)}60%{opacity:1}to{opacity:1;filter:none}}
+.illw.rv{animation:illRv 1.1s ease-out var(--rd,0s) both}.illw.rvb{animation:illRv 1.1s ease-out var(--rd,0s) both,gbShake .5s ease-in-out calc(.7s + var(--rd,0s)) 1}
+@media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBar: true, spkc: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -3780,6 +3859,8 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'),
+    h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
   draw();
@@ -3958,6 +4039,11 @@ async function playScreen(p, fresh) {
     for (let i = ms.length - 1, n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
     return (p.mem && p.mem.when) || '';
   };
+  const wxLayer = h('div', { class: 'wxlayer' }, h('div', { class: 'wxfog' }, h('i'), h('i'), h('i')));
+  const wxCanvas = h('canvas', { class: 'wxcv' }); wxLayer.prepend(wxCanvas);
+  const wx = makeWeather(wxLayer, wxCanvas);
+  const wxPlace = () => { Object.assign(wxLayer.style, { top: host.offsetTop + 'px', left: host.offsetLeft + 'px', width: host.offsetWidth + 'px', height: host.offsetHeight + 'px' }); };
+  try { new ResizeObserver(() => { wxPlace(); }).observe(host); } catch { /* 없으면 갱신 때만 */ }
   const fxUpdate = () => {
     const rd = readOf();
     let mood = '';
@@ -3974,6 +4060,13 @@ async function playScreen(p, fresh) {
       } else skyEl.hidden = true;
     } catch (e) { skyEl.hidden = true; }
     const pg = host.closest('.playpage'); if (pg) pg.dataset.mood = mood;
+    host.classList.toggle('fx-kb', fxOn('fxKb'));
+    try { // 🌧 날씨 입자: 최근 답 3개의 글에서
+      const ms = E.messages(); const txts = [];
+      for (let i = ms.length - 1; i >= 0 && txts.length < 3; i--) if (ms[i].role === 'char') txts.push(String(ms[i].data || ''));
+      const w = fxOn('fxWx') ? weatherOf(txts, mood) : { kind: '' };
+      wxPlace(); wx.set(w.kind, w.heavy);
+    } catch (e) { console.warn('날씨 연출 실패', e); }
     const tone = { night: '#dfe4fa', battle: '#f6e6e1', horror: '#dcebe2', dusk: '#f3e8dc' }[mood];
     if (tone) host.style.setProperty('--mt', tone); else host.style.removeProperty('--mt');
   };
@@ -4204,6 +4297,30 @@ async function playScreen(p, fresh) {
     const have = p.illust.filter((y) => y.at === idx && y.state !== 'error' && !(y.redoOf)).length;
     return Math.max(0, Math.min(6, Math.max(1, Number(p.opts.illustCount || state.settings.illustCount) || 3)) - have);
   };
+  // 🎞 삽화 연출: 천천히 움직임(켄 번스)·새로 그려진 삽화가 흐릿→또렷 (전투 글이면 살짝 흔들림). 다시 그려져도 이어서 움직이게 시작 시각을 기억해요
+  const illT0 = new Map(), illRv = new Map(); let illSeeded = false;
+  const illWrap = (x, idx, img) => {
+    const now = Date.now();
+    let hsh = 0; for (const c of String(x.id)) hsh = (hsh * 31 + c.charCodeAt(0)) >>> 0;
+    const dir = [[-1.4, -1], [1.4, -1], [-1.2, 1], [1.2, 1]][hsh % 4];
+    const w = h('div', { class: 'illw', style: { '--kx': dir[0] + '%', '--ky': dir[1] * 0.8 + '%', '--ks': (1.06 + (hsh % 5) * 0.01).toFixed(2), '--ko': ['30% 30%', '70% 30%', '30% 70%', '70% 70%'][(hsh >> 3) % 4] } }, img);
+    let t0 = illT0.get(x.id);
+    if (t0 == null) { t0 = now; illT0.set(x.id, t0); if (illSeeded) illRv.set(x.id, now); }
+    w.style.setProperty('--kd', -(((now - t0) / 1000) % 56) + 's');
+    const rt = illRv.get(x.id);
+    if (rt != null && now - rt < 1600 && fxOn('fxReveal')) {
+      const msg = E.messages()[idx]; const bat = moodOf(msg && String(msg.data || ''), null) === 'battle';
+      w.classList.add(bat ? 'rvb' : 'rv'); w.style.setProperty('--rd', -((now - rt) / 1000) + 's');
+    }
+    return w;
+  };
+  let illIO = null;
+  const illWatch = () => { // 화면에 보이는 삽화만 움직여요 (배터리)
+    try {
+      if (!illIO) illIO = new IntersectionObserver((es) => { for (const e of es) e.target.classList.toggle('vis', e.isIntersecting); }, { threshold: 0.1 });
+      illIO.disconnect(); root.querySelectorAll('.illw').forEach((el) => illIO.observe(el));
+    } catch { root.querySelectorAll('.illw').forEach((el) => el.classList.add('vis')); }
+  };
   const draw = async (pending) => {
     const msgs = E.messages();
     const st = styleOf(b);
@@ -4240,7 +4357,7 @@ async function playScreen(p, fresh) {
       for (const x of pics) {
         if (illHidden(x)) continue;
         const url = await illustUrl(x);
-        if (url) done.push({ x, el: h('img', { class: 'ill', 'data-ill': x.id, src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) }), badge: reviewBadge(x) });
+        if (url) done.push({ x, el: illWrap(x, idx, h('img', { class: 'ill', 'data-ill': x.id, src: url, alt: x.caption || '삽화', title: x.caption || '', onclick: () => illustSheet(x) })), badge: reviewBadge(x) });
         else if (x.state === 'error') rest.push(illBox(x));
       }
       { const gb0 = illGroupBox(idx); if (gb0) rest.push(gb0); }
@@ -4289,6 +4406,7 @@ async function playScreen(p, fresh) {
     if (follow) { stuck = true; host.scrollTop = host.scrollHeight; } else place();
     const t0 = Date.now();
     for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
+    illSeeded = true; illWatch();
     fxUpdate();
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
@@ -5596,7 +5714,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
     h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
-  page.querySelector('.pp-col').append(cutLayer);
+  page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
   fxUpdate();

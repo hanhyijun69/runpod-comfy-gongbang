@@ -1127,3 +1127,18 @@ html[data-fx=off] .wk-info .wk-info-h::after { display: none; }
 .pb-val { flex: none; min-width: 92px; text-align: right; white-space: nowrap; }
 @media (min-width: 900px) { .pp-news { font-size: 14px; padding: 7px 16px; } .pp-bond { padding: 8px 22px 0; } }
 .pb-card.pb-go { padding: 6px 10px; }
+
+/* 🌧 날씨·분위기 입자: 글 위에 아주 옅게, 눌러도 통과 */
+.wxlayer { position: absolute; z-index: 4; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .8s; }
+.wxlayer.on { opacity: 1; }
+.wxlayer .wxcv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wxlayer .wxfog { position: absolute; inset: 0; display: none; }
+.wxlayer[data-wx="fog"] .wxcv { display: none; }
+.wxlayer[data-wx="fog"] .wxfog { display: block; }
+.wxfog i { position: absolute; width: 90%; height: 45%; border-radius: 50%; background: radial-gradient(closest-side, #cfd8e655, transparent); filter: blur(18px); animation: wxDrift 26s ease-in-out infinite alternate; }
+.wxfog i:nth-child(1) { top: 5%; left: -20%; }
+.wxfog i:nth-child(2) { top: 40%; left: 30%; animation-duration: 34s; animation-delay: -9s; }
+.wxfog i:nth-child(3) { top: 65%; left: -10%; animation-duration: 30s; animation-delay: -17s; }
+@keyframes wxDrift { from { transform: translateX(-8%); } to { transform: translateX(22%); } }
+@media (prefers-reduced-motion: reduce) { .wxlayer { display: none; } }
+html[data-fx=off] .wxlayer { display: none; }
