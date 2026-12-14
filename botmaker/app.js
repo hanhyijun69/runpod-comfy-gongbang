@@ -3182,10 +3182,21 @@ const RUMOR_RE = /소문|예언|예고|훗날|나중에|앞으로|미래|꿈|상
 // 지금 이야기 날짜 뒤에 올 일정 몇 개를 이번 턴 프롬프트에 알려 줘요 (일정 목록 전체가 아니라 가까운 4개 · 크기 일정)
 function scheduleLore(mem, b) {
   const today = dayOf(mem.when); if (today == null) return [];
-  const up = scheduleOf(b).filter((s) => s.day > today).slice(0, 4);
-  if (!up.length) return [];
+  const all = scheduleOf(b).filter((s) => s.day >= today);
+  const fut = all.filter((s) => s.day > today);
+  if (!fut.length) return [];
+  // 가까운 사흘(다음 일정 날 + 이틀)의 일정은 로어북 하나에 한 줄씩 다 알려 줘요. 4개만 보여 주면 같은 날 여럿이 몰린 봇에서
+  // 뒤쪽 사람은 한 번도 AI에게 닿지 않아 이야기에 나오지 못했어요 (첫 균열: 일정 293개 가운데 178개가 한 번도 안 보임)
+  const end = fut[0].day + 2; const seen = new Set(); let near = [];
+  for (const s of all) { if (s.day > end) break; if (seen.has(s.who)) continue; seen.add(s.who); near.push(s); }
+  const kinds = new Map((b.lore || []).filter((l) => l && !groupIdOf(l)).map((l) => [l.name || '', kindOf(l)]));
+  const rank = (s) => (kinds.get(s.who) === 'person' ? 0 : /^(?:🔒|📜|💎|🌐)/u.test(s.who) ? 2 : 1); // 사람 먼저, 작가 메모·연표는 나중
+  near.sort((x, y) => (x.day === today) - (y.day === today) || rank(x) - rank(y) || x.day - y.day);
+  near = near.slice(0, 14).sort((x, y) => x.day - y.day);
+  for (const s of fut) { if (near.length >= 4) break; if (!near.includes(s)) near.push(s); }
   const c = K.calOf(b);
-  return [{ name: '📅 앞날 일정', always: true, order: 860, content: `[설정에 적힌 앞날 일정 — 지금 이야기는 D+${today} 무렵이야. 아래는 아직 오지 않은 일이니 그날이 되기 전에 앞당겨 일어나게 하지 말고, 그날이 가까워지면 조짐만 자연스럽게 깔아 둬]\n${up.map((s) => `- D+${s.day}${c ? ` = ${K.fmtDay(c, s.day)}` : ''}: ${s.text}`).join('\n')}` }];
+  const whoOf = (s) => (s.who && s.who !== '시나리오' ? ` · ${s.who}` : '');
+  return [{ name: '📅 앞날 일정', always: true, order: 860, content: `[설정에 적힌 앞날 일정 — 지금 이야기는 D+${today} 무렵이야. 아래는 아직 오지 않았거나 오늘 남은 일이니 그날이 되기 전에 앞당겨 일어나게 하지 말고, 그날이 가까워지면 조짐만 자연스럽게 깔아 둬. 이미 일어난 일은 되풀이하지 마. 같은 무렵 여러 사람이 처음 나오면 한 장면에 몰아넣지 말고 장면과 날을 나눠 쓰고, 먼 곳 사람은 뉴스·방송·소문으로 먼저 비춰]\n${near.map((s) => `- D+${s.day}${s.day === today ? ' (오늘)' : ''}${c ? ` = ${K.fmtDay(c, s.day)}` : ''}${whoOf(s)}: ${s.text}`).join('\n')}` }];
 }
 // 🕰 이야기 속 시계: 시작 날짜를 정한 봇은 지금 날짜·요일·계절·밤낮과 인물 나이를 달력으로 지키게 매 답 프롬프트에 넣어요 (AI 호출 없음)
 function clockLore(mem, b, query = '') {
