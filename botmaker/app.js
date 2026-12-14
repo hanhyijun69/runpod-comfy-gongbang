@@ -47,6 +47,7 @@ import { abilIcon, abilKind } from './abilicons.js';
 import * as SK from './skillfx.js';
 import * as K from './calendar.js';
 import * as cloud from './cloud.js';
+import * as bk from './backup.js';
 import * as gb from './gongbang.js';
 import * as ib from './gongbang-bot.js';
 import { scanAssets, probeImages, contactSheet } from './assetcheck.js';
@@ -310,6 +311,18 @@ function roleModelBox(s) {
     pick('side'), pick('light'));
 }
 
+// ---------- 💾 내 기기 백업 파일 (backup.js) ----------
+let bkUI = null;
+const getBk = () => (bkUI ||= bk.createUI({
+  h, sheet, toast, db, settings: () => state.settings, saveSettings, addVersion, cloudPushSoon: (id) => cloudPushSoon(id),
+  playSave: (p) => playSave(p), playList: (id) => playList(id),
+  beforeBot: async (id) => { if (state.bot && state.bot.id === id) await saveNow(); },
+  afterBot: async (id) => {
+    if (state.bot && state.bot.id === id) { const f = await db.getBot(id); if (f) { f.lore.forEach((l) => { l.ext ||= {}; }); state.bot = f; cloudStamp.set(id, f.updated || 0); renderBot(); } }
+    else if (!state.bot) home();
+  },
+}));
+
 // ---------- ☁️ 클라우드 저장: 폰·PC·Claude가 같은 봇을 봐요 ----------
 let cloudTimer, cloudBusy = false;
 const cloudPending = new Set();
@@ -547,6 +560,7 @@ async function home() {
     h('header', { class: 'top' }, h('div', { class: 'brand grow' }, h('span', { class: 'dot' }), '공방 봇 만들기'), h('button', { class: 'btn ghost', onclick: guideSheet, 'aria-label': '가이드', title: '처음 쓰는 사람용 가이드' }, '❓'), h('button', { class: 'btn ghost', onclick: settingsSheet, 'aria-label': '설정' }, '⚙︎')),
     h('main', { class: 'home' },
       h('button', { class: 'btn primary', style: { width: '100%', padding: '14px', fontSize: '17px', margin: '0 0 12px' }, onclick: () => { if (!bots.length) { toast('먼저 봇이 필요해요. 아래에 어떤 봇인지 적어서 만들어 보세요'); prompt.scrollIntoView({ behavior: 'smooth', block: 'center' }); prompt.focus(); return; } chatStartSheet(bots); } }, '▶ 채팅 시작'),
+      getBk().banner(),
       h('section', { class: 'hero' },
         h('div', { class: 'hero-t' }, '봇 만들기'),
         genreRow,
@@ -9244,6 +9258,7 @@ function settingsSheet() {
         h('button', { class: 'btn', onclick: () => cloudSync(false) }, '지금 맞추기'),
         h('button', { class: 'btn', onclick: () => backupRestoreSheet() }, '🛟 백업에서 되살리기'),
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
+    cloud.configured(s) && getBk().card(),
     h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
       h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.' + (cloud.configured(s) ? ' 팟이 새로 만들어져 주소가 바뀌면 알아서 따라가요.' : '')),
