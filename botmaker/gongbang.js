@@ -2,6 +2,7 @@
 // 공방 8080 주소의 /api/dusk/* 통로(patches/dusk_bridge.py)를 비밀번호 헤더로 불러요.
 // 런팟 auth_proxy 가 이 페이지 주소(github.io)에서 오는 요청을 허락해야 해요(GONGBANG_CORS_ORIGINS).
 
+import * as nai from './nai.js';
 export const SCENES = [
   { name: '대표', prompt: 'upper body, looking at viewer, smile, simple background', kind: 'icon' },
   { name: '기본', prompt: 'upper body, looking at viewer, neutral expression, simple background', kind: 'emotion' },
@@ -40,6 +41,8 @@ export async function health(s) { return json(s, '/api/dusk/health'); }
 
 // look: {appearance: "태그, 태그", outfits: [{name, tags}]}
 // seed: 얼굴 고정 시드(⭐ 고른 그림의 시드). 없으면 장면마다 새 시드를 정해서 보내고, 결과에 그 시드가 남아요.
+// 봇마다 그림 엔진이 달라요: bot.imageEngine === 'nai' 이면 NAI로 (토큰·모델은 설정에서)
+export const forBot = (s, b) => (b && b.imageEngine === 'nai' && nai.hasToken(s) ? { ...s, imageEngine: 'nai' } : s);
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 // reference: 같은 얼굴로 그릴 때 참조할 그림(Blob). 공방이 이 그림을 보고 얼굴·머리·옷을 맞춰 그려요(시드보다 훨씬 잘 맞아요).
 async function refPayload(blob) {
@@ -63,6 +66,7 @@ async function refPayload(blob) {
 // 공방 통로가 참조 그림을 받을 수 있는지 (런팟을 껐다 켜야 새 통로가 켜져요). 주소마다 한 번만 물어봐요.
 const refSupport = new Map();
 export async function supportsReference(s) {
+  if (s.imageEngine === 'nai') return false;
   const key = String(s.podUrl || '');
   if (!refSupport.has(key)) {
     try { refSupport.set(key, !!(await health(s)).reference); } catch { return false; }
@@ -71,6 +75,7 @@ export async function supportsReference(s) {
 }
 // style: 이 봇의 그림체 이름(없으면 공방에 저장된 기본 그림체)
 export async function startJob(s, { character, look, outfit, scenes, meta, seed, reference, style }) {
+  if (s.imageEngine === 'nai') return nai.startJob(s, { character, look, outfit, scenes, seed });
   const ref = await refPayload(reference);
   const o = (look.outfits || []).find((x) => x.name === outfit) || { name: outfit || 'default', tags: '' };
   const fixed = Number.isInteger(seed) && seed >= 0 ? seed : null;
@@ -111,6 +116,7 @@ export async function sceneStyle(s, wanted) {
 // 실제 팟 시험: black border·black background 같은 "검정" 네거티브를 넣으면 검은 머리가 갈색으로 바뀌어서 뺐어요
 export const FRAME_NEGATIVE = 'vignette, oval frame, round frame, picture frame, framed, border, letterboxed, pillarboxed, comic panel, multiple views, speech bubble, text';
 export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference, style, negative }) {
+  if (s.imageEngine === 'nai') return nai.startScene(s, { character, appearance, outfitTags, prompt, size, seed, negative });
   const stylePreset = await sceneStyle(s, style);
   return json(s, '/api/dusk/batch', {
     method: 'POST',
@@ -130,27 +136,30 @@ export async function startScene(s, { character, appearance, outfitTags, prompt,
 // ---- 여러 인물 장면 (공방 삽화 파이프라인: 인물마다 영역·대표 그림 참조) ----
 const sceneSupport = new Map();
 export async function supportsMulti(s) {
+  if (s.imageEngine === 'nai') return true;
   const key = String(s.podUrl || '');
   if (!sceneSupport.has(key)) {
     try { const hh = await health(s); if (!hh.scene) { sceneSupport.set(key, false); return false; } await json(s, '/api/dusk/scene/bots'); sceneSupport.set(key, true); } catch { return false; }
   }
   return sceneSupport.get(key);
 }
-export async function sceneBots(s) { return (await json(s, '/api/dusk/scene/bots')).bots || []; }
+export async function sceneBots(s) { if (s.imageEngine === 'nai') return []; return (await json(s, '/api/dusk/scene/bots')).bots || []; }
 // 인물 등록·갱신: {bot, name(영문), tags, outfit, negative, image:{b64, ext}}
-export async function sceneCharacter(s, body) { return json(s, '/api/dusk/scene/character', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+export async function sceneCharacter(s, body) { if (s.imageEngine === 'nai') return { success: true }; return json(s, '/api/dusk/scene/character', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
 // {bot, scene, composition, supplement, negative, characters:[{name, prompt, negative?, ref?}]} → {id}
-export async function startMulti(s, body) { return json(s, '/api/dusk/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-export async function multiStatus(s, id) { return json(s, '/api/dusk/scene/' + encodeURIComponent(id)); }
+export async function startMulti(s, body) { if (s.imageEngine === 'nai') return nai.startMulti(s, body); return json(s, '/api/dusk/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+export async function multiStatus(s, id) { if (nai.isNai(id)) return nai.multiStatus(id); return json(s, '/api/dusk/scene/' + encodeURIComponent(id)); }
 export async function multiImage(s, id) {
+  if (nai.isNai(id)) return nai.image(id);
   const res = await request(s, '/api/dusk/scene/' + encodeURIComponent(id) + '/image');
   if (!res.ok) throw new Error(`그림을 받지 못했어요 (${res.status})`);
   return res.blob();
 }
-export async function jobStatus(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id)); }
-export async function cancelJob(s, id) { return json(s, '/api/dusk/batch/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); }
+export async function jobStatus(s, id) { if (nai.isNai(id)) return nai.jobStatus(id); return json(s, '/api/dusk/batch/' + encodeURIComponent(id)); }
+export async function cancelJob(s, id) { if (nai.isNai(id)) return nai.cancel(id); return json(s, '/api/dusk/batch/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }); }
 
 export async function fetchImage(s, character, item) {
+  if (nai.isNai(String(item.file || ''))) { const [jid, key] = String(item.file).split('#'); return nai.image(jid, key); }
   const file = item.file || (item.result && item.result.filename);
   if (!file) throw new Error('그림 파일 이름이 없어요');
   const seg = (x) => encodeURIComponent(String(x));

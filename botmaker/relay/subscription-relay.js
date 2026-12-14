@@ -215,7 +215,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(204, {
       "access-control-allow-origin": origin,
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Content-Type, X-Relay-Token",
+      "access-control-allow-headers": "Content-Type, X-Relay-Token, X-Nai-Token",
       "access-control-allow-private-network": "true",
       "access-control-max-age": "600",
       vary: "Origin",
@@ -255,6 +255,23 @@ const server = http.createServer((req, res) => {
       }
       try { send(req, res, 200, { text: await chat(body, ac.signal) }); }
       catch (e) { console.warn("실패:", e.message); send(req, res, e.status || 502, { error: e.message }); }
+    });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/nai") {
+    // 🖼 NAI 그림: 앱이 보낸 요청을 NovelAI로 그대로 전달해요(토큰은 이번 요청에만 쓰고 저장·기록하지 않아요)
+    const token = String(req.headers["x-nai-token"] || "");
+    if (!token) return send(req, res, 400, { error: "NAI 토큰이 없어요" });
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) req.destroy(); else chunks.push(c); });
+    req.on("end", async () => {
+      try {
+        const r = await fetch("https://image.novelai.net/ai/generate-image", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: Buffer.concat(chunks) });
+        const buf = Buffer.from(await r.arrayBuffer());
+        const h = { "content-type": r.ok ? "application/zip" : "text/plain; charset=utf-8", "cache-control": "no-store", vary: "Origin" };
+        if (allowedOrigin(req.headers.origin)) h["access-control-allow-origin"] = req.headers.origin;
+        res.writeHead(r.status, h); res.end(buf);
+      } catch (e) { console.warn("NAI 실패:", e.message); send(req, res, 502, { error: "NAI에 닿지 않아요: " + e.message }); }
     });
     return;
   }
