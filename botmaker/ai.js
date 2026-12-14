@@ -737,6 +737,14 @@ export const ILLUST_DIRECTION = `[연출 5요소 — scene 태그를 쓰기 전�
 - 이 요소는 core·subject·사람 수·위의 규칙을 바꾸지 마. 위 사전의 "피할 것"과 부딪히면 사전이 먼저야. 성적으로 읽힐 수 있는 구도는 쓰지 마.`;
 
 // ⚠️ 자주 틀리는 그림 패턴 (실제 플레이에서 모은 사고 목록) — 연출 감독이 그리기 전에 하나씩 확인해요
+// NAI(V5)용 연출 추가 지침: 군중·다수 소형 개체를 그리면 프랙탈 패턴·어두운 노이즈가 돼서 장면이 안 읽혀요 (실제 플레이 사고). NAI 봇일 때만 시스템 지침 뒤에 붙여요.
+export const ILLUST_NAI_ADDON = `
+[NAI 그림 AI 전용 주의 — 이 봇은 NAI로 그려. 반드시 지켜]
+- 군중·수십 개체·떼(낙하산 인원, 구경꾼, 괴물 무리, 병력)를 한 화면에 가득 그리지 마. 작은 개체가 빽빽하면 프랙탈·모자이크 무늬가 돼서 장면이 안 읽혀. 많은 것을 "소수(1~3)의 큰 대표 개체 + 나머지는 흐릿한 실루엣 몇 개"로 줄여. scene 태그에 crowd, many, swarm, dozens 같은 말을 쓰지 말고 "a few"·구체 수(three figures)로 써.
+- 주요 피사체(인물 또는 핵심 대상) 하나를 화면의 1/3 이상 크게, 가운데나 삼분할 위치에 둬. wide shot에서도 주인공은 작은 점이 되면 안 돼.
+- 어두운 장면(밤·실내·균열)도 읽혀야 해: 주요 피사체에 rim light, backlighting 또는 한 군데 밝은 빛(lantern glow, red emergency lights, crack glowing orange)을 꼭 넣고, "dark, black, pitch black, dim"만 쓰지 마. 균열·틈은 가로 전체를 덮는 어두운 틈 클로즈업 대신 "건물과 하늘 사이의 큰 균열 하나 + 인물 실루엣"으로 구도를 잡아.
+- 한 화면에 핵심 소재는 하나: 균열이면 균열, 군중이면 군중의 대표 한 명. 배경 디테일 태그는 3~4개까지만.`;
+
 export const ILLUST_PITFALLS = `[자주 틀리는 패턴 — 태그를 내보내기 전에 하나씩 확인해]
 1) 직업복·제복 오독: 그림 AI는 간호복을 세일러복·교복으로, 군복을 교복으로 읽어. 직업복·제복이 나오면 구체 태그(간호복 → navy scrubs, V-neck scrub top, stethoscope / 군복 → camouflage fatigues, tactical vest)를 쓰고, 헷갈리기 쉬운 옷을 "negative"에 넣어(예: school uniform, sailor uniform, serafuku, sailor collar, pleated skirt).
 2) 누락된 사람: 글에서 장면의 핵심인 다친 사람·환자·아이·적 등이 있으면 반드시 others에 넣어(합쳐 3명까지). caption에 쓴 사람은 전부 태그에도 있어야 해. 3명을 넘으면 가장 핵심인 3명만 caption·태그에 쓰고 나머지는 caption에서도 빼(그림에 없는 사람을 설명하지 마).

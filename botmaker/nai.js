@@ -31,7 +31,10 @@ export const NAI_SAMPLERS = ['k_euler_ancestral', 'k_euler', 'k_dpmpp_2s_ancestr
 export const NAI_SCHEDULES = ['karras', 'native', 'exponential', 'polyexponential'];
 const pick = (v, d) => (v == null || v === '' ? d : v);
 const orDef = (v, d) => (v == null ? d : v); // 칸을 비워 두면 비운 대로(기본값으로 안 돌아가요)
-const cfgOf = (s, kind) => { const p = presetOf(s); return { style: orDef(s.naiStyle, p.style), quality: kind === 'scene' ? orDef(s.naiQualityScene, p.qualityScene != null ? p.qualityScene : p.quality) : orDef(s.naiQuality, p.quality), neg: orDef(s.naiNeg, p.neg) }; };
+// 장면 삽화(군중·풍경·괴물 등 인물이 작은 그림)에 풀 작가 믹스를 쓰면 작은 형체가 프랙탈처럼 빽빽해져요(12-14 시험). 장면에는 줄인 작가 믹스 + 반복무늬 네거티브를 써요. 사용자가 그림체 칸을 직접 고쳤으면 그대로 따라요.
+const SCENE_STYLE = '0.8::artist:arisaka_ako::, 0.8::artist:naku (naku999ziye)::, 0.8::artist:tacfigure::, 0.7::artist:riffraffhellyea::, 0.6::artist:mx2j::, year 2025';
+const SCENE_NEG = 'repeating pattern, tiny figures, fractal, crowd, many small people, mosaic, tiled, dark noise, pitch black, muddy';
+const cfgOf = (s, kind) => { const p = presetOf(s); const sc = kind === 'scene' && s.naiStyle == null && p === NAI_PRESETS.new; return { style: sc ? SCENE_STYLE : orDef(s.naiStyle, p.style), quality: kind === 'scene' ? orDef(s.naiQualityScene, p.qualityScene != null ? p.qualityScene : p.quality) : orDef(s.naiQuality, p.quality), neg: [orDef(s.naiNeg, p.neg), sc ? SCENE_NEG : ''].filter(Boolean).join(', ') }; };
 // Opus 무료 조건: 한 장씩 · 1024×1024(1,048,576px) 이하 · 28스텝 이하
 const SIZES = { portrait: [832, 1216], landscape: [1216, 832], square: [1024, 1024] };
 
