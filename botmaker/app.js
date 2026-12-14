@@ -3852,10 +3852,17 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, pace: 0 };
 const READ_OPTS = {
-  size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
+  size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], pace: ['시원하게', '보통', '묵직하게'],
 };
+// 📖 글 읽는 맛: 답의 분량·묘사 밀도를 고르면 다음 답부터 작가에게 알려 줘요 (기본 = 시원하게)
+const PACE_RULE = [
+  '시원하게: 한 답 1,500~2,500자, 장면 1~2개. 문장은 대부분 40자 안쪽, 문단은 1~3문장. 묘사는 장면 첫머리 두세 문장으로 그림만 세우고 나머지는 행동·대사로 빠르게 전개해. 비유는 장면 하나에 한두 개까지. 이야기가 한 답에 확실히 한 걸음 나아가야 해.',
+  '보통: 한 답 2,500~4,000자, 장면 1~3개. 문단은 2~4문장. 묘사와 전개를 반반으로, 비유는 장면 하나에 두세 개까지.',
+  '묵직하게: 한 답 4,000~6,000자. 오감 묘사를 촘촘하게, 문단은 3~6문장. 분위기를 천천히 쌓되 같은 말 되풀이·비유 연쇄는 여전히 피해.',
+];
+const paceLore = () => { const i = readOf().pace ?? 0; return [{ name: '📖 글 읽는 맛', always: true, order: 945, content: `[글 읽는 맛 — 독자가 고른 분량·밀도. 이번 답은 이대로 써]\n${PACE_RULE[i] || PACE_RULE[0]}` }]; };
 const readOf = () => ({ ...READ_DEFAULT, ...(state.settings.read || {}) });
 function readCss(r, dialog) {
   const sc = [0.9, 1, 1.15, 1.3][r.size] ?? 1;
@@ -4162,7 +4169,7 @@ function readControls(onChange) {
   const seg = (k, label) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'hint', style: { margin: '0 0 4px' } }, label),
     h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, READ_OPTS[k].map((t, i) => h('button', { class: 'btn small' + (readOf()[k] === i ? ' primary' : ''), onclick: () => set(k, i) }, t))));
   const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
-  const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
+  const draw = () => box.replaceChildren(seg('pace', '📖 글 읽는 맛 (다음 답부터: 시원하게 = 짧고 빠르게, 묵직하게 = 묘사 많이)'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
@@ -5725,7 +5732,7 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
