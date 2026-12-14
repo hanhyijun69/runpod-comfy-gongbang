@@ -11,6 +11,7 @@
 #   UPSTREAM_REPO       원본 저장소 (기본 https://github.com/lbh848/comfyui_hooking_server)
 #   UPSTREAM_BRANCH     기본 main
 #   IDLE_STOP_MINUTES   이 시간(분) 동안 접속·GPU 사용이 없으면 Pod 를 스스로 종료 (기본 60, 0=끄기)
+#   WARM_CACHE          0 이면 켜질 때 파일 미리 읽기(예열)를 끔 (기본 1)
 #   PUBLIC_KEY          (런팟이 자동 설정) SSH 공개키 — 설정되어 있으면 sshd 를 켠다
 set -uo pipefail
 
@@ -29,6 +30,11 @@ export IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-60}"
 
 mkdir -p "$TOOLS" "$LOG_DIR"
 exec > >(tee -a "$LOG_DIR/start-$(date +%Y%m%d).log") 2>&1
+
+# 네트워크 볼륨 캐시 예열 (Comfy 가 켜지며 읽을 파일들을 미리 동시에 읽어 둔다 — 켜지는 시간 단축). 끄려면 WARM_CACHE=0
+if [ "${WARM_CACHE:-1}" != "0" ] && [ -f "$HERE/scripts/warm_cache.sh" ]; then
+    nohup nice -n 10 bash "$HERE/scripts/warm_cache.sh" >> "$LOG_DIR/warm.log" 2>&1 &
+fi
 
 step() { echo; echo "==== [$(date +%H:%M:%S)] $* ===="; }
 die()  { echo "[오류] $*"; echo "로그: $LOG_DIR"; sleep infinity; }  # Pod 가 재시작 루프에 빠지지 않게 멈춰 둔다
