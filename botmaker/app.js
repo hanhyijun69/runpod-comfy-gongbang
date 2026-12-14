@@ -6786,7 +6786,8 @@ async function playScreen(p, fresh) {
     const rows = open.map((c) => {
       const nowV = mergeNowVal(b, c); const base = firstFrom(c);
       const conflict = nowV != null && normName(nowV) !== normName(base) && normName(nowV) !== normName(c.to);
-      const same = nowV != null && normName(nowV) === normName(c.to);
+      const inBot = (c.kind === 'new' && b.lore.some((l) => !groupIdOf(l) && normName(l.name) === normName(c.who))) || ((c.kind === 'item' || c.kind === 'ability') && itemsOf(b).list.some((o) => normName(o.name) === normName(c.what))) || (c.kind === 'outfit' && (((extOf(b.lore.find((l) => l.name === c.who) || { ext: {} }).gongbang_look || {}).outfits) || []).some((o) => normName(o && o.name) === normName(c.what)));
+      const same = inBot || (nowV != null && normName(nowV) === normName(c.to));
       return { c, on: MERGE_REC.has(c.kind) && !conflict && !same, mode: CHG_KIND[c.kind] && CHG_KIND[c.kind].time ? 'stage' : 'base', conflict, nowV, same };
     }).filter((r) => !r.same);
     const stageNames = {};
