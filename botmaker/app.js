@@ -9436,9 +9436,10 @@ function naiLab() {
     const outfit = ((p.look.outfits || [])[0] || {}).tags || '';
     const seeds = Array.from({ length: +nSel.value }, () => Math.floor(Math.random() * 2 ** 32));
     const models = [['nai-diffusion-5-full', 'V5 Full'], ['nai-diffusion-4-5-full', 'V4.5 Full']];
+    let k = 0;
     for (const sd of seeds) for (const [m, label] of models) {
       if (stop || !grid.isConnected) break;
-      const cell = h('div', { style: { textAlign: 'center', fontSize: '12px' } }, `${label} · ${sd} 그리는 중…`); grid.append(cell);
+      const cell = h('div', { style: { textAlign: 'center', fontSize: '12px' } }, `${label} · ${sd} 그리는 중… (${++k}/${seeds.length * models.length}, 한 장씩)`); grid.append(cell);
       try {
         const blob = await nai.lab(s, { model: m, appearance: p.look.appearance, outfit, scene, seed: sd, size });
         const u = URL.createObjectURL(blob); urls.push(u);
