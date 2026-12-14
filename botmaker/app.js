@@ -2632,7 +2632,7 @@ async function testChat() {
     const block = async (idx, role) => {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
-      if (role !== 'user') { try { readify(body, rd, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); } }
+      if (role !== 'user') { try { readify(body, { ...rd, prop: rd.fxProp !== false }, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); } }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx < 0 && greets.filter(Boolean).length > 1 && !msgs.length) {
         const go = (d) => async () => { do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); draw(); };
@@ -3721,7 +3721,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -3745,10 +3745,114 @@ function readCss(r, dialog) {
 .ln.big{margin:.7em 0;padding:6px 12px;text-align:center;font-weight:800;border-top:1px solid #4a4470;border-bottom:1px solid #4a4470;background:#211f33}
 .ln.sys{margin:.55em 0;padding:7px 12px;border:1px solid #3f6d8f;border-radius:8px;background:#14232f;color:#a9d6f5 !important;font-size:.92em;font-family:ui-monospace,Menlo,Consolas,monospace}
 .chatbox{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:.55em 0;padding:8px 10px;border-radius:12px;background:#1a1a23;border:1px solid #2e2e3c}
-.cb{max-width:94%;padding:3px 12px;border-radius:4px 14px 14px 14px;background:#2d2d3c;font-size:.92em;line-height:1.55;color:#dcdcf0}`;
+.cb{max-width:94%;padding:3px 12px;border-radius:4px 14px 14px 14px;background:#2d2d3c;font-size:.92em;line-height:1.55;color:#dcdcf0}
+.prop{margin:14px 0;border-radius:12px;border:1px solid #4a4470;background:#1d1d27;overflow:hidden;line-height:1.5}
+.prop>summary{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;list-style:none;font-size:.9em;color:#d9d4f5}
+.prop>summary::-webkit-details-marker{display:none} .prop .pr-ic{font-size:1.25em} .prop .pr-t{font-weight:700;flex:none} .prop .pr-s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8d8aa5;font-size:.9em} .prop .pr-go{flex:none;margin-left:auto;font-size:.8em;color:#b9adff;padding:1px 9px;border:1px solid #4a4470;border-radius:999px}
+.prop[open] .pr-go{font-size:0}.prop[open] .pr-go::after{content:'접기';font-size:11px}
+.prop[open]>.pr-in{animation:prOpen .35s ease-out}
+@keyframes prOpen{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.prop[open]>.pr-in{animation:none}}
+:host-context(html[data-fx=off]) .prop[open]>.pr-in{animation:none}
+.pr-in{margin:0 10px 10px;padding:14px 16px;border-radius:6px;font-size:.95em;color:#2b241a !important}
+.pr-in *{color:inherit !important}
+.pr-letter{background:#f1e6cf;font-family:'Nanum Myeongjo','Batang',serif;line-height:1.85;box-shadow:inset 0 0 0 1px #d8c8a3}
+.pr-doc{background:#f4f4f2;border:1px solid #c8c8c0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+.pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Nanum Pen Script','Gaegu',cursive;font-size:1.05em}
+.pr-news{background:#e9e6dd;font-family:'Nanum Myeongjo','Batang',serif;border-top:3px double #333}
+.pr-hd{font-weight:800;font-size:1.15em;line-height:1.35;margin-bottom:.4em;padding-bottom:.35em;border-bottom:1px solid #8a867a}
+.pr-sms{background:#0f1118;padding:10px;color:#eee !important}
+.pr-phone{display:flex;flex-direction:column;gap:6px;max-width:340px;margin:0 auto;padding:10px;border-radius:18px;background:#10131c;border:2px solid #2c3142}
+.pr-b{align-self:flex-start;max-width:82%;padding:6px 12px;border-radius:4px 16px 16px 16px;background:#2d3142;color:#eef0fa !important;font-size:.95em}
+.pr-b *{color:inherit !important} .pr-b small{display:block;font-size:.72em;opacity:.7;margin-bottom:1px}
+.pr-b.me{align-self:flex-end;border-radius:16px 4px 16px 16px;background:#4c7cf0}
+.pr-l+.pr-l{margin-top:.35em}`;
+}
+
+// 📜 소품 카드: 편지·문자·기사·수첩 같은 글 소품이 나오면 접힌 카드로 보여 줘요 (AI 호출 없음. 글에서 표식을 찾아요)
+const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류가 이야기에 나올 때만]
+그 소품의 글을 본문과 별도 문단으로, 문단 맨 앞에 표식을 붙여 써. 표식: [편지] [문자] [기사] [수첩] [서류]. 한 문단 안에서 줄을 바꿔 이어 써도 되고(여러 줄이면 문단 끝에 [/끝]을 붙여), 따옴표는 붙이지 마.
+예) [편지] 소리에게,\\n거기는 많이 춥지? 밥 거르지 말고.\\n— 서현 씀
+예) [문자] 서현: 어디야?\\n나: 지금 가는 중
+예) [기사] 균열 인근 폐업 상점 잇따라 | 4일 오전 북구 일대에서…
+- [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
+- 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
+const PROP_KINDS = [
+  ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
+  ['news', '📰', '기사', /^(기사|신문|호외)$/], ['note', '📓', '수첩', /^(수첩|메모|쪽지|일기|노트|기록)$/], ['doc', '📄', '서류', /^(서류|공문|문서|계약서|보고서)$/],
+];
+const propKind = (w) => PROP_KINDS.find((k) => k[3].test(w));
+const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '문자', '메시지', '메세지', '카톡', '톡', 'DM', '디엠', '기사', '신문', '호외', '수첩', '메모', '쪽지', '일기', '노트', '서류', '공문', '문서', '계약서', '보고서'].join('|') + ')\\s*\\]\\s*');
+function propCard(kind, rows, user) {
+  const [key, ico, label] = kind;
+  const inner = h('div', { class: 'pr-in pr-' + key });
+  const mine = (n) => !!n && (n === '나' || n === user);
+  if (key === 'sms') {
+    const box = h('div', { class: 'pr-phone' });
+    for (const x of rows) {
+      const m = x.match(/^(?:<[^>]+>)*\s*([^:：<>"“]{1,12}?)\s*[:：]\s*([\s\S]+)$/);
+      const name = m ? m[1].trim() : '', txt = m ? m[2] : x;
+      const sp = h('div', { class: 'pr-b' + (mine(name) ? ' me' : '') });
+      if (name && !mine(name)) sp.append(h('small', {}, name));
+      const t = h('span', {}); t.innerHTML = txt; sp.append(t); box.append(sp);
+    }
+    inner.append(box);
+  } else {
+    let first = true;
+    for (const x of rows) {
+      const ln = h('div', { class: 'pr-l' });
+      ln.innerHTML = x;
+      if (key === 'news' && first && x.includes('|')) { const [t, ...rest] = x.split('|'); ln.className = 'pr-hd'; ln.innerHTML = t.trim(); inner.append(ln); const r = h('div', { class: 'pr-l' }); r.innerHTML = rest.join('|').trim(); inner.append(r); first = false; continue; }
+      first = false; inner.append(ln);
+    }
+  }
+  const sum = rows[0] ? rows[0].replace(/<[^>]+>/g, '').replace(/^[^:：]{1,12}[:：]\s*/, '').trim().slice(0, 26) : '';
+  const d = h('details', { class: 'prop prop-' + key }, h('summary', {}, h('span', { class: 'pr-ic' }, ico), h('span', { class: 'pr-t' }, key === 'sms' ? label + ' 도착' : label), sum && h('span', { class: 'pr-s' }, sum + '…'), h('span', { class: 'pr-go' }, '펼치기')), inner);
+  return d;
+}
+function propify(body, r, user) {
+  const wrap = buzzWrapOf(body);
+  const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote') || e.closest('details');
+  const ps = [...body.querySelectorAll(':scope > p, :scope > div > p')];
+  const splitRows = (html) => html.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
+  const stripQ = (x) => x.replace(/^(?:<[^>]+>)*\s*[“"‘']\s*/, (m) => m.replace(/[“"‘']\s*$/, '')).replace(/\s*[”"’']\s*(<\/[^>]+>)*\s*$/, (m) => m.replace(/[”"’']/, ''));
+  for (let i = 0; i < ps.length; i++) {
+    const pEl = ps[i]; if (!pEl.isConnected || skip(pEl)) continue;
+    const html = pEl.innerHTML.trim();
+    const text = pEl.textContent.trim();
+    const mk = html.match(PROP_OPEN);
+    if (mk) {
+      const kind = propKind(mk[1]);
+      let rest = html.slice(mk[0].length);
+      const tail = [];
+      // 여러 문단: [/끝]이 있으면 그 문단까지 (최대 8문단)
+      const END = /\[\s*\/\s*(?:끝|[가-힣A-Za-z]{1,4})\s*\]/;
+      const nxt = []; let closed = false;
+      for (let j = i + 1; j < ps.length && j <= i + 8; j++) { const q = ps[j]; if (PROP_OPEN.test(q.innerHTML)) break; nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.innerHTML)) { closed = true; break; } }
+      if (!END.test(rest) && closed) {
+        for (const q of nxt) tail.push(q);
+        rest += '<br>' + tail.map((q) => q.innerHTML).join('<br><br>');
+        tail.forEach((q) => q.remove());
+      }
+      rest = rest.replace(/\[\s*\/\s*(?:끝|편지|문자|기사|수첩|서류|메모)\s*\]/g, '');
+      const rows = splitRows(rest);
+      if (!kind || !rows.length) continue;
+      pEl.replaceWith(propCard(kind, rows.map(stripQ), user));
+      continue;
+    }
+    // 표식이 없어도: 문자·메시지로 시작하는 줄, 또는 맺음말이 뚜렷한 편지 대사 한 문단 (보수적으로만)
+    const sm = text.match(/^(?:[가-힣A-Za-z ]{0,10})?(?:문자|메시지|카톡)\s*[:：]\s*[“"]([^”"]{1,140})[”"]$/);
+    if (sm && pEl.querySelectorAll('br').length === 0) { pEl.replaceWith(propCard(PROP_KINDS[1], [stripQ(html.replace(/^[^“"]*(?=[“"])/, ''))], user)); continue; }
+    if (/^[“"][\s\S]{40,}[”"]$/.test(text) && pEl.querySelectorAll('mark').length <= 1) {
+      const sal = /^[“"]\s*(?:[^\s,，.。!?"“”]{1,10}(?:에게|께|님께|앞)\s*[,，]|(?:사랑하는|친애하는|존경하는)\s)/.test(text);
+      const sig = /(?:올림|드림|씀|보냄|拜上)\s*[”"]$/.test(text);
+      if ((sal && (sig || text.length >= 90)) || (sig && text.length >= 50)) { pEl.replaceWith(propCard(PROP_KINDS[0], splitRows(html.replace(/^(<[^>]+>)*/, '$&')).map(stripQ), user)); }
+    }
+  }
 }
 // 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
 function readify(body, r, b, names = []) {
+  if (r.prop) { try { propify(body, r, state.settings.persona || '나'); } catch (e) { console.warn('소품 카드 실패', e); } }
   const wrap = buzzWrapOf(body);
   const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote');
   const when = (t) => { try { const c = K.calOf(b); return c && /D\s*\+\s*\d+/i.test(t) ? K.fmtWhen(c, t, { keepD: false }) : t; } catch { return t; } };
@@ -3922,7 +4026,7 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
@@ -4435,7 +4539,7 @@ async function playScreen(p, fresh) {
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
       if (role !== 'user') {
         // 읽기 모양(장면 머리글·말풍선·이름표)과 글자 연출. 흔들림은 방금 온 답에서 한 번만 보여줘요
-        try { readify(body, { ...rd, fxt: rd.fxText !== false, fxs: rd.fxText !== false && !!fxLive && fxLive.idx === idx && !fxLive.done }, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); }
+        try { readify(body, { ...rd, prop: rd.fxProp !== false, fxt: rd.fxText !== false, fxs: rd.fxText !== false && !!fxLive && fxLive.idx === idx && !fxLive.done }, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); }
       }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx >= 0 && !pending) {
@@ -5425,7 +5529,7 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...(buzzOn(b) ? newsLore(p.mem, msgs) : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
