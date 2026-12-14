@@ -101,6 +101,43 @@ function blobUrl(img) {
 
 // 🖼 목록·카드의 작은 그림: 큰 그림(832×1216 ≈ 디코딩 4MB)을 수십~수백 장 한꺼번에 풀면 폰 메모리가 터져 앱이 꺼지거나 하얀 칸만 떠요
 // → 화면에 보이는 것만, 한 번에 하나씩, 작게 줄인 그림을 대신 써요 (원본은 눌러서 크게 볼 때만 읽어요)
+// 🧑 그림에서 인물(배경과 다른 부분)의 테두리 상자를 찾아 '위쪽 상반신' 3:4 창을 계산해요.
+// 배경이 한 색에 가깝지 않거나 인물이 이미 화면을 꽉 채우면 null (= 지금 그대로 보여줘요)
+export function upperBodyWindow(bmp, opts = {}) {
+  try {
+    const W = bmp.width, H = bmp.height; if (!W || !H) return null;
+    const aw = 64, ah = Math.max(8, Math.round(64 * H / W));
+    const cv = document.createElement('canvas'); cv.width = aw; cv.height = ah;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, aw, ah);
+    const d = cx.getImageData(0, 0, aw, ah).data;
+    const at = (x, y) => (y * aw + x) * 4;
+    const edge = [];
+    for (let x = 0; x < aw; x++) { edge.push(at(x, 0), at(x, 1)); }
+    for (let y = 0; y < ah - 4; y++) { edge.push(at(0, y), at(1, y), at(aw - 1, y), at(aw - 2, y)); }
+    const med = (c) => { const v = edge.map((i) => d[i + c]).sort((a, b) => a - b); return v[v.length >> 1]; };
+    const bg = [med(0), med(1), med(2)];
+    const far = (i) => Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 70;
+    if (edge.filter((i) => !far(i)).length < edge.length * 0.8) return null; // 배경이 장면처럼 복잡해요
+    const col = new Array(aw).fill(0), row = new Array(ah).fill(0);
+    let on = 0;
+    for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (far(at(x, y))) { col[x]++; row[y]++; on++; }
+    if (on < aw * ah * 0.02) return null;
+    const lo = (a, k) => { let i = 0; while (i < a.length && a[i] < k) i++; return i; };
+    const hi = (a, k) => { let i = a.length - 1; while (i >= 0 && a[i] < k) i--; return i; };
+    let x0 = lo(col, 2), x1 = hi(col, 2), y0 = lo(row, 2), y1 = hi(row, 2);
+    if (x1 <= x0 || y1 <= y0) return null;
+    const nx = (x1 + 1 - x0) / aw, ny = (y1 + 1 - y0) / ah;
+    if (nx > 0.9 && ny > 0.9) return null; // 이미 꽉 찬 상반신 그림
+    const bx = x0 / aw * W, by = y0 / ah * H, bw = nx * W, bh = ny * H;
+    let ww = Math.min(W, Math.max(W * (opts.min || 0.5), bw * 1.18)), wh = ww * 4 / 3;
+    if (wh > H) { wh = H; ww = wh * 3 / 4; }
+    // 키 큰 인물(전신)은 위쪽 절반쯤만, 머리 위 여백은 조금만
+    let wx = bx + bw / 2 - ww / 2, wy = by - wh * 0.06;
+    wx = Math.max(0, Math.min(W - ww, wx)); wy = Math.max(0, Math.min(H - wh, wy));
+    if (ww > W * 0.97 && wy < 2) return null;
+    return { x: wx, y: wy, w: ww, h: wh };
+  } catch { return null; }
+}
 const smalls = new Map();
 const SMALL_BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const smallQ = []; let smallBusy = false, smallObs = null;
@@ -114,8 +151,16 @@ async function smallPump() {
         const hit = smalls.get(img.id);
         if (hit && sameBlob(hit.blob, img.blob) && hit.px >= px) url = hit.url;
         else {
-          const bmp = await createImageBitmap(img.blob, { resizeWidth: px, resizeQuality: 'medium' });
-          const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close && bmp.close();
+          // 🧑 프로필 칸(focus): 인물이 작거나 전신이면 위쪽 상반신 3:4 로 확대해 보여줘요 (원본은 그대로)
+          const bmp = await createImageBitmap(img.blob, { resizeWidth: img.focus ? Math.round(px * 2) : px, resizeQuality: 'medium' });
+          const cv = document.createElement('canvas');
+          if (img.focus) {
+            const r = upperBodyWindow(bmp), W = bmp.width, H = bmp.height;
+            const sw = r ? r.w : W, sh = r ? r.h : Math.min(H, Math.round(W * 4 / 3)), sx = r ? r.x : 0, sy = r ? r.y : 0;
+            cv.width = px; cv.height = Math.round(px * sh / sw);
+            const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+          } else { cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); }
+          bmp.close && bmp.close();
           const out = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.9)); cv.width = cv.height = 0;
           if (out && out.size) { if (hit) URL.revokeObjectURL(hit.url); url = URL.createObjectURL(out); smalls.set(img.id, { blob: img.blob, px, url }); }
         }
@@ -130,10 +175,11 @@ function smallAsk(img, px, cb) {
   if (q) q.cbs.push(cb); else smallQ.push({ img, px, cbs: [cb] });
   smallPump();
 }
-function sImg(img, props = {}, px = 200) {
+function sImg(img, props = {}, px = 200, opts = {}) {
   const el = h('img', { alt: '', ...props });
   el.decoding = 'async';
   if (!img || !img.blob) return el;
+  if (opts.focus) img = { id: img.id + '#f', blob: img.blob, focus: true };
   const hit = smalls.get(img.id);
   if (hit && sameBlob(hit.blob, img.blob) && hit.px >= px) { el.src = hit.url; return el; }
   el.src = SMALL_BLANK;
@@ -713,7 +759,7 @@ function cardView() {
   const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
   const q = (ui.q || '').trim().toLowerCase();
   const hit = (l) => (l.name + ' ' + (l.keys || []).join(' ') + ' ' + plain(l.content || '')).toLowerCase().includes(q);
-  const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
+  const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320, { focus: true }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
   const loreBody = () => {
     if (q) { const xs = nodes.filter(hit); return [h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${xs.length}`), ...xs.map((l) => nodeCard(l))]; }
     if (ui.folder === '@person') return [h('div', { class: 'ptiles' }, persons.map(faceTile)), !persons.length && h('div', { class: 'hint' }, '종류가 "인물"인 항목이 없어요')];
@@ -1241,7 +1287,7 @@ function profilesSheet() {
   const groups = new Map();
   for (const l of list) { const k = pathOf.get(parentOf(l)) || '묶음 없음'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
   const order = [...tree.map((t) => t.path), '묶음 없음'].filter((k) => groups.has(k));
-  const card = (l) => { const pic = picsOf(b, l)[0]; return h('button', { class: 'pf-card', onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 360) : h('div', { class: 'pf-noimg' }, '🎨'), h('b', {}, l.name || '(이름 없음)'), h('small', {}, clip(plain(l.content).replace(/^이름:.*$/m, ''), 34))); };
+  const card = (l) => { const pic = picsOf(b, l)[0]; return h('button', { class: 'pf-card', onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 360, { focus: true }) : h('div', { class: 'pf-noimg' }, '🎨'), h('b', {}, l.name || '(이름 없음)'), h('small', {}, clip(plain(l.content).replace(/^이름:.*$/m, ''), 34))); };
   sheet(`👥 프로필 ${list.length}`,
     h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => stagesBatchSheet() }, '⏳ 인물 시기 한꺼번에 만들기')),
     list.length ? order.map((k) => h('div', {}, h('div', { class: 'pf-h' }, k), h('div', { class: 'pf-grid' }, groups.get(k).map(card)))) : h('p', { class: 'hint' }, '인물이나 그림이 있는 항목이 아직 없어요.'));
@@ -1255,7 +1301,7 @@ function nodeCard(l) {
   const prof = pic || kindOf(l) === 'person';
   // 인물·그림 있는 항목은 누르면 프로필(크게 보기), 나머지는 바로 고치기
   return h('div', { class: cls + (pic ? ' haspic' : ''), onclick: (e) => { e.stopPropagation(); if (prof) profileSheet(l); else loreSheet(l); } },
-    pic && sImg(pic, { class: 'npic' }, 200),
+    pic && sImg(pic, { class: 'npic' }, 200, { focus: true }),
     h('div', { class: 'nbody' },
       h('div', { class: 'row' }, h('span', { class: 'nn grow' }, l.name || '(이름 없음)'), h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
         prof && h('button', { class: 'btn small nedit', title: '고치기', onclick: (e) => { e.stopPropagation(); loreSheet(l); } }, '✎')),
