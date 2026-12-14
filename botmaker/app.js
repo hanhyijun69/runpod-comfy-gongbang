@@ -2348,6 +2348,7 @@ function moreMenu() {
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
+      h('button', { onclick: () => { close(); naiProfiles(); } }, h('b', {}, '🖼 NAI 프로필(상반신) 한 번에 뽑기'), h('small', {}, '대표 그림이 없는 인물만 · 얼굴 시드를 정해서 고정하고 한 장씩 그려요')),
       h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
       h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
@@ -9416,6 +9417,22 @@ function fxCard() {
   draw();
   return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '✨ 화면 연출'), seg,
     h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '카드의 등급·각성 단계 빛, 지도의 균열 번짐·봉인석 깨짐 효과예요. 끄면 정적인 모양으로만 보여요.'));
+}
+
+// 🖼 NAI 프로필: 대표 그림("<이름>_대표")이 없는 인물만 상반신으로 한 장씩. 시드가 없으면 정해서 인물 로어에 저장(고정)
+async function naiProfiles() {
+  const b = state.bot; const s = state.settings;
+  if (!nai.hasToken(s)) return toast('⚙ 설정에서 NAI 토큰을 먼저 넣어 주세요', 5000);
+  if (b.imageEngine !== 'nai') { if (!confirm('이 봇은 지금 공방으로 그리는 봇이에요. NAI로 바꿔서 그릴까요?')) return; b.imageEngine = 'nai'; touch(); }
+  const has = (name, main) => (b.images || []).some((im) => (main ? im.kind === 'icon' : String(im.name || '').startsWith(`${name}_대표`) && im.who === name) && !/\(이전/.test(im.name || ''));
+  const todo = [{ t: null, name: b.name || '주인공' }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ t: l, name: l.name || '(이름 없음)' }))]
+    .filter((p) => { const lk = p.t ? extOf(p.t).gongbang_look : b.look; return lk && String(lk.appearance || '').trim() && !has(p.name, !p.t); });
+  if (!todo.length) return toast('대표 그림이 없는 인물이 없어요', 4000);
+  if (!confirm(`${todo.length}명의 상반신 프로필을 NAI로 한 장씩 그려요 (Opus면 안라스는 안 들어요). 시작할까요?\n${todo.slice(0, 12).map((p) => p.name).join(', ')}${todo.length > 12 ? ' …' : ''}`)) return;
+  for (const p of todo) { const lk = p.t ? extOf(p.t).gongbang_look : b.look; if (!Number.isInteger(lk.seed)) lk.seed = Math.floor(Math.random() * 2 ** 32); }
+  touch(); await saveNow();
+  const r = await drawPeople(b, todo, new Set(['대표']), new Set(['대표']), false, (t) => jobPill('🖼 ' + t));
+  toast(r.sent ? `NAI에 ${r.sent}명 맡겼어요. 한 장씩 그려져서 들어와요 (${r.total}장)` : `못 맡겼어요: ${r.skipped.join(', ')}`, 7000);
 }
 
 // 🧪 NAI 인물 시험: 같은 외형 태그를 모델(V5 Full / V4.5 Full) × 시드 여러 개로 뽑아 비교하고, 고른 시드를 그 인물의 대표 시드로 저장해요
