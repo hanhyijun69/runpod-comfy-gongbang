@@ -3641,6 +3641,112 @@ function playChgBox(l, onAll) {
     pl.list.slice(-8).reverse().map((c) => { const k = CHG_KIND[c.kind] || { icon: '•' }; return h('div', { class: 'pw-li' }, h('span', { class: 'pw-ic' }, k.icon),
       h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? c.what + ' ' : ''), c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
 }
+// 🧩 원본에 반영: 바뀐 것을 항목마다 골라 원본 봇에 넣어요. 몸·시기·새 능력은 기본이 "⏳ 새 시기로 추가"(원본의 '지금'은 그대로)
+// p.merge = { pick: { chgKey: { v:'yes'|'no', id: 고른 때의 chg id } }, log: [{ id, t, label, n, undo:[…], undone }] }
+const MERGE_REC = new Set(['body', 'age', 'ability', 'mastery', 'tier', 'aff', 'outfit', 'new', 'item']); // 처음에 체크해 두는 것 (관계·죽음·물건 주인은 그 이야기만의 일일 때가 많아요)
+const AUTO_TAIL = /\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/;
+const loreAddLine = (l, line) => { const tail = (String(l.content).match(AUTO_TAIL) || [''])[0]; const body = String(l.content).slice(0, String(l.content).length - tail.length).replace(/\s+$/, ''); l.content = `${body}\n${line}${tail}`; };
+const loreSetLine = (l, key, val) => { const re = new RegExp(`^${key}\\s*[:：].*$`, 'm'); if (re.test(l.content)) l.content = l.content.replace(re, `${key}: ${val}`); else loreAddLine(l, `${key}: ${val}`); };
+const loreLineOf = (l, key) => ((plain(l.content).match(new RegExp(`^${key}\\s*[:：]\\s*(.+)$`, 'm')) || [])[1] || '').trim();
+function mergeState(p) { const m = (p.merge ||= {}); m.pick ||= {}; m.log ||= []; return m; }
+// 지금 원본 값 (충돌 보기용)
+function mergeNowVal(b, c) {
+  const findL = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n);
+  if (c.kind === 'tier') { const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === c.what); return cr ? ((cr.items || {})[c.who] || {}).tier || '' : null; }
+  if (c.kind === 'aff') { const l = findL(c.who); return l ? loreLineOf(l, '소속') : null; }
+  if (c.kind === 'rel') { const [a, bb] = c.who.split(' ↔ '); const r = relsOf(b).find((o) => (o.a === a && o.b === bb) || (o.a === bb && o.b === a)); return r ? r.label : ''; }
+  if (c.kind === 'own') { const it = itemsOf(b).list.find((o) => o.name === c.who); return it ? it.owner || '' : null; }
+  return null;
+}
+// 반영 하나를 원본에 써요. 바꾼 칸의 전·후 값을 undo 에 남겨요
+function mergeApply(b, p, rows, stageNames) {
+  const mem = p.mem; const undo = []; const t = itemsOf(b);
+  const findL = (n) => { const k = normName(n); return b.lore.find((l) => !groupIdOf(l) && (normName(l.name) === k || (l.keys || []).some((x) => normName(x) === k))); };
+  const loreSnap = (l) => JSON.stringify({ content: l.content, keys: l.keys, stages: extOf(l).gongbang_stages || null, look: extOf(l).gongbang_look || null });
+  const touched = new Map(); const beforeOf = (l) => { if (!touched.has(l.id)) touched.set(l.id, loreSnap(l)); };
+  const stageFor = new Map(); // 인물 → 이번 반영으로 만든 시기
+  const stageOf = (l, c) => {
+    if (stageFor.has(l.name)) return stageFor.get(l.name);
+    const label = String(stageNames[l.name] || `${dayOfLabel(c.when) || '이야기'} 이후`).trim().slice(0, 20);
+    const list = (extOf(l).gongbang_stages ||= []);
+    let st = list.find((x) => normName(x.label) === normName(label));
+    if (!st) { st = { id: crypto.randomUUID(), label, t: 'future', when: dayOfLabel(c.when), age: '', role: '', looks: '', ability: '', heart: '', note: `이야기 "${p.title}"에서`, secret: false, tags: '', outfit: '' }; list.push(st); }
+    stageFor.set(l.name, st); return st;
+  };
+  let n = 0;
+  for (const { c, mode } of rows) {
+    const lk = (mem.looks || {})[c.who] || {};
+    if (c.kind === 'new') {
+      const w = (mem.wiki || []).find((x) => x.name === c.who); if (!w || findL(w.name)) continue;
+      const l = newLore(); l.name = w.name; l.keys = [...new Set([w.name, ...(w.keys || [])])].slice(0, 6);
+      l.ext.da_kind = w.kind === 'person' ? 'person' : w.kind === 'place' ? 'place' : 'setting';
+      if (w.kind === 'faction') l.ext.gongbang_faction = true;
+      l.content = (w.kind === 'monster' ? `등급: 이야기에서 처음 나옴\n습성: ${clip(w.text, 200)}\n\n` : '') + w.text;
+      const dl = p.dex && p.dex.look && p.dex.look[w.name];
+      if (w.kind === 'person' && (dl || (lk.perm && lk.perm.tags))) l.ext.gongbang_look = { appearance: (dl && dl.appearance) || lk.perm.tags || '', outfits: [{ name: '평소', tags: (dl && dl.outfit) || (lk.outfit && lk.outfit.tags) || '' }], ...(dl && dl.seed ? { seed: dl.seed } : {}) };
+      b.lore.push(l); undo.push({ t: 'loreAdd', id: l.id, after: loreSnap(l) }); n++; continue;
+    }
+    if (c.kind === 'item' || c.kind === 'ability') {
+      const x = (mem.itemsNew || []).find((y) => y.name === c.what) || ((p.dex && p.dex.items) || []).find((y) => y.name === c.what); if (!x) continue;
+      let it = t.list.find((o) => normName(o.name) === normName(x.name));
+      if (!it) { it = { id: crypto.randomUUID(), type: ['아이템', '장비', '스킬'].includes(x.type) ? x.type : '아이템', name: x.name, grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: x.owner || '', origin: `이야기 "${p.title}" ${dayOfLabel(c.when)}`, history: [], effect: x.effect || '', desc: x.desc || '' }; t.list.push(it); undo.push({ t: 'itemAdd', id: it.id }); n++; }
+      if (c.kind === 'ability' && mode !== 'base') { const l = findL(c.who); if (l && kindOf(l) === 'person') { beforeOf(l); const st = stageOf(l, c); st.ability = [st.ability, `${x.name}: ${x.effect || ''}`].filter(Boolean).join(' / '); } }
+      continue;
+    }
+    if (c.kind === 'tier') {
+      const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === c.what); if (!cr) continue;
+      const before = ((cr.items || {})[c.who] || {}).tier || '';
+      cr.items[c.who] = { ...(cr.items[c.who] || {}), tier: c.to };
+      undo.push({ t: 'tier', crit: c.what, who: c.who, before, after: c.to }); n++; continue;
+    }
+    if (c.kind === 'rel') {
+      const [a, bb] = c.who.split(' ↔ '); const rs = relsOf(b); const r = rs.find((o) => (o.a === a && o.b === bb) || (o.a === bb && o.b === a));
+      undo.push({ t: 'rel', a, b: bb, before: r ? r.label : null, after: c.to });
+      if (r) r.label = c.to; else rs.push({ a, b: bb, label: c.to }); n++; continue;
+    }
+    if (c.kind === 'own') { const it = t.list.find((o) => o.name === c.who); if (!it) continue; undo.push({ t: 'item', id: it.id, k: 'owner', before: it.owner || '', after: c.to }); it.owner = c.to; n++; continue; }
+    if (c.kind === 'mastery') {
+      const it = t.list.find((o) => normName(o.name) === normName(c.what)); if (!it) continue;
+      const i = SK.LEVELS.findIndex((x) => x.n === c.to); if (i < 0) continue;
+      const before = it.lvBy ? JSON.parse(JSON.stringify(it.lvBy)) : null;
+      it.lvBy = { ...(it.lvBy || {}), [c.who]: i };
+      undo.push({ t: 'item', id: it.id, k: 'lvBy', before, after: JSON.parse(JSON.stringify(it.lvBy)) }); n++; continue;
+    }
+    // 아래는 인물 카드(로어)에 쓰는 것
+    const l = findL(c.who); if (!l) continue;
+    beforeOf(l); n++;
+    if (c.kind === 'aff') loreSetLine(l, '소속', c.to);
+    else if (c.kind === 'gone') loreAddLine(l, `(작가 전용) 이야기 "${p.title}" ${dayOfLabel(c.when)}: ${c.to}`);
+    else if (c.kind === 'outfit') { const look = (extOf(l).gongbang_look ||= { appearance: '', outfits: [] }); look.outfits ||= []; const w = (lk.wardrobe || []).find((x) => x.name === c.what); if (!look.outfits.some((o) => normName(o && o.name) === normName(c.what))) look.outfits.push({ name: c.what, tags: (w && w.tags) || '' }); }
+    else if (c.kind === 'body' || c.kind === 'age') {
+      const tags = c.kind === 'body' ? (lk.perm && lk.perm.tags) || '' : (lk.age && lk.age.tags) || '';
+      if (mode === 'base' && c.kind === 'body') { const look = (extOf(l).gongbang_look ||= { appearance: '', outfits: [] }); if (tags && !String(look.appearance || '').includes(tags)) look.appearance = [look.appearance, tags].filter(Boolean).join(', '); loreSetLine(l, '외형 변화', c.to); }
+      else {
+        if (c.kind === 'age' && lk.age && lk.age.label && !stageNames[l.name]) stageNames[l.name] = lk.age.label;
+        const st = stageOf(l, c);
+        st.looks = [st.looks, c.kind === 'age' ? String(c.to).replace(/^[^—]*—\s*/, '') : c.to].filter(Boolean).join(' / ');
+        st.tags = [st.tags, tags].filter(Boolean).join(', ');
+        if (c.kind === 'age' && lk.age && lk.age.label) st.age = st.age || lk.age.label;
+      }
+    }
+  }
+  for (const [id, before] of touched) { const l = b.lore.find((x) => x.id === id); if (l) undo.push({ t: 'lore', id, before, after: loreSnap(l) }); }
+  return { n, undo };
+}
+// 이번 반영만 되돌려요: 반영 뒤에 원본에서 또 고친 칸은 건드리지 않아요
+function mergeUndo(b, entry) {
+  const t = itemsOf(b); let ok = 0, skip = 0;
+  const snapOf = (l) => JSON.stringify({ content: l.content, keys: l.keys, stages: extOf(l).gongbang_stages || null, look: extOf(l).gongbang_look || null });
+  for (const u of [...entry.undo].reverse()) {
+    if (u.t === 'loreAdd') { const i = b.lore.findIndex((l) => l.id === u.id); if (i < 0) continue; if (snapOf(b.lore[i]) === u.after) { b.lore.splice(i, 1); ok++; } else skip++; }
+    else if (u.t === 'lore') { const l = b.lore.find((x) => x.id === u.id); if (!l) continue; if (snapOf(l) !== u.after) { skip++; continue; } const o = JSON.parse(u.before); l.content = o.content; l.keys = o.keys; if (o.stages) extOf(l).gongbang_stages = o.stages; else delete extOf(l).gongbang_stages; if (o.look) extOf(l).gongbang_look = o.look; else delete extOf(l).gongbang_look; ok++; }
+    else if (u.t === 'tier') { const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === u.crit); const v = cr && (cr.items || {})[u.who]; if (!v || v.tier !== u.after) { skip++; continue; } if (u.before) v.tier = u.before; else delete cr.items[u.who]; ok++; }
+    else if (u.t === 'rel') { const rs = relsOf(b); const i = rs.findIndex((o) => (o.a === u.a && o.b === u.b) || (o.a === u.b && o.b === u.a)); if (i < 0 || rs[i].label !== u.after) { skip++; continue; } if (u.before == null) rs.splice(i, 1); else rs[i].label = u.before; ok++; }
+    else if (u.t === 'itemAdd') { const i = t.list.findIndex((o) => o.id === u.id); if (i >= 0) { t.list.splice(i, 1); ok++; } }
+    else if (u.t === 'item') { const it = t.list.find((o) => o.id === u.id); if (!it || JSON.stringify(it[u.k] ?? null) !== JSON.stringify(u.after ?? null)) { skip++; continue; } if (u.before == null) delete it[u.k]; else it[u.k] = u.before; ok++; }
+  }
+  return { ok, skip };
+}
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 // 🎞 장 포스터: 장 요약이 만들어질 때 같이 적어 두는 정보 (그림은 보여 줄 때 이미 그려진 삽화에서 골라요. AI 호출·새 그림 없음)
 function posterAdd(mem, c, s, ev, n) {
@@ -6451,7 +6557,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small', onclick: () => cueSheet() }, '🎬 개입'),
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
-    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)')))), sideEl));
+    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: () => mergeSheet() }, '🧩 원본 봇에 반영하기 (항목마다 고르기)')))), sideEl));
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
@@ -6631,7 +6737,7 @@ async function playScreen(p, fresh) {
     const pg = h('div', { class: 'pw-page' },
       h('div', { class: 'pw-h' }, h('button', { class: 'btn ghost', onclick: () => close() }, '‹ 이야기로'), h('b', { class: 'grow' }, `📚 위키 · ${p.title}`)),
       h('div', { class: 'pw-scroll' }, seg, tabs, top, body),
-      h('div', { class: 'pw-foot' }, h('button', { class: 'btn', onclick: () => chgSheet() }, '🕰 바뀐 것'), h('button', { class: 'btn primary', onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본에 반영') }, '🧩 원본에 반영')));
+      h('div', { class: 'pw-foot' }, h('button', { class: 'btn', onclick: () => chgSheet() }, '🕰 바뀐 것'), h('button', { class: 'btn primary', onclick: () => mergeSheet() }, '🧩 원본에 반영')));
     const close = () => {
       if (!pwOpen) return; pwOpen = null; pwRedraw = null; pwHooks = null;
       if (state.bot === views.play || state.bot === views.orig) state.bot = orig;
@@ -6643,8 +6749,102 @@ async function playScreen(p, fresh) {
     document.body.append(pg);
     draw();
   };
+  // 🧩 원본에 반영 (항목마다 고르기) · 🧾 반영 기록·되돌리기
+  const mergeSave = async (fn) => {
+    const sb = state.bot, vo = state.viewOnly;
+    state.bot = b; state.viewOnly = false;
+    try { await fn(); for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } } touch(); await saveNow(); }
+    finally { if (sb !== b) state.bot = sb; state.viewOnly = vo; }
+    await persist();
+  };
+  const mergeLogSheet = () => {
+    const ms = mergeState(p);
+    const list = h('div', {});
+    const paint = () => list.replaceChildren(...(ms.log.length ? ms.log.slice().reverse().map((e) => h('div', { class: 'card mg-log' + (e.undone ? ' undone' : '') },
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, `${new Date(e.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${e.n}개 반영`), e.undone ? h('span', { class: 'chg-pill p2' }, '되돌림') : ''),
+      h('div', { class: 'hint', style: { margin: '2px 0 6px' } }, `이야기 "${p.title}" ${e.at || ''}에서`),
+      (e.lines || []).map((x) => h('div', { class: 'pw-li' }, x)),
+      !e.undone && h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' }, onclick: async () => {
+        let r; await mergeSave(async () => { r = mergeUndo(b, e); });
+        e.undone = true; for (const k of e.keys || []) delete ms.pick[k];
+        await persist(); paint();
+        toast(r.skip ? `↶ ${r.ok}개 되돌렸어요. ${r.skip}개는 그 뒤 원본에서 또 고쳐서 그대로 뒀어요` : `↶ 이번 반영 ${r.ok}개를 되돌렸어요`, 6000);
+      } }, '↶ 이번 반영만 되돌리기'),
+      !e.undone && h('div', { class: 'hint' }, '이 반영으로 바꾼 칸만 원래대로. 그 뒤 원본에서 직접 고친 칸은 안 건드려요.')))
+      : [h('p', { class: 'hint' }, '아직 반영한 적이 없어요.')]));
+    sheet('🧾 반영 기록', list); paint();
+  };
+  const mergeSheet = async () => {
+    if (pwOpen) pwOpen.close();
+    if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
+    const ms = mergeState(p);
+    const picked = (c) => { const x = ms.pick[chgKey(c)]; return x && x.id === c.id ? x.v : ''; };
+    const all = chgLatest(p.mem);
+    const open = all.filter((c) => !picked(c)), no = all.filter((c) => picked(c) === 'no');
+    // 같은 칸이 '시작 값 → … → 지금' 여러 번 바뀌었으면 처음 값을 보여 줘요
+    const firstFrom = (c) => { const f = (p.mem.chg || []).find((x) => chgKey(x) === chgKey(c)); return f ? f.from : c.from; };
+    const rows = open.map((c) => {
+      const nowV = mergeNowVal(b, c); const base = firstFrom(c);
+      const conflict = nowV != null && normName(nowV) !== normName(base) && normName(nowV) !== normName(c.to);
+      const same = nowV != null && normName(nowV) === normName(c.to);
+      return { c, on: MERGE_REC.has(c.kind) && !conflict && !same, mode: CHG_KIND[c.kind] && CHG_KIND[c.kind].time ? 'stage' : 'base', conflict, nowV, same };
+    }).filter((r) => !r.same);
+    const stageNames = {};
+    const groupOf = (r) => (r.c.kind === 'new' ? '🆕 새로 생긴 것' : r.c.kind === 'own' || r.c.kind === 'item' ? '📦 도감' : r.c.kind === 'rel' ? '💞 관계' : r.c.who || '기타');
+    const groups = new Map(); for (const r of rows) { const g = groupOf(r); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
+    const cnt = h('span', {});
+    const go = h('button', { class: 'btn primary grow' });
+    const recount = () => { const k = rows.filter((r) => r.on).length; go.textContent = k ? `✓ ${k}개 반영` : '고른 게 없어요'; go.disabled = !k; };
+    const body = h('div', {});
+    const paint = () => {
+      body.replaceChildren(...(rows.length ? [...groups].map(([g, rs]) => {
+        const isP = !/^(🆕|📦|💞)/.test(g); const l = isP && b.lore.find((x) => x.name === g); const pic = l && picsOf(b, l)[0];
+        const needStage = rs.some((r) => r.on && r.mode === 'stage' && CHG_KIND[r.c.kind].time);
+        return h('div', { class: 'mg-grp' },
+          h('div', { class: 'mg-gh' }, pic ? sImg(pic, { class: 'mg-face' }, 80, { focus: true }) : isP ? h('span', { class: 'mg-face ph' }, g.slice(0, 1)) : '', h('b', { class: 'grow' }, g), h('small', {}, `${rs.length}개 중 ${rs.filter((r) => r.on).length}개`)),
+          isP && needStage && h('div', { class: 'mg-stage' }, '⏳ 새 시기 이름 ', h('input', { value: stageNames[g] ?? `${dayOfLabel(rs.find((r) => CHG_KIND[r.c.kind].time).c.when) || '이야기'} 이후`, oninput: (e) => { stageNames[g] = e.target.value; } })),
+          rs.map((r) => { const c = r.c; const k = CHG_KIND[c.kind] || { icon: '•', name: '' };
+            return h('div', { class: 'mg-it' },
+              h('label', { class: 'mg-a' }, h('input', { type: 'checkbox', checked: r.on, onchange: (e) => { r.on = e.target.checked; recount(); paint(); } }),
+                h('span', {}, k.icon, ' ', c.kind === 'new' ? `${c.what} ${c.who}` : c.kind === 'rel' ? `${c.who}: ` : `${isP ? '' : c.who + ' · '}${c.kind === 'body' || c.kind === 'gone' ? '' : c.what + ' '}`, c.kind !== 'new' && firstFrom(c) ? h('span', { class: 'chg-old' }, firstFrom(c)) : '', c.kind !== 'new' && firstFrom(c) ? ' → ' : '', c.kind === 'new' ? '' : c.to,
+                  h('small', { class: 'mg-sub' }, [dayOfLabel(c.when), !MERGE_REC.has(c.kind) ? '이 이야기만의 일일 수 있어 추천 안 함' : ''].filter(Boolean).join(' · ')))),
+              r.on && k.time && h('div', { class: 'mg-opt' }, [['stage', c.kind === 'ability' ? '⏳ 그 시기 능력으로' : '⏳ 새 시기로 추가'], ['base', c.kind === 'ability' ? '처음부터 가진 능력으로' : c.kind === 'age' ? '' : '지금 모습 자체를 바꿈']].filter(([, t]) => t).map(([m, t]) => h('button', { class: r.mode === m ? 'on' : '', onclick: () => { r.mode = m; paint(); } }, t))),
+              r.on && k.time && r.mode === 'stage' && h('div', { class: 'mg-sub', style: { marginLeft: '28px' } }, c.kind === 'ability' ? '도감 스킬로 넣고, 그 시기 카드에 능력으로 적어요' : "원본 카드의 '지금'은 그대로, ⏳ 시기 칩에 새 시기가 생겨요"),
+              r.conflict && h('div', { class: 'mg-conf' }, h('b', {}, '⚠ 원본도 바뀌었어요'), ` · 이야기 시작 뒤 원본은 "${r.nowV || '(비어 있음)'}"로 고쳐졌어요. 체크하면 이야기 값 "${c.to}"로 덮어요.`));
+          }));
+      }) : [h('p', { class: 'hint' }, all.length ? '새로 고를 게 없어요. 바뀐 건 다 반영했거나 안 넣기로 했어요.' : '아직 원본과 달라진 게 없어요.')]),
+      no.length ? h('details', { class: 'mg-no' }, h('summary', {}, `안 넣기로 한 것 ${no.length}`), no.map((c) => h('div', { class: 'pw-li' }, `${(CHG_KIND[c.kind] || {}).icon || '•'} ${c.who} ${c.what} → ${c.to}`, h('button', { class: 'pw-more', onclick: async () => { delete ms.pick[chgKey(c)]; await persist(); close(); mergeSheet(); } }, '다시 고르기')))) : '');
+      recount();
+    };
+    const setAll = (v) => { rows.forEach((r) => { r.on = v === 'rec' ? MERGE_REC.has(r.c.kind) && !r.conflict : v; }); paint(); };
+    go.onclick = async () => {
+      const on = rows.filter((r) => r.on), off = rows.filter((r) => !r.on);
+      if (!on.length) return;
+      busy(go, true);
+      try {
+        await addVersion(b, `🧩 "${p.title}" 반영 전`).catch(() => {});
+        let res; await mergeSave(async () => { res = mergeApply(b, p, on, { ...stageNames }); });
+        for (const r of on) ms.pick[chgKey(r.c)] = { v: 'yes', id: r.c.id };
+        ms.log.push({ id: crypto.randomUUID(), t: Date.now(), at: dayOfLabel(p.mem.when), n: res.n, keys: on.map((r) => chgKey(r.c)), lines: on.map((r) => `${(CHG_KIND[r.c.kind] || {}).icon || '•'} ${r.c.kind === 'new' ? r.c.who : `${r.c.who} ${r.c.kind === 'body' ? '' : r.c.what} → ${r.c.to}`}${CHG_KIND[r.c.kind] && CHG_KIND[r.c.kind].time && r.mode === 'stage' ? ' (⏳ 시기)' : ''}`), undo: res.undo });
+        if (ms.log.length > 40) ms.log.splice(0, ms.log.length - 40);
+        await persist(); close();
+        toast(`🧩 ${res.n}개를 원본에 넣었어요${off.length ? ` (안 고른 ${off.length}개는 다음에 다시 물어요)` : ''}`, 7000, ['🧾 기록', () => mergeLogSheet()]);
+      } catch (e) { busy(go, false); toast(e.message || String(e), 7000); }
+    };
+    const skipBtn = h('button', { class: 'btn', onclick: async () => { for (const r of rows.filter((x) => !x.on)) ms.pick[chgKey(r.c)] = { v: 'no', id: r.c.id }; await persist(); close(); toast('체크 안 한 것은 "안 넣기"로 적어 뒀어요 (나중에 다시 고를 수 있어요)', 5000); } }, '안 고른 건 안 넣기');
+    const close = sheet('🧩 원본에 반영',
+      h('p', { class: 'hint' }, `"${p.title}"에서 원본 봇과 달라진 것이에요. 넣을 것만 체크하세요. 몸·시기·새 능력은 원본의 '지금'을 두고 ⏳ 새 시기로 넣는 게 기본이에요. 🔒 작가 전용 줄과 [관계·자동] 칸은 안 건드리고, 넣기 전 상태는 🕘 버전 기록에도 남아요.`),
+      h('div', { class: 'pw-seg' }, h('button', { onclick: () => setAll('rec') }, '추천만'), h('button', { onclick: () => setAll(true) }, '전부'), h('button', { onclick: () => setAll(false) }, '전부 끄기')),
+      body,
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '10px' } }, skipBtn, go),
+      h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } },
+        h('button', { class: 'btn small', onclick: () => mergeLogSheet() }, `🧾 반영 기록${ms.log.length ? ' ' + ms.log.length : ''}`),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'btn small ai', onclick: (e) => mergeToBot(p, e.currentTarget, '✨ 로어 글까지 AI로 다듬어 넣기') }, '✨ 로어 글까지 AI로 다듬어 넣기')));
+    paint();
+  };
   // 🕰 이 이야기에서 바뀐 것: 몸·능력·등급·관계… 원본 봇과 달라진 것을 시간순으로 (원본에 반영할지는 🧩에서 골라요)
-  const chgPickOf = (c) => ((p.merge || {}).pick || {})[chgKey(c)] || '';
+  const chgPickOf = (c) => { const x = ((p.merge || {}).pick || {})[chgKey(c)]; if (!x) return ''; if (typeof x === 'string') return x; if (x.id === c.id) return x.v; const pc = (p.mem.chg || []).find((y) => y.id === x.id); return pc && (c.at || 0) <= (pc.at || 0) ? x.v : ''; };
   const CHG_PILL = { '': ['아직', 'p0'], yes: ['반영함', 'p1'], no: ['안 넣기', 'p2'], later: ['나중에', 'p0'] };
   const chgSheet = async (pre = {}) => {
     if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
@@ -7377,7 +7577,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
       h('div', { class: 'menu-h' }, '내보내기·설정'),
       h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
-      h('button', { onclick: async (e) => { await mergeToBot(p, e.currentTarget); c(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '새 인물·관계·장비·옷차림을 봇에 넣어요. 겹치는 건 빼고, 넣기 전에 미리 보여 줘요')),
+      h('button', { onclick: () => { c(); mergeSheet(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '이 이야기에서 바뀐 몸·능력·등급·관계·새 인물을 항목마다 골라 원본에 넣어요. 되돌리기도 돼요')),
       h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
       h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트'))));
   };
