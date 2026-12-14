@@ -49,6 +49,7 @@ import * as K from './calendar.js';
 import * as cloud from './cloud.js';
 import * as bk from './backup.js';
 import * as gb from './gongbang.js';
+import * as nai from './nai.js';
 import * as ib from './gongbang-bot.js';
 import { scanAssets, probeImages, contactSheet } from './assetcheck.js';
 import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, WORLD_GEN_SYSTEM, GEO_WORLDS_RULE, worldsBrief, wxy2ll, W_PALETTES } from './worldmap.js';
@@ -1042,7 +1043,7 @@ async function drawStage(l, st) {
   const sent = { appearance: st.tags || look.appearance, outfits: [{ name: st.label, tags: st.outfit || (base && base.tags) || '' }] };
   await saveNow();
   const ref = own.face && own.list.find((im) => im.stage === st.id && im.face); // 이 시기 ⭐ 얼굴 기준이 있으면 그것만 참조
-  const r = await gb.startJob(state.settings, { character: l.name, look: sent, outfit: st.label, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: artStyleOf(b, 'portrait'), meta: { bot: b.name, stage: st.label } });
+  const r = await gb.startJob(gb.forBot(state.settings, state.bot), { character: l.name, look: sent, outfit: st.label, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: artStyleOf(b, 'portrait'), meta: { bot: b.name, stage: st.label } });
   const jobs = (await db.getKv('gbJobs')) || [];
   jobs.push({ id: r.id, botId: b.id, character: l.name, main: false, era: '', outfit: st.label, stage: st.id, stageLabel: st.label, got: [], at: Date.now() });
   await db.setKv('gbJobs', jobs);
@@ -2136,8 +2137,8 @@ function drawSheet(target, era = null) {
       await saveNow();
       const scenes = gb.SCENES.filter((sc) => picks.has(sc.name));
       const sent = era ? { appearance: look.appearance, outfits: look.outfits.map((o) => ({ ...o, name: `${era.name} ${o.name}` })) } : look;
-      const r = await gb.startJob(state.settings, { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: (target && kindOf(target) !== 'person' && artStyleOf(state.bot, 'monster')) || artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
-      if (ref && useRef.checked && !(await gb.supportsReference(state.settings))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
+      const r = await gb.startJob(gb.forBot(state.settings, state.bot), { character: charName(target), look: sent, outfit: era ? `${era.name} ${osel.value}` : osel.value, scenes, seed: hasSeed && useSeed.checked ? look.seed : null, reference: ref && useRef.checked ? ref.blob : null, style: (target && kindOf(target) !== 'person' && artStyleOf(state.bot, 'monster')) || artStyleOf(state.bot, 'portrait'), meta: { bot: state.bot.name, era: era ? era.name : '' } });
+      if (ref && useRef.checked && !(await gb.supportsReference(gb.forBot(state.settings, state.bot)))) toast('공방이 아직 예전 버전이라 참조 없이 그려요. 런팟을 껐다 켜면 참조가 켜져요', 7000);
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: state.bot.id, character: charName(target), main: !target, era: era ? era.name : '', outfit: osel.value, got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
@@ -2159,7 +2160,7 @@ async function pollJobs() {
   polling = (async () => {
     for (;;) {
       let jobs = (await db.getKv('gbJobs')) || [];
-      if (!jobs.length || !state.settings.podUrl) { jobPill(''); break; }
+      if (!jobs.length || (!state.settings.podUrl && !state.settings.naiToken)) { jobPill(''); break; }
       let left = 0;
       for (const job of jobs) {
         let st;
@@ -2369,6 +2370,8 @@ function moreMenu() {
       b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
+      h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
+      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
       h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
@@ -4990,7 +4993,7 @@ async function playScreen(p, fresh) {
   let dexRefresh = null;
   const dexBusy = new Set();
   const dexScene = async (args) => {
-    const r = await gb.startScene(state.settings, args);
+    const r = await gb.startScene(gb.forBot(state.settings, b), args);
     const jid = r.id || (r.job && r.job.id);
     if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
     for (let n = 0; ; n++) {
@@ -5461,7 +5464,7 @@ async function playScreen(p, fresh) {
   };
   const illustrate = async (idx, quiet, single) => {
     await podPull(!state.settings.podUrl); // 팟이 바뀌었으면 새 공방 주소를 받아 와요 (30초에 한 번만)
-    if (!state.settings.podUrl) { if (!quiet) podSheet(() => illustrate(idx)); return; }
+    if (!state.settings.podUrl && gb.forBot(state.settings, b).imageEngine !== 'nai') { if (!quiet) podSheet(() => illustrate(idx)); return; }
     const msgs = E.messages();
     if (idx == null) idx = msgs.length - 1;
     const scene = idx < 0 ? String(greeting() || '') : String((msgs[idx] || {}).data || '');
@@ -5596,7 +5599,7 @@ async function playScreen(p, fresh) {
         // 원래 대표 그림은 참조하지 않아요: 약하게(0.15)만 참조해도 어린 모습 그대로 나와요 (실제 공방 시험).
         // 같은 시드 + 나이 태그에 힘을 실어 그리면 머리·특징은 이어지면서 나이가 바뀌어요
         const aged = (cs && cs.tags ? cs.tags : a.tags).split(',').map((t) => t.trim()).filter(Boolean).map((t) => (/^\(|:\d/.test(t) ? t : /years? old|adult|mature|elderly|old (man|woman)|teen|middle[- ]aged|aged|wrinkle|grey hair|gray hair|white hair/i.test(t) ? `(${t}:1.3)` : t)).join(', ');
-        const r = await gb.startScene(state.settings, { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
+        const r = await gb.startScene(gb.forBot(state.settings, b), { style: artStyleOf(b, 'portrait'), character: who.name, appearance: [aged, st.perm && st.perm.tags].filter(Boolean).join(', '), outfitTags: (st.outfit && st.outfit.tags) || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title, age: a.label || '' } });
         const jid = r.id || (r.job && r.job.id);
         if (!jid) throw new Error('공방이 작업 번호를 안 줬어요');
         for (let n = 0; ; n++) {
@@ -5659,7 +5662,7 @@ async function playScreen(p, fresh) {
     if (done[name] !== sig) {
       const body = { bot: sceneBot, name, tags, outfit, aliases: [who.name] };
       if (img) { const small = await ib.shrinkImage(img.blob, 1024); body.image = { b64: b64u8(new Uint8Array(await small.blob.arrayBuffer())), ext: small.ext }; }
-      await gb.sceneCharacter(state.settings, body);
+      await gb.sceneCharacter(gb.forBot(state.settings, b), body);
       done[name] = sig; await db.setKv(key, done);
     }
     return { name, hasRef: !!img, form: fr ? fr.outfit : '' };
@@ -5670,7 +5673,7 @@ async function playScreen(p, fresh) {
   const drawMulti = async (x, sh, cast, quiet, fix) => {
     // 인물 목록에 없는 엑스트라(다친 군인·환자·아이 등)도 appearance가 있으면 한 사람으로 그려요. 적어도 한 명은 목록의 인물이어야 해요
     const people = [sh, ...(Array.isArray(sh.others) ? sh.others : [])].map((o) => { const nm = String((o && o.who) || '').trim(); const who = cast.find((c) => c.name === nm); return who ? { o, who } : (o !== sh && nm && String(o.appearance || '').trim() ? { o, who: { name: nm, t: null, extra: true } } : { o, who: null }); }).filter((y) => y.who).filter((y, i, all) => all.findIndex((z) => z.who.name === y.who.name) === i).slice(0, 3);
-    if (people.length < 2 || !people.some((y) => !y.who.extra) || !(await gb.supportsMulti(state.settings))) return false;
+    if (people.length < 2 || !people.some((y) => !y.who.extra) || !(await gb.supportsMulti(gb.forBot(state.settings, b)))) return false;
     x.who = people.map((y) => y.who.name).join(', '); x.caption = String(sh.caption || '').trim(); x.anchor = String(sh.anchor || '').trim().slice(0, 60); x.multi = people.length;
     illStage(x, 1, `인물 ${people.length}명을 공방에 알려 주는 중`);
     const chars = [];
@@ -5679,7 +5682,7 @@ async function playScreen(p, fresh) {
         const app = String(o.appearance || '').trim(); const fit = String(o.outfit || '').trim();
         const name = 'X' + sceneId(who.name + '|' + app);
         const key = 'gbscene:' + sceneId(state.settings.podUrl || '') + ':' + sceneBot; const done = (await db.getKv(key)) || {}; const sig = app + '|' + fit;
-        if (done[name] !== sig) { await gb.sceneCharacter(state.settings, { bot: sceneBot, name, tags: app, outfit: fit, aliases: [who.name] }); done[name] = sig; await db.setKv(key, done); }
+        if (done[name] !== sig) { await gb.sceneCharacter(gb.forBot(state.settings, b), { bot: sceneBot, name, tags: app, outfit: fit, aliases: [who.name] }); done[name] = sig; await db.setKv(key, done); }
         const creature = /\b(monster|creature|beast|eyeless|claws?|fangs|tentacles?|demon)\b/i.test(app);
         chars.push({ name, prompt: [app, fit, creature ? '' : '(face visible:1.2)'].filter(Boolean).join(', '), ref: creature ? '' : 'face' });
         continue;
@@ -5699,7 +5702,7 @@ async function playScreen(p, fresh) {
     const scene = [/스케치|붓/.test(style) ? SKETCH_TAGS : 'anime style', headTag, String(sh.focus || '').trim(), String(sh.scene || ''), fix && fix.tags, 'cinematic lighting', /background|scenery/.test(String(sh.scene || '')) ? '' : 'detailed background, scenery'].filter(Boolean).join(', ') + (sh.prose ? '. ' + sh.prose : '');
     const composition = [String(sh.composition || '').trim(), fix && fix.composition, n === 2 ? '(both faces visible:1.3)' : '(all faces visible:1.3)', 'a gap between them', 'same room and same lighting for everyone, one continuous background behind all of them'].filter(Boolean).join(', ');
     x.tags = { appearance: chars.map((c) => c.prompt).join(' | '), outfit: '', scene: scene + ' / ' + composition };
-    const r = await gb.startMulti(state.settings, { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, split background, collage, panel border, cutout, white rectangle, bright white doorway, overexposed doorway, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
+    const r = await gb.startMulti(gb.forBot(state.settings, b), { bot: sceneBot, style_preset: style, scene, composition, supplement: '', negative: 'white background, simple background, split background, collage, panel border, cutout, white rectangle, bright white doorway, overexposed doorway, text, watermark, extra people, merged bodies, ' + gb.FRAME_NEGATIVE + (autoNeg(chars.map((c) => c.prompt).join(' '), scene) ? ', ' + autoNeg(chars.map((c) => c.prompt).join(' '), scene) : '') + (sh && sh.negative ? ', ' + String(sh.negative).replace(/[\n]/g, ' ').slice(0, 160) : '') + (fix && fix.negative ? ', ' + fix.negative : ''), characters: chars });
     x.mid = r.id; x.beat = Date.now(); driving.add(x.id);
     await playSave(p);
     illStage(x, 2, '공방 대기 줄에서 차례를 기다리는 중');
@@ -5759,7 +5762,7 @@ async function playScreen(p, fresh) {
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
         const refImg = formRef || (who && await ensureAge(who)) || (who && who.dex ? await dexImg(who) : who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
-        if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && typeof gb.supportsReference === 'function' && await gb.supportsReference(state.settings)) {
+        if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && typeof gb.supportsReference === 'function' && await gb.supportsReference(gb.forBot(state.settings, b))) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
           // 장면 삽화는 참조를 조금 약하게(0.5): 얼굴·그림체는 대표 그림을 따르되, 대표 그림의 흰 배경·옷이 장면을 덮지 않게 (실제 팟 시험)
@@ -5767,7 +5770,7 @@ async function playScreen(p, fresh) {
           x.ref = true;
         }
       } catch (e) { console.warn('대표 그림 참조 준비 실패', e); }
-      const r = await gb.startScene(state.settings, { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative, autoNeg(x.tags.appearance, x.tags.outfit, x.tags.scene)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
+      const r = await gb.startScene(gb.forBot(state.settings, b), { style: p.opts.illustStyle || artStyleOf(b, 'scene'), negative: [gb.FRAME_NEGATIVE, String(sh.negative || '').replace(/[\n]/g, ' ').slice(0, 160), fix && fix.negative, autoNeg(x.tags.appearance, x.tags.outfit, x.tags.scene)].filter(Boolean).join(', '), reference, character: who ? who.name : '장면', appearance: who ? x.tags.appearance : '', outfitTags: x.tags.outfit, prompt: x.tags.scene, size: sh.size === 'landscape' ? 'landscape' : 'portrait', seed: !fix && Number.isInteger(lk.seed) ? lk.seed : null, meta: { bot: b.name, play: p.title } });
       const jid = r.id || (r.job && r.job.id);
       x.jid = jid; x.beat = Date.now(); driving.add(x.id);
       await playSave(p); // 나갔다 와도 이어받을 수 있게 작업 번호를 저장해 둬요
@@ -7476,7 +7479,7 @@ async function redrawAssets(fixes) {
       const scenes = gb.SCENES.filter((sc) => g.scenes.has(sc.name)).map((sc) => (extra ? { ...sc, prompt: sc.prompt + ', ' + extra } : sc));
       const ref = faceRef(b, charName(target), { main: !target });
       const monster = target && kindOf(target) !== 'person' && artStyleOf(b, 'monster');
-      const r = await gb.startJob(state.settings, { character: charName(target), look, outfit: g.outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: monster || artStyleOf(b, 'portrait'), meta: { bot: b.name, audit: true } });
+      const r = await gb.startJob(gb.forBot(state.settings, b), { character: charName(target), look, outfit: g.outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: ref ? ref.blob : null, style: monster || artStyleOf(b, 'portrait'), meta: { bot: b.name, audit: true } });
       const jobs = (await db.getKv('gbJobs')) || [];
       jobs.push({ id: r.id, botId: b.id, character: charName(target), main: !target, era: '', outfit: g.outfit, got: [], at: Date.now(), ...(Object.keys(g.replaceBy).length ? { replaceBy: g.replaceBy } : {}) });
       await db.setKv('gbJobs', jobs);
@@ -7615,7 +7618,7 @@ async function drawPeople(b, list, picksMain, picksNpc, autoTags, progress = () 
       progress(`${p.name} 맡기는 중…`);
       await saveNow();
       const outfit = (look.outfits[0] || { name: '평소' }).name;
-      const r = await gb.startJob(state.settings, { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, style: artStyleOf(b, 'portrait'), meta: { bot: b.name } });
+      const r = await gb.startJob(gb.forBot(state.settings, b), { character: charName(p.t), look, outfit, scenes, seed: Number.isInteger(look.seed) ? look.seed : null, reference: (faceRef(b, charName(p.t), { main: !p.t }) || {}).blob, style: artStyleOf(b, 'portrait'), meta: { bot: b.name } });
       jobs.push({ id: r.id, botId: b.id, character: charName(p.t), main: !p.t, era: '', outfit, got: [], at: Date.now() });
       await db.setKv('gbJobs', jobs);
       sent++; total += r.total || scenes.length;
@@ -9367,7 +9370,7 @@ async function autoDrawItem(b, it, extra = {}) {
       touch();
     }
     const scene = { name: '그림', prompt: isSkill(it) ? 'no humans, magic, glowing, dynamic effect, simple background' : 'no humans, object focus, still life, detailed, simple background' };
-    const r = await gb.startJob(state.settings, { character: it.name, look: it.look, outfit: '기본', scenes: [scene], meta: { bot: b.name, item: it.name } });
+    const r = await gb.startJob(gb.forBot(state.settings, b), { character: it.name, look: it.look, outfit: '기본', scenes: [scene], meta: { bot: b.name, item: it.name } });
     const jobs = (await db.getKv('gbJobs')) || [];
     jobs.push({ id: r.id, botId: b.id, character: it.name, main: false, era: '', got: [], at: Date.now(), item: true, ...(extra.replace && extra.replace.length ? { replaceBy: { '그림': extra.replace } } : {}) });
     await db.setKv('gbJobs', jobs);
@@ -9523,6 +9526,22 @@ function settingsSheet() {
       cloud.configured(s) && h('button', { class: 'btn primary', style: { marginTop: '8px', marginLeft: '6px' }, onclick: () => podPower() }, '⚡ 공방 켜기·끄기'),
       h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoDraw, onchange: (e) => { s.autoDraw = e.target.checked; saveSettings(); } }), ' 🎨 새 인물·아이템이 생기면 그림 자동'),
       h('p', { class: 'hint' }, 'AI로 새 인물이 생기거나 도감에 로어북 기준 등급 이상 아이템이 들어오면, 공방에 대표 그림을 바로 맡겨요. 공방이 꺼져 있으면 건너뛰어요.')),
+    h('div', { class: 'card' },
+      h('b', {}, '🖼 NAI(NovelAI) 그림 연결 · 선택'),
+      h('p', { class: 'hint' }, '내 NovelAI 구독으로 그림을 그려요(런팟 없이). 봇마다 ☰ 메뉴에서 "그림 엔진"을 NAI로 고르면 그 봇만 NAI로 그려요. Opus 구독이면 보통 크기 한 장씩은 안라스 0이에요. 레퍼런스는 안 써요(장당 +5 안라스).'),
+      h('label', { class: 'f' }, 'NAI 토큰 ', h('small', {}, ' · NAI 사이트 ⚙ User Settings → Account → Get Persistent API Token. 이 기기에만 저장돼요')),
+      h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'f' }, '모델'),
+      h('select', { onchange: (e) => { s.naiModel = e.target.value; saveSettings(); } }, nai.NAI_MODELS.map(([v, n]) => h('option', { value: v, selected: (s.naiModel || nai.NAI_MODELS[0][0]) === v }, n))),
+      h('label', { class: 'f' }, '그림체 태그 ', h('small', {}, ' · 모든 그림 뒤에 붙어요 (작가·화풍 태그 등). 비우면 기본값')),
+      h('input', { type: 'text', value: s.naiStyle != null ? s.naiStyle : nai.NAI_STYLE_DEFAULT, oninput: (e) => { s.naiStyle = e.target.value; saveSettings(); } }),
+      h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: s.naiVia === 'relay', onchange: (e) => { s.naiVia = e.target.checked ? 'relay' : ''; saveSettings(); } }), ' 항상 구독 연결 프로그램을 거쳐서 부르기 (브라우저가 NAI를 막을 때 자동으로 그렇게 해요)'),
+      h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
+        const btn = e.currentTarget; busy(btn, true);
+        try { const blob = await nai.ping(s); const img = h('img', { src: URL.createObjectURL(blob), style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '6px auto' } }); sheet('🖼 NAI 연결됨', img, h('p', { class: 'hint' }, '시험 그림 한 장이에요. 이 정도 크기는 Opus면 안라스가 안 들어요.')); }
+        catch (err) { toast(err.message, 8000); }
+        busy(btn, false, 'NAI 연결 시험');
+      } }, 'NAI 연결 시험')),
     h('div', { class: 'card' },
       h('b', {}, '작업'),
       h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
