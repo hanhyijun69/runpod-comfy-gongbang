@@ -73,6 +73,7 @@ const srv = http.createServer((req, res) => {
       await p.waitForTimeout(1500);
       await must('카드 목록(인물 타일)', (await p.evaluate(() => document.querySelectorAll('.ptile').length)) >= 40);
       await must('목록 그림이 작게 줄여져 뜸', await p.evaluate(() => { const im = document.querySelector('.ptile img'); return !!im && im.naturalWidth > 1 && im.naturalWidth <= 700; }));
+      await must('프로필 칸 그림이 3:4 상반신 창으로 뜸', await p.evaluate(() => { const ims = [...document.querySelectorAll('.ptile img')].filter((i) => i.naturalWidth > 1); return ims.length >= 10 && ims.every((i) => { const r = i.naturalHeight / i.naturalWidth; return r > 1.2 && r < 1.45; }); }));
       await p.click('.ptile'); await p.waitForTimeout(900);
       await must('인물 위키 열림', await p.evaluate(() => !!document.querySelector('.sheet.wiki') && /가람/.test(document.querySelector('.sheet.wiki').textContent)));
       await closeSheets();
