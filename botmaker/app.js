@@ -4222,7 +4222,7 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(nameSeg(), h('h3', { style: { margin: '4px 0 2px' } }, '📖 이야기 진행'), h('p', { class: 'hint', style: { margin: '0 0 4px' } }, '바꾸면 다음 답부터 그렇게 써요.'), seg('stSpeed', '전개'), seg('stLen', '분량'), seg('stDesc', '묘사'), seg('stEvent', '사건'), seg('stTalk', '대사'), h('h3', { style: { margin: '14px 0 2px' } }, '🔤 글 모양'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
@@ -4457,11 +4457,11 @@ async function playScreen(p, fresh) {
       const ks = nameKeys(n);
       const hit = ks.some((k) => text.includes(k));
       if (!hit) continue;
-      if (!seen.has(n)) { seen.add(n); if (!backfill && n !== b.name) found.push({ n, kind: 'first' }); continue; }
+      if (!seen.has(n)) { seen.add(n); if (!backfill && n !== b.name) found.push({ n, kind: 'first', keys: ks }); continue; }
       if (!backfill && AWAKE.test(text)) {
         const near = sents.some((st) => AWAKE.test(st) && ks.some((k) => st.includes(k)));
         p.cutAt ||= {};
-        if (near && !(p.cutAt[n] != null && idx - p.cutAt[n] < 8)) { p.cutAt[n] = idx; found.push({ n, kind: 'awake' }); }
+        if (near && !(p.cutAt[n] != null && idx - p.cutAt[n] < 8)) { p.cutAt[n] = idx; found.push({ n, kind: 'awake', keys: ks, awake: true }); }
       }
     }
     p.seenCast = [...seen];
@@ -4481,9 +4481,27 @@ async function playScreen(p, fresh) {
   const cutIns = (idx, text) => {
     const found = cutScan(idx, text, false);
     if (readOf().fxCut === false) return;
-    for (const c of found.slice(0, 2)) cutQ.push(c);
-    cutShow();
+    // 읽는 자리에 닿았을 때 떠요 (답이 오자마자 뜨면 글을 읽기도 전에 미리 보여서 별로예요)
+    for (const c of found.slice(0, 2)) readWhen(idx, (t) => c.keys.some((k) => t.includes(k)) && (!c.awake || AWAKE.test(t)), () => { cutQ.push(c); cutShow(); });
   };
+  // 👀 읽는 자리 기다리기: 그 구절이 화면 안에 들어와 잠깐 머물러야 연출이 떠요 (스크롤·읽는 속도에 맞춤. 요소가 아니라 위치만 보니 다시 그려도 안 끊겨요)
+  const readQ = []; let readTm = 0;
+  const readTick = () => {
+    if (!readQ.length) { clearInterval(readTm); readTm = 0; return; }
+    if (!root.isConnected) { readQ.length = 0; return; }
+    if (document.visibilityState !== 'visible') return;
+    const hr = host.getBoundingClientRect(), now = Date.now();
+    for (const q of readQ.slice()) {
+      const m = root.querySelector(`.m[data-idx="${q.idx}"]`); if (!m) { readQ.splice(readQ.indexOf(q), 1); continue; }
+      const lns = [...m.querySelectorAll('.body .ln, .body p')]; let el = lns.find((e) => q.pred(e.textContent || '')) || null;
+      if (!el) { const bd = m.querySelector('.body'); if (!bd) continue; el = bd; const r0 = bd.getBoundingClientRect(); if (r0.bottom > hr.bottom - 8 || r0.top < hr.top - r0.height) { q.since = 0; continue; } }
+      const r = el.getBoundingClientRect(), vis = r.bottom > hr.top + 24 && r.top < hr.bottom - 24 && (r.height > hr.height * .8 || (r.top >= hr.top - 4 && r.bottom <= hr.bottom + 4));
+      if (!vis) { q.since = 0; continue; }
+      q.since ||= now;
+      if (now - q.since >= 1100) { readQ.splice(readQ.indexOf(q), 1); try { q.fn(); } catch (e) { console.warn('연출 실패', e); } }
+    }
+  };
+  const readWhen = (idx, pred, fn) => { readQ.push({ idx, pred, fn, since: 0 }); if (readQ.length > 12) readQ.shift(); if (!readTm) readTm = setInterval(readTick, 350); };
   // ⚔️ 전투·능력 발동 연출: 새로 온 답 하나에 최대 타격 번쩍 1번 + 능력 이름 띠 1번 (AI 호출 없음. 이전 답·다시 열기엔 안 떠요)
   const HIT = /쾅|콰앙|콰쾅|직격|가격했|가격당|강타|후려|내리쳤|내려쳤|꿰뚫|관통|베어|베었|베였|찢어|폭발|터졌|부서졌|박살|으스러|날아갔|튕겨|나가떨어|피가 튀|피를 토|충격파|굉음/g;
   const hitFlash = (n, calm) => {
@@ -4510,13 +4528,18 @@ async function playScreen(p, fresh) {
     const mood = moodOf(text, 12);
     const flash = hits >= 2 || (hits >= 1 && (!!skill || mood === 'battle'));
     if (!flash && !skill) return;
-    const calm = !!root.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
-    if (flash) hitFlash(hits, calm);
-    if (skill) {
-      p.fxSkillAt[skill.id] = idx;
-      const go = () => { if (cutBusy || cutQ.length) return setTimeout(go, 600); castBanner(skill); };
-      setTimeout(go, flash ? 350 : 150);
-    }
+    if (skill) p.fxSkillAt[skill.id] = idx;
+    const nm = (x) => String(x || '').replace(/[\s·\-_'"「」『』]/g, '');
+    // 능력 이름·타격 낱말이 나오는 줄을 읽을 때 떠요
+    const pred = (t) => (skill && nm(t).includes(nm(skill.name))) || (!skill && /쾅|콰앙|콰쾅|직격|가격|강타|후려|내리쳤|내려쳤|꿰뚫|관통|베어|베었|베였|찢어|폭발|터졌|부서졌|박살|으스러|날아갔|튕겨|나가떨어|피가 튀|피를 토|충격파|굉음/.test(t));
+    readWhen(idx, pred, () => {
+      const calm = !!root.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
+      if (flash) hitFlash(hits, calm);
+      if (skill) {
+        const go = () => { if (cutBusy || cutQ.length) return setTimeout(go, 600); castBanner(skill); };
+        setTimeout(go, flash ? 350 : 150);
+      }
+    });
   };
   const cutBackfill = () => { if (p.seenCast) return; p.seenCast = []; E.messages().forEach((m, i) => { if (m.role === 'char') cutScan(i, String(m.data || ''), true); }); cutScan(-1, String(greeting() || ''), true); p.seenCast = [...new Set([...p.seenCast, b.name].filter(Boolean))]; }
   const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기 · 비워 두고 보내면 이야기가 이어져요` });
