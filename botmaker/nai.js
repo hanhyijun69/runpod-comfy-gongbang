@@ -76,6 +76,33 @@ export function identityFirst(tags) {
   const w = id.map((t) => (/::/.test(t) || !IDENT_STRONG.test(t) || /\b(and|with|in)\b/.test(t) ? t : `1.15::${t}::`));
   return [...w, ...rest];
 }
+// 🧹 장면 태그 정리(AI 호출 없이 규칙만): 언더스코어 → 공백, 서로 부딪히는 태그 하나만 남기기, 구도·인원 태그를 앞으로.
+// 사람이 쓴 태그는 순서·내용 그대로 두고, 부딪히는 것만 앞에 나온 쪽을 남겨요. (참고: 사용자 태그를 '고치지' 않아요 — 지울 뿐)
+const SHOT_SIZE = ['close-up', 'portrait', 'upper body', 'cowboy shot', 'full body', 'wide shot', 'very wide shot'];
+const SHOT_RANK = { 'close-up': 0, portrait: 1, 'upper body': 2, 'cowboy shot': 3, 'full body': 4, 'wide shot': 5, 'very wide shot': 6 };
+const COMP_FIRST = /^(\d+\+?\s*(girl|boy|other)s?|solo|solo focus|no humans|\d?\s*others?|multiple (girls|boys)|from (above|below|behind|side)|dutch angle|pov|close-up|portrait|upper body|cowboy shot|full body|wide shot|very wide shot)$/i;
+const FRAME = /^(vignette|frame|border|panel|picture frame|letterboxed|pillarboxed)$/i;
+export function cleanSceneTags(text) {
+  const tags = String(text || '').split(/\s*,\s*/).map((t) => t.trim().replace(/_/g, ' ')).filter(Boolean);
+  const seen = new Set(); const out = [];
+  const bare = (t) => t.replace(/^-?\d*\.?\d+::|\s*::$/g, '').replace(/[()[\]{}]/g, '').replace(/:\s*-?\d*\.?\d+$/, '').trim().toLowerCase();
+  let shot = null; // 가장 먼저 나온 샷 크기만
+  for (const t of tags) {
+    const b = bare(t);
+    if (!b || FRAME.test(b) || seen.has(b)) continue;
+    if (b in SHOT_RANK) { if (shot != null && !/::|:\s*\d/.test(t)) continue; if (shot == null) shot = b; }
+    seen.add(b); out.push(t);
+  }
+  const has = (re) => out.some((t) => re.test(bare(t)));
+  const drop = (re) => { for (let i = out.length - 1; i >= 0; i--) if (re.test(bare(out[i]))) out.splice(i, 1); };
+  if (has(/^from behind$/)) drop(/^(looking at viewer|eye contact|facing viewer|smile|:d)$/);
+  if (has(/^(closed eyes|eyes closed)$/)) drop(/^(looking at viewer|eye contact)$/);
+  if (has(/^(\d+\+?\s*(girl|boy)s?|\d?\s*others?|1girl|1boy)$/)) drop(/^no humans$/);
+  if (has(/^(2|3|4|5|6)\+?\s*(girl|boy)s$|^multiple (girls|boys)$/)) drop(/^solo$/);
+  const head = out.filter((t) => COMP_FIRST.test(bare(t)));
+  const rest = out.filter((t) => !COMP_FIRST.test(bare(t)));
+  return [...head, ...rest].join(', ');
+}
 // chars: [{appearance, outfit}] , scene: 장면 태그, style: 그림체 태그
 export function buildPrompt({ chars = [], scene = '', style = '', quality = '', neg = '', negative = '' }) {
   const parts = chars.map((c) => {
@@ -87,7 +114,7 @@ export function buildPrompt({ chars = [], scene = '', style = '', quality = '', 
   const countTags = [tally.girl && (tally.girl === 1 ? '1girl' : `${tally.girl}girls`), tally.boy && (tally.boy === 1 ? '1boy' : `${tally.boy}boys`), tally.other && (tally.other === 1 ? '' : `${tally.other}others`)].filter(Boolean);
   if (parts.length === 1) countTags.push('solo');
   if (parts.length) scene = String(scene || '').split(/\s*,\s*/).filter((k) => !COUNT.test(k.trim()) && !/^[23]people$/i.test(k.trim())).join(', ');
-  const base = [toNaiTags([...countTags].filter(Boolean).join(', ')), String(style || '').trim(), toNaiTags(scene), String(quality || '').trim()].filter(Boolean).join(', ');
+  const base = [toNaiTags([...countTags].filter(Boolean).join(', ')), String(style || '').trim(), toNaiTags(cleanSceneTags(scene)), String(quality || '').trim()].filter(Boolean).join(', ');
   const n = parts.length;
   const centers = (i) => ({ x: n > 1 ? +((i + 0.5) / n).toFixed(2) : 0.5, y: 0.5 });
   return {
