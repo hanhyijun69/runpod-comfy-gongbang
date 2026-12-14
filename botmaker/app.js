@@ -5122,6 +5122,11 @@ async function playScreen(p, fresh) {
       return ls.length ? `\n스킬 이펙트(장면 글에서 쓰는 순간에만): ${ls.join(' / ')}` : '';
     } catch { return ''; }
   };
+  // 🎬 최근 삽화의 카메라·빛 태그를 기억해서 다음 삽화가 같은 구도를 되풀이하지 않게 해요 (저장 안 함, 화면 세션 동안만)
+  const recentCams = [];
+  const CAM_RE = /\b(close-up|extreme close-up|portrait|upper body|cowboy shot|full body|wide shot|extreme wide shot|medium shot|bust shot|from above|from below|from behind|from side|over shoulder|low angle|high angle|dutch angle|eye level|backlighting|rim light|silhouette|dramatic lighting|soft lighting|window light)\b/gi;
+  const recentCamLine = () => recentCams.length ? `최근 그림의 구도(같은 카메라·거리·빛을 또 쓰지 마): ${recentCams.slice(-4).map((c, i) => `${i + 1}) ${c}`).join(' / ')}\n\n` : '';
+  const noteCams = (shots) => { for (const sh of shots) { const m = String(sh.scene || '').match(CAM_RE); if (m && m.length) recentCams.push([...new Set(m.map((x) => x.toLowerCase()))].join(', ')); } while (recentCams.length > 6) recentCams.shift(); };
   const directShots = async (plainScene, before, want, cast) => {
     const castText = cast.map((c) => {
       const lk = lookOfWho(c);
@@ -5129,8 +5134,10 @@ async function playScreen(p, fresh) {
       const ag = st && st.age && st.age.tags ? st.age : null;
       return `## ${c.name}\n${ag ? `지금 시기${ag.label ? ` [${ag.label}]` : ''}의 외형 태그(자라거나 늙은 지금 모습 · 이걸 기본으로 써): ${ag.tags}` : `기본 외형 태그: ${lk.appearance || '(없음 — 설정에서 짐작)'}`}\n기본 옷차림 태그: ${((lk.outfits || [])[0] || {}).tags || '(없음)'}${battleOutfits(lk).map((o) => `\n전투·변신 모습 [${o.name}]: ${o.tags}`).join('')}${gearOf(c.name)}${skillFxOf(c.name)}${c.t ? `\n설정: ${clip(plain(c.t.content), 300)}` : c.dex ? `\n설정: ${clip(c.dex.ko || c.dex.text, 300)}` : ''}${(p.mem.cast || {})[c.name] && ((p.mem.cast[c.name].state || '').trim() || (p.mem.cast[c.name].mood || '').trim()) ? `\n이야기 속 지금 몸 상태·표정(기록): ${[p.mem.cast[c.name].state && '상태 ' + p.mem.cast[c.name].state, p.mem.cast[c.name].mood && '표정·기분 ' + p.mem.cast[c.name].mood].filter(Boolean).join(' / ')}` : ''}${st ? '\n지금 모습:\n' + LOOK_PARTS.map(([k]) => `  ${k}: ${(st[k] && st[k].tags) || ''}${st[k] && st[k].ko ? ` (${st[k].ko})` : ''}`).join('\n') : ''}`;
     }).join('\n\n');
-    const j = await ai.chatJson(state.settings, proseOn() ? ai.PLAY_ILLUST_PROSE_SYSTEM : ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
-    return (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
+    const j = await ai.chatJson(state.settings, proseOn() ? ai.PLAY_ILLUST_PROSE_SYSTEM : ai.PLAY_ILLUST_SYSTEM, `세계관: ${clip(b.scenario || b.description, 400)}\n지금 상황: ${clip(p.mem.now, 400)}\n\n인물 목록:\n${castText}\n\n${before ? `바로 앞:\n${before}\n\n` : ''}${recentCamLine()}그릴 장면:\n${cut(plainScene, 4000)}\n\n${String(b.illustGuide || '').trim() ? `이 봇의 삽화 지침(작가가 정함, 규칙과 부딪히면 이쪽이 먼저):\n${cut(String(b.illustGuide).trim(), 1500)}\n\n` : ''}그릴 장수: ${want}장`, { maxTokens: 900 + 700 * want });
+    const outShots = (Array.isArray(j.shots) && j.shots.length ? j.shots : [j]).filter((t) => t && typeof t === 'object').slice(0, want).map((sh) => repairShot(sh, plainScene, cast));
+    try { noteCams(outShots); } catch {}
+    return outShots;
   };
   // 🩹 연출 결과를 그리기 전에 한 번 더 바로잡아요 (실제 사고 두 건: 핵심 대상이 인물 등에 붙어 그려짐 / 인물 없는 그림에 엉뚱한 소녀가 끼어듦)
   // 헷갈리기 쉬운 옷을 자동으로 네거티브에 (간호복→세일러복, 군복→교복 사고). 장면 태그에 그 옷이 직접 있으면 막지 않아요
