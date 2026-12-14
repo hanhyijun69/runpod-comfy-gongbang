@@ -3721,11 +3721,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-<<<<<<< Updated upstream
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true };
-=======
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
->>>>>>> Stashed changes
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -4029,13 +4025,8 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-<<<<<<< Updated upstream
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'),
-=======
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'),
->>>>>>> Stashed changes
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
