@@ -29,6 +29,9 @@ export const putBot = (bot) => tx('bots', 'readwrite', (s) => s.put(bot));
 export const deleteBot = (id) => tx('bots', 'readwrite', (s) => s.delete(id));
 export const getKv = (k) => tx('kv', 'readonly', (s) => s.get(k));
 export const setKv = (k, v) => tx('kv', 'readwrite', (s) => s.put(v, k));
+// 여러 개를 한 번에 (그림 파일 수백 개를 하나씩 따로 적으면 느려요)
+export const setKvMany = (pairs) => tx('kv', 'readwrite', (s) => { for (const [k, v] of pairs) s.put(v, k); });
+export const delKvMany = (keys) => tx('kv', 'readwrite', (s) => { for (const k of keys) s.delete(k); });
 export async function persist() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch {}
 }

@@ -7,7 +7,11 @@ const newestVersion = async () => {
   const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
   return (html.match(/app\.js\?v=([^"']+)/) || [])[1];
 };
-const reloadTo = (v) => location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash);
+// 플레이를 여는 중이라는 표시(gb.playOpening)는 '열다가 앱이 꺼졌을 때'만 남아야 해요. 내가 앱을 내리거나·닫거나·새 버전으로 다시 열 때는 지워요 (안 그러면 멀쩡한데 연출이 꺼져요)
+const playOpeningClear = () => { try { localStorage.removeItem('gb.playOpening'); } catch (_) {} };
+window.addEventListener('pagehide', playOpeningClear);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') playOpeningClear(); });
+const reloadTo = (v) => { playOpeningClear(); location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash); };
 (async () => {
   if (APP_VERSION.startsWith('__')) return;
   try {
@@ -283,11 +287,17 @@ function touch() {
   saveTimer = setTimeout(saveNow, 400);
 }
 const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올리라고 한 때의 updated (안 바뀐 봇을 1분마다 통째로 다시 올리지 않게)
+let savedSig = '';
+const blobNos = new WeakMap(); let blobSeq = 0;
+const blobNo = (bl) => { let n = blobNos.get(bl); if (!n) { n = ++blobSeq; blobNos.set(bl, n); } return n; };
 async function saveNow() {
   clearTimeout(saveTimer);
   if (state.bot) {
     try { syncLoreSkills(state.bot); } catch {}
-    await db.putBot(state.bot);
+    // 바뀐 게 없으면 다시 적지 않아요: 그림 수백 장짜리 봇을 1분마다(클라우드 맞출 때마다) 통째로 다시 쓰면 폰이 느려지고 뜨거워져요
+    let sig = '';
+    try { sig = state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { sig = ''; }
+    if (!sig || sig !== savedSig) { await db.putBot(state.bot); savedSig = sig; }
     const u = state.bot.updated || 0;
     if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
   }
@@ -2315,7 +2325,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await versionsForget(b.id); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -3888,7 +3898,7 @@ function propify(body, r, user) {
   const splitRows = (html) => html.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
   const stripQ = (x) => x.replace(/^(?:<[^>]+>)*\s*[“"‘']\s*/, (m) => m.replace(/[“"‘']\s*$/, '')).replace(/\s*[”"’']\s*(<\/[^>]+>)*\s*$/, (m) => m.replace(/[”"’']/, ''));
   for (let i = 0; i < ps.length; i++) {
-    const pEl = ps[i]; if (!pEl.isConnected || skip(pEl)) continue;
+    const pEl = ps[i]; if (!body.contains(pEl) || skip(pEl)) continue; // (답을 화면에 붙이기 전에 불려서 isConnected 로 보면 늘 건너뛰어요 → body 안에 아직 있는지만 봐요)
     const html = pEl.innerHTML.trim();
     const text = pEl.textContent.trim();
     const mk = html.match(PROP_OPEN);
@@ -4246,7 +4256,7 @@ const playBack = (() => {
 })();
 async function playScreen(p, fresh) {
   // 🛟 튕김 방지 표시: 플레이 화면이 다 뜨기 전에 앱이 꺼지면 다음에 열 때 화면 연출을 자동으로 꺼서 열어요
-  try { localStorage.setItem('gb.playOpening', String(Date.now())); setTimeout(() => { try { localStorage.removeItem('gb.playOpening'); } catch (_) {} }, 8000); } catch (_) {}
+  try { if (document.visibilityState === 'visible') { localStorage.setItem('gb.playOpening', String(Date.now())); setTimeout(playOpeningClear, 8000); } } catch (_) {}
   const b = state.bot;
   const E = await risuEngine();
   const user = state.settings.persona || '나';
@@ -4377,7 +4387,7 @@ async function playScreen(p, fresh) {
     const mood = moodOf(text, 12);
     const flash = hits >= 2 || (hits >= 1 && (!!skill || mood === 'battle'));
     if (!flash && !skill) return;
-    const calm = !!host.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
+    const calm = !!root.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
     if (flash) hitFlash(hits, calm);
     if (skill) {
       p.fxSkillAt[skill.id] = idx;
@@ -4686,7 +4696,7 @@ async function playScreen(p, fresh) {
     const t0 = Date.now();
     for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
     illSeeded = true; illWatch();
-    fxUpdate();
+    try { fxUpdate(); } catch (e) { console.warn('연출 실패', e); }
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
   // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
@@ -6008,8 +6018,8 @@ async function playScreen(p, fresh) {
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
-  fxUpdate();
-  newsTick(); bondShow();
+  // 연출(하늘 줄·날씨·속보·관계 카드)이 이상한 기록 때문에 멈춰도 플레이 화면 자체는 끝까지 열려야 해요 (뒤로 가기·누르기 연결이 이 아래에 있어요)
+  for (const [nm, f] of [['하늘·분위기', fxUpdate], ['속보 줄', newsTick], ['관계 카드', bondShow]]) { try { f(); } catch (e) { console.warn('연출 실패: ' + nm, e); } }
   let view = null; // 펼쳐 본 기사·게시글 화면
   const closeMe = (fromPop) => {
     if (!page.isConnected) return;
@@ -7426,15 +7436,56 @@ function drawAllSheet() {
 // ---------- 🕘 버전 기록 ----------
 const VER_MAX = 20;
 const verKey = (id) => 'ver:' + id;
+// 🕘 버전마다 그림 파일을 통째로 또 저장하면(그림 400장 = 수십 MB × 20개) 폰 저장공간이 수백 MB씩 차고 저장할 때마다 그걸 다 다시 써서 느려지고 꺼져요
+// → 버전에는 글과 "그림 표"만 두고, 그림 파일은 봇마다 한 번씩만 따로 모아 둬요 (verimg:<봇>:<그림id>:<크기>)
+const verImgKey = (botId, k) => 'verimg:' + botId + ':' + k;
+const verImgsKey = (botId) => 'verimgs:' + botId;
+const verImgId = (im) => im.id + ':' + im.blob.size;
+async function verSlim(botId, bot, have, add) {
+  for (const im of bot.images || []) {
+    if (!(im.blob instanceof Blob)) continue;
+    if (!im.blob.size) { im.blob = { __v: '' }; continue; }
+    const k = verImgId(im);
+    if (!have.has(k)) { have.add(k); add.push([verImgKey(botId, k), im.blob]); }
+    im.blob = { __v: k };
+  }
+  return bot;
+}
 async function addVersion(b, label) {
   const snap = structuredClone(b); // 부른 순간의 모습을 바로 떠 둬요 (기다리는 동안 봇이 바뀌어도 그 전 모습이 남게)
-  const list = (await db.getKv(verKey(b.id))) || [];
+  let list = (await db.getKv(verKey(b.id))) || [];
   const last = list[0];
   const sig = JSON.stringify({ ...snap, images: snap.images.map((i) => i.id), updated: 0 });
   if (last && last.sig === sig) return false;
-  list.unshift({ at: Date.now(), label, sig, bot: snap });
-  await db.setKv(verKey(b.id), list.slice(0, VER_MAX));
+  const have = new Set((await db.getKv(verImgsKey(b.id))) || []);
+  const add = [];
+  for (const v of list) if (!v.slim) { await verSlim(b.id, v.bot, have, add); v.slim = 1; } // 예전 방식(그림까지 통째로)으로 남긴 버전도 이참에 가볍게 바꿔요
+  list.unshift({ at: Date.now(), label, sig, slim: 1, bot: await verSlim(b.id, snap, have, add) });
+  list = list.slice(0, VER_MAX);
+  for (let i = 0; i < add.length; i += 40) await db.setKvMany(add.slice(i, i + 40));
+  await db.setKv(verImgsKey(b.id), [...have]); // 그림 파일을 먼저 다 적은 뒤에 표를 적어요 (중간에 꺼져도 버전이 빈 그림을 가리키지 않게)
+  await db.setKv(verKey(b.id), list);
+  // 어느 버전도 안 쓰는 그림 파일은 치워요
+  const used = new Set(); for (const v of list) for (const im of v.bot.images || []) if (im.blob && im.blob.__v) used.add(im.blob.__v);
+  const dead = [...have].filter((k) => !used.has(k));
+  if (dead.length) { await db.setKv(verImgsKey(b.id), [...used]); await db.delKvMany(dead.map((k) => verImgKey(b.id, k))); }
   return true;
+}
+// 버전에서 봇을 되살려요: 그림 파일은 지금 봇에 같은 것이 있으면 그걸, 없으면 모아 둔 데서 꺼내요
+async function versionBot(v, cur) {
+  const nb = structuredClone(v.bot);
+  const now = new Map(((cur && cur.images) || []).filter((im) => im.blob instanceof Blob && im.blob.size).map((im) => [verImgId(im), im.blob]));
+  for (const im of nb.images || []) {
+    if (im.blob instanceof Blob) continue;
+    const k = im.blob && im.blob.__v;
+    im.blob = (k && (now.get(k) || await db.getKv(verImgKey(cur.id, k)).catch(() => null))) || new Blob([]);
+  }
+  return nb;
+}
+async function versionsForget(botId) {
+  const have = (await db.getKv(verImgsKey(botId))) || [];
+  await db.setKv(verKey(botId), []); await db.setKv(verImgsKey(botId), []);
+  if (have.length) await db.delKvMany(have.map((k) => verImgKey(botId, k)));
 }
 async function versionsSheet() {
   const b = state.bot;
@@ -7446,7 +7497,7 @@ async function versionsSheet() {
       if (!confirm(`${new Date(v.at).toLocaleString('ko-KR')} 버전으로 되돌릴까요?\n(지금 모습은 버전 기록에 남아요)`)) return;
       await saveNow();
       await addVersion(b, '되돌리기 전');
-      const nb = structuredClone(v.bot);
+      const nb = await versionBot(v, b);
       nb.id = b.id; nb.updated = Date.now();
       state.bot = nb; state.undo = null;
       await saveNow();
