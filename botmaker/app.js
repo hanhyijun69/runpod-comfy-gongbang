@@ -3746,7 +3746,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       const own = splitNames(it.owner); const whoFull = own.find((o) => nn(o) === nn(who)) || own.find((o) => nn(who).length >= 2 && (nn(o).includes(nn(who)) || nn(who).includes(nn(o)))) || (own.length ? '' : who);
       if (!whoFull) continue;
       const key = SK.masteryKey(whoFull, it.name);
-      const e = (mem.mastery[key] ||= { who: whoFull, skill: it.name, lv0: SK.lvIdx(it), log: [] });
+      const e = (mem.mastery[key] ||= { who: whoFull, skill: it.name, lv0: SK.lvIdx(it, whoFull), log: [] });
       const was = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill)).i;
       e.log.push({ at: to, n: Math.min(3, Math.max(1, Math.round(Number(x.n)) || 1)) });
       const now = SK.mastery({ lv: e.lv0 }, mstUses(mem, e.who, e.skill));
@@ -8423,8 +8423,8 @@ const itemType = (it) => it.type || '아이템';
 const isSkill = (it) => itemType(it) === '스킬';
 // 🎓 숙련도: ▶ 플레이 안에서는 그 이야기에서 쌓인 횟수(masteryUses)를, 밖에서는 도감에 적은 시작 숙련도만 써요
 let masteryUses = null; // (인물, 스킬 이름) → 횟수
-const skillMst = (it, owner) => SK.mastery(it, masteryUses ? masteryUses(owner, it.name) : 0);
-const showMst = (it) => isSkill(it) && (!!masteryUses || it.lv != null);
+const skillMst = (it, owner) => SK.mastery(it, masteryUses ? masteryUses(owner, it.name) : 0, owner);
+const showMst = (it) => isSkill(it) && (!!masteryUses || it.lv != null || !!it.lvBy);
 // 소유자 중 가장 높은 숙련도
 const topMst = (it) => { const os = splitNames(it.owner); const ms = (os.length ? os : ['']).map((o) => skillMst(it, o)); return ms.sort((x, y) => y.total - x.total)[0]; };
 function itemText(it, main) {
@@ -8582,6 +8582,7 @@ function itemSheet(b, it, after) {
     isSkill(cur) && h('div', { class: 'row', style: { gap: '8px', marginTop: '8px', alignItems: 'flex-end' } },
       h('div', { class: 'grow' }, h('label', { class: 'f' }, '🎓 시작 숙련도', h('small', {}, ' · 이야기에서 쓸수록 올라가요')), h('select', { onchange: (e) => { if (e.target.value === '') delete cur.lv; else cur.lv = +e.target.value; } }, h('option', { value: '', selected: cur.lv == null }, '정하지 않음'), SK.LEVELS.map((x, i) => h('option', { value: i, selected: cur.lv === i }, x.n)))),
       h('div', { class: 'grow' }, h('label', { class: 'f' }, '💥 삽화 이펙트', h('small', {}, ' · 쓰는 장면 그림에 들어가요')), h('select', { onchange: (e) => { if (e.target.value) cur.fxKind = e.target.value; else delete cur.fxKind; } }, h('option', { value: '', selected: !cur.fxKind }, '자동 (이름·효과로)'), h('option', { value: 'none', selected: cur.fxKind === 'none' }, '없음'), SK.FX_KINDS.map((k) => h('option', { value: k, selected: cur.fxKind === k }, SK.FX[k][0]))))),
+    isSkill(cur) && cur.lvBy && splitNames(cur.owner).length > 1 && h('div', { style: { marginTop: '8px' } }, h('label', { class: 'f' }, '🎓 사람마다 시작 숙련도', h('small', {}, ' · 같은 스킬도 익힌 정도가 달라요')), splitNames(cur.owner).map((o) => h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', marginBottom: '4px' } }, h('span', { style: { minWidth: '7em' } }, o), h('select', { onchange: (e) => { if (e.target.value === '') delete cur.lvBy[o]; else cur.lvBy[o] = +e.target.value; } }, h('option', { value: '', selected: cur.lvBy[o] == null }, cur.lv != null ? `기본(${SK.LEVELS[SK.lvIdx(cur)].n})` : '정하지 않음'), SK.LEVELS.map((x, i) => h('option', { value: i, selected: cur.lvBy[o] === i }, x.n)))))),
     itemType(cur) === '장비' && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.hold, onchange: (e) => { if (e.target.checked) cur.hold = true; else delete cur.hold; } }), ' 평소 손에 듦 (이야기에서 따로 안 나오면 삽화에서 이걸 들고 나와요)'),
     !isSkill(cur) && h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!cur.stored, onchange: (e) => { if (e.target.checked) cur.stored = true; else delete cur.stored; } }), ' 보관 중 (평소엔 안 들고 다녀요 · 삽화에 안 그려요)'),
     it && h('button', { class: 'btn small', style: { marginTop: '8px' }, onclick: () => {
