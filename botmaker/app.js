@@ -5373,10 +5373,11 @@ async function playScreen(p, fresh) {
   const proseOpt = () => h('div', { style: { margin: '4px 0' } },
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: proseOn(), onchange: async (e) => { p.opts.illustProse = e.target.checked; state.settings.illustProse = e.target.checked; saveSettings(); await playSave(p); } }), ' ✍️ 서술형 연출 보강 ("이름: 외형" 영어 문장을 태그 뒤에 덧붙여요 — 다인물·물/괴물 장면 찐빠가 줄어요. 기본 켜짐)'),
     h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '꺼 두면 지금 방식 그대로예요. 켜면 사람+괴물이 한 몸이 되거나 두 사람이 섞이는 문제가 줄어드는지 시험하는 기능이에요. 그림당 AI 호출 횟수는 같아요.'));
-  const reviewOn = () => { const v = p.opts.illustReview; return v === undefined ? state.settings.illustReview !== false : !!v; };
+  // NAI 봇은 검수를 기본으로 꺼요(그림당 AI 호출이 늘고 NAI는 다시 그리면 장수가 나가서). 이 이야기에서 직접 켠 경우에만 켜져요.
+  const reviewOn = () => { if (isNaiBot()) return p.opts.illustReviewNai === true; const v = p.opts.illustReview; return v === undefined ? state.settings.illustReview !== false : !!v; };
   const reviewOpt = () => {
     const box = h('input', { type: 'checkbox', checked: reviewOn(), onchange: async (e) => {
-      p.opts.illustReview = e.target.checked; state.settings.illustReview = e.target.checked; saveSettings(); await playSave(p);
+      if (isNaiBot()) { p.opts.illustReviewNai = e.target.checked; await playSave(p); } else { p.opts.illustReview = e.target.checked; state.settings.illustReview = e.target.checked; saveSettings(); await playSave(p); }
       if (e.target.checked) { const v = await visionOk(true); if (!v.ok) toast('🔍 켰지만 지금은 못 써요: ' + v.why, 9000); }
     } });
     const stat = h('p', { class: 'hint', style: { margin: '2px 0 0' } }, '');
