@@ -115,7 +115,7 @@ async function post(s, body, signal) {
   }
   if (res.status === 401) throw new Error('NAI 토큰이 맞지 않아요 (설정에서 다시 넣어 주세요)');
   if (res.status === 402) throw new Error('NAI 안라스가 모자라요 (Opus 무료 조건을 벗어난 크기·스텝이거나 구독이 끝났을 수 있어요)');
-  if (res.status === 429) throw new Error('NAI가 너무 빨리 부른다고 해요. 잠시 뒤 다시 해 주세요');
+  if (res.status === 429 || res.status === 409) throw Object.assign(new Error('NAI가 동시에 여러 장은 안 받아요(너무 빨리 부름)'), { retry: true });
   if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`NAI 오류 (${res.status}) ${t.slice(0, 120)}`); }
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -136,9 +136,27 @@ export async function unzipFirst(u8) {
   const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
   return new Blob([out], { type: 'image/png' });
 }
-async function draw(s, one, signal) {
-  const u8 = await post(s, requestBody(one, s), signal);
-  return unzipFirst(u8);
+// NAI는 동시 호출이 안 돼요: 모든 호출(인물 시험·삽화·다시 그리기·검수)을 줄 하나로 세워 한 장씩 보내요.
+// 429(동시·너무 빠름)가 오면 잠깐 쉬었다 다시, 호출 사이에도 1초는 쉬어요.
+let chain = Promise.resolve(); let pending = 0;
+export const queued = () => pending; // 줄에 서 있는(그리는 중 포함) 그림 수
+const sleep = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(Object.assign(new Error('멈췄어요'), { name: 'AbortError' })); }, { once: true }); });
+function enqueue(fn, signal) {
+  pending++;
+  const p = chain.then(async () => {
+    if (signal && signal.aborted) throw Object.assign(new Error('멈췄어요'), { name: 'AbortError' });
+    return fn();
+  });
+  chain = p.then(() => sleep(1000), () => sleep(1000));
+  return p.finally(() => { pending--; });
+}
+function draw(s, one, signal) {
+  return enqueue(async () => {
+    for (let n = 0; ; n++) {
+      try { return await unzipFirst(await post(s, requestBody(one, s), signal)); }
+      catch (e) { if (!e.retry || n >= 4) throw e; await sleep(4000 * (n + 1), signal); }
+    }
+  }, signal);
 }
 
 // ---- 공방과 같은 모양의 작업 ----
