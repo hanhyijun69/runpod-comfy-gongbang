@@ -1094,7 +1094,7 @@ function stagesBatchSheet() {
   go.onclick = async () => {
     busy(go, true); let ok = 0;
     for (const [i, l] of missing.entries()) {
-      if (stop) break;
+      if (stop || !grid.isConnected) break;
       log.textContent = `${i + 1}/${missing.length} · ${l.name} 쓰는 중…`;
       try { if (await genStages(b, l)) ok++; touch(); await saveNow(); } catch (e) { toast(`${l.name}: ${e.message}`, 5000); }
     }
@@ -2348,6 +2348,7 @@ function moreMenu() {
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
+      h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
       h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
@@ -9415,6 +9416,42 @@ function fxCard() {
   draw();
   return h('div', { class: 'card' }, h('b', { style: { display: 'block', marginBottom: '6px' } }, '✨ 화면 연출'), seg,
     h('p', { class: 'hint', style: { margin: '6px 0 0' } }, '카드의 등급·각성 단계 빛, 지도의 균열 번짐·봉인석 깨짐 효과예요. 끄면 정적인 모양으로만 보여요.'));
+}
+
+// 🧪 NAI 인물 시험: 같은 외형 태그를 모델(V5 Full / V4.5 Full) × 시드 여러 개로 뽑아 비교하고, 고른 시드를 그 인물의 대표 시드로 저장해요
+function naiLab() {
+  const b = state.bot; const s = state.settings;
+  if (!nai.hasToken(s)) return toast('⚙ 설정에서 NAI 토큰을 먼저 넣어 주세요', 5000);
+  const people = [{ name: b.name || '주인공', look: b.look || null, main: true }, ...b.lore.filter((l) => !groupIdOf(l) && extOf(l).gongbang_look && String(extOf(l).gongbang_look.appearance || '').trim()).map((l) => ({ name: l.name, look: extOf(l).gongbang_look }))].filter((x) => x.look && String(x.look.appearance || '').trim());
+  if (!people.length) return toast('외형 태그가 있는 인물이 없어요', 5000);
+  const sel = h('select', {}, people.map((x, i) => h('option', { value: i }, x.name)));
+  const scenes = { '대표(상반신)': ['upper body, looking at viewer, smile, simple background', 'portrait'], '전신': ['full body, standing, looking at viewer, simple background', 'portrait'], '장면(거리·밤)': ['upper body, walking on a city street at night, looking at viewer, detailed background', 'portrait'] };
+  const scSel = h('select', {}, Object.keys(scenes).map((k) => h('option', { value: k }, k)));
+  const nSel = h('select', {}, [2, 3, 4, 6].map((n) => h('option', { value: n, selected: n === 3 }, `모델마다 ${n}장`)));
+  const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: '8px', marginTop: '10px' } });
+  const msg = h('p', { class: 'hint' }, '모델 2개(V5 Full, V4.5 Full)를 같은 시드로 나란히 뽑아요. Opus면 안라스는 안 들어요(V5는 사용량 바만 조금 써요).');
+  const urls = []; let stop = false;
+  const go = h('button', { class: 'btn primary', onclick: async () => {
+    const p = people[+sel.value]; const [scene, size] = scenes[scApplied()]; stop = false; go.disabled = true; grid.textContent = '';
+    const outfit = ((p.look.outfits || [])[0] || {}).tags || '';
+    const seeds = Array.from({ length: +nSel.value }, () => Math.floor(Math.random() * 2 ** 32));
+    const models = [['nai-diffusion-5-full', 'V5 Full'], ['nai-diffusion-4-5-full', 'V4.5 Full']];
+    for (const sd of seeds) for (const [m, label] of models) {
+      if (stop || !grid.isConnected) break;
+      const cell = h('div', { style: { textAlign: 'center', fontSize: '12px' } }, `${label} · ${sd} 그리는 중…`); grid.append(cell);
+      try {
+        const blob = await nai.lab(s, { model: m, appearance: p.look.appearance, outfit, scene, seed: sd, size });
+        const u = URL.createObjectURL(blob); urls.push(u);
+        cell.textContent = '';
+        cell.append(h('img', { src: u, style: { width: '100%', borderRadius: '8px', display: 'block' } }), h('div', {}, `${label} · ${sd}`),
+          h('button', { class: 'btn small', onclick: () => { p.look.seed = sd; if (p.main) b.look = p.look; touch(); toast(`${p.name}의 대표 시드를 ${sd} 로 저장했어요 (${label})`, 5000); } }, '⭐ 이 시드로 고정'));
+      } catch (e) { cell.textContent = `${label} 실패: ${e.message}`; if (/토큰|안라스/.test(e.message)) { stop = true; } }
+    }
+    go.disabled = false;
+  } }, '뽑기');
+  const scApplied = () => scSel.value;
+  const close = sheet('🧪 NAI 인물 시험', msg, h('label', { class: 'f' }, '인물'), sel, h('label', { class: 'f' }, '장면'), scSel, h('label', { class: 'f' }, '장수'), nSel, h('div', { class: 'row', style: { marginTop: '10px', gap: '6px' } }, go, h('button', { class: 'btn', onclick: () => { stop = true; } }, '멈추기')), grid);
+  return close;
 }
 
 function settingsSheet() {

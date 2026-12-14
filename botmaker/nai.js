@@ -198,3 +198,8 @@ export async function ping(s) { // 연결 시험: 아주 작은 그림 1장 (Opu
   const blob = await draw(s, { ...cfg(s), size: 'square', seed: rnd(), prompt: buildPrompt({ scene: '1girl, solo, upper body, smile, simple background', style: '' }) });
   return blob;
 }
+
+// 🧪 비교 시험용: 모델·시드를 지정해서 한 장 (인물 look 의 외형·옷 태그 그대로)
+export async function lab(s, { model, appearance, outfit, scene, seed, size }) {
+  return draw({ ...s, naiModel: model }, { model, size: size || 'portrait', seed, prompt: buildPrompt({ chars: [{ appearance, outfit }], scene, style: s.naiStyle != null ? s.naiStyle : NAI_STYLE_DEFAULT }) });
+}
