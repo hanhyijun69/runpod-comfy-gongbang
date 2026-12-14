@@ -4229,21 +4229,26 @@ async function playScreen(p, fresh) {
   const bondShow = () => {
     const ms = msgsSafe(); if (!ms) return;
     const n = ms.length;
-    const evs = (p.mem.bondEv || []).filter((e) => (e.state === 'new' || e.state === 'go') && BOND_EV[e.kind] && (e.state === 'go' || (e.at || 0) >= n - 40));
+    const evs = (p.mem.bondEv || []).filter((e) => (e.state === 'new' || e.state === 'go') && BOND_EV[e.kind] && true); // 선택이 필요한 카드는 시간이 지나도 사라지지 않아요 (고르거나 넘길 때까지 보관)
+    const nwAll = evs.filter((e) => e.state === 'new').length;
     { const go = evs.filter((e) => e.state === 'go'), nw = evs.filter((e) => e.state === 'new').slice(-1); evs.length = 0; evs.push(...go, ...nw); } // 화면을 덜 가리게: 기다리는 것 + 새 카드 하나만
     bondEl.replaceChildren(...evs.map((e) => { const ev = BOND_EV[e.kind]; if (e.state === 'go') return h('div', { class: 'pb-card pb-go ' + e.kind }, h('div', { class: 'pb-acts', style: { marginTop: 0 } }, h('span', { class: 'grow pb-wait' }, `${ev.icon} ⏳ 다음 답에서 열려요 · ${ev.name}: ${e.a} → ${e.b}`), h('button', { class: 'btn small', onclick: () => setEv(e, 'new') }, '취소')));
       return h('div', { class: 'pb-card ' + e.kind },
       h('div', { class: 'pb-top' }, h('span', { class: 'pb-ic' }, ev.icon), h('div', { class: 'grow' }, h('b', {}, `관계 이벤트 · ${ev.name}`), h('div', {}, ev.what(e.a, e.b)))),
       e.state === 'go'
         ? h('div', { class: 'pb-acts' }, h('span', { class: 'grow pb-wait' }, '⏳ 다음 답에서 이 장면이 열려요'), h('button', { class: 'btn small', onclick: () => setEv(e, 'new') }, '취소'))
-        : h('div', { class: 'pb-acts' }, h('button', { class: 'btn small primary', onclick: () => setEv(e, 'go') }, '▶ 다음 장면에서 열기'), h('button', { class: 'btn small', onclick: () => setEv(e, 'skip') }, '넘기기'), h('button', { class: 'btn small', onclick: () => relSheet(e.a) }, '💞 마음 보기'))); }));
+        : h('div', { class: 'pb-acts' }, h('button', { class: 'btn small primary', onclick: () => setEv(e, 'go') }, '▶ 다음 장면에서 열기'), h('button', { class: 'btn small', onclick: () => setEv(e, 'skip') }, '넘기기'), h('button', { class: 'btn small', onclick: () => relSheet(e.a) }, '💞 마음 보기'))); }),
+      nwAll > 1 ? h('button', { class: 'btn small', style: { width: '100%', marginTop: '4px' }, onclick: () => relSheet() }, `📬 기다리는 관계 카드 ${nwAll - 1}개 더 보기`) : '');
   };
   const setEv = async (e, st) => { e.state = st; bondShow(); applyMem(); await playSave(p); if (st === 'go') toast(`${BOND_EV[e.kind].icon} 다음 답에서 열려요. 그냥 보내거나, 하고 싶은 말을 써서 보내세요`, 4500); };
   const bondAfterRecord = () => {
     const mode = p.opts.bondEv || 'ask';
-    for (const e of p.mem.bondEv || []) if (e.state === 'new' && !e.seen) { e.seen = 1; if (mode === 'auto') e.state = 'go'; else if (mode === 'off') e.state = 'skip'; }
+    const justSeen = []; for (const e of p.mem.bondEv || []) if (e.state === 'new' && !e.seen) { e.seen = 1; justSeen.push(e); if (mode === 'auto') e.state = 'go'; else if (mode === 'off') e.state = 'skip'; }
     const mv = (p.bondMoved || []).filter((x) => Math.abs(x.dl) >= 5 || Math.abs(x.dt) >= 5); p.bondMoved = [];
     if (mv.length && p.opts.bondToast !== false) toast(mv.slice(0, 3).map((x) => `${x.a} → ${x.b}${x.dl ? ' 💗' + bondSign(x.dl) : ''}${x.dt ? ' 🤝' + bondSign(x.dt) : ''}`).join(' · '), 4500);
+    { const fresh = justSeen.filter((e) => e.state === 'new' && BOND_EV[e.kind]);
+      // 🤖 자율주행 중 고르는 카드가 새로 뜨면 사람이 못 보고 지나가지 않게 멈춰요 (설정에서 끌 수 있어요. 끄면 카드는 보관만 하고 저절로 열지 않아요)
+      if (fresh.length && auto.on && mode === 'ask' && p.opts.autoBondStop !== false) { const e = fresh[0]; autoStop(`${BOND_EV[e.kind].icon} ${BOND_EV[e.kind].name} 카드가 떴어요 (${e.a} → ${e.b}). 열지 넘길지 골라 주세요`); } }
     bondShow(); applyMem();
   };
   const usageShort = () => { const u = p.usage; const n = u ? u.main + u.side + u.light : 0; return n ? `🔢 AI ${n}회` : ''; };
@@ -5719,6 +5724,7 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, '켜 두면 답이 끝날 때마다 알아서 "이야기 이어가기"를 보내요. 답을 못 받거나 직접 쓰면 멈춰요. 턴마다 사용량이 들어요.'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, '다음 턴까지 ', h('input', { type: 'number', min: 2, max: 600, value: p.opts.autoSec || 8, style: { width: '64px' }, onchange: async (e) => { p.opts.autoSec = Math.max(2, Number(e.target.value) || 8); await playSave(p); } }), ' 초'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, '최대 ', h('input', { type: 'number', min: 0, max: 500, value: p.opts.autoMax || 0, style: { width: '64px' }, onchange: async (e) => { p.opts.autoMax = Math.max(0, Number(e.target.value) || 0); await playSave(p); autoBtn(); } }), ' 턴 (0 = 멈출 때까지)'),
+      h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.autoBondStop !== false, onchange: async (e) => { p.opts.autoBondStop = e.target.checked; await playSave(p); } }), ' 고백·배신 같은 관계 카드가 뜨면 멈추기 (끄면 계속 가고, 카드는 💞 관계·마음에 보관돼요. 고르기 전엔 저절로 열리지 않아요)'),
       h('h3', {}, '📰 세상 반응'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: b.buzz === true, onchange: async (e) => { b.buzz = e.target.checked; touch(); await saveNow(); p.snap = E.snapshot(); await reload(); await draw(); toast(b.buzz ? '다음 답부터 아래에 게시판·뉴스 반응이 붙어요' : '세상 반응을 껐어요'); } }), ' 답 아래에 그 시점의 게시판·뉴스 반응 붙이기 (봇 파일에도 들어가서 포켓리스에서도 나와요)'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, h('input', { type: 'checkbox', checked: p.opts.buzzPre !== false, onchange: async (e) => { p.opts.buzzPre = e.target.checked; await playSave(p); } }), ' 기사·게시글 전문을 미리 받아 두기 (누르면 바로 열려요. AI를 답마다 2번 더 써요)'),
@@ -6141,6 +6147,8 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint', style: { margin: '0 0 8px' } }, bondAll.length ? '한 사람이 상대에게 품은 호감·신뢰예요(화살표 방향). 대화·사건에 따라 기록할 때 조금씩 오르내리고, 문턱을 넘으면 고백·동맹·결별·배신·화해 장면이 열려요. Claude도 이 온도에 맞춰 말투와 행동을 써요.' : '아직 움직인 마음이 없어요. 두 번 주고받을 때마다 기록하면서 호감·신뢰가 쌓여요.'),
       bondList.map((r) => { const l = r.hist.at(-1) || {}; return h('div', { class: 'pb-pair' }, h('div', { class: 'pb-who' }, h('b', {}, `${r.a} → ${r.b}`)), bar('like', r.like), bar('trust', r.trust),
         l.why ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, `최근: ${l.why}${l.dl ? ` (💗${bondSign(l.dl)})` : ''}${l.dt ? ` (🤝${bondSign(l.dt)})` : ''}${l.when ? ' · ' + cw(l.when) : ''}`) : ''); }),
+      (p.mem.bondEv || []).filter((e) => e.state === 'new' && BOND_EV[e.kind] && (!who || e.a === who || e.b === who)).reverse().map((e) => h('div', { class: 'pb-card ' + e.kind }, h('div', { class: 'pb-top' }, h('span', { class: 'pb-ic' }, BOND_EV[e.kind].icon), h('div', { class: 'grow' }, h('b', {}, `기다리는 관계 이벤트 · ${BOND_EV[e.kind].name}`), h('div', {}, BOND_EV[e.kind].what(e.a, e.b)), e.when ? h('div', { class: 'hint' }, cw(e.when)) : '')),
+        h('div', { class: 'pb-acts' }, h('button', { class: 'btn small primary', onclick: async () => { await setEv(e, 'go'); c(); relSheet(who); } }, '▶ 다음 장면에서 열기'), h('button', { class: 'btn small', onclick: async () => { await setEv(e, 'skip'); c(); relSheet(who); } }, '넘기기')))),
       evPast.length ? h('details', { style: { marginTop: '8px' } }, h('summary', {}, `열린 관계 이벤트 ${evPast.length}개`), evPast.map((e) => h('div', { class: 'hint', style: { margin: '3px 0' } }, `${BOND_EV[e.kind].icon} ${BOND_EV[e.kind].name} · ${BOND_EV[e.kind].what(e.a, e.b)}${e.when ? ' · ' + cw(e.when) : ''} — ${{ new: '기다리는 중', go: '다음 답에서', used: '장면으로 열림', skip: '넘김' }[e.state] || ''}`))) : '',
       h('label', { class: 'row', style: { alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } }, h('span', {}, '관계 이벤트'), modeSel),
       h('label', { class: 'chk', style: { margin: '6px 0 0' } }, h('input', { type: 'checkbox', checked: p.opts.bondToast !== false, onchange: async (e) => { p.opts.bondToast = e.target.checked; await playSave(p); } }), ' 마음이 크게 움직이면 잠깐 알려 주기'));
