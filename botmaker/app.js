@@ -5799,7 +5799,9 @@ async function playScreen(p, fresh) {
         const formRef = formImgs.find((im) => im.shot === 'face') || formImgs[0] || null;
         if (formRef) x.form = formRef.outfit;
         const refImg = formRef || (who && await ensureAge(who)) || (who && who.dex ? await dexImg(who) : who && typeof faceRef === 'function' ? faceRef(b, who.name, { main: !who.t }) : null);
-        if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && typeof gb.supportsReference === 'function' && await gb.supportsReference(gb.forBot(state.settings, b))) {
+        const naiCut = gb.forBot(state.settings, b).imageEngine === 'nai';
+        const seenWho = (p.refSeen = p.refSeen || {}); const firstTime = !!who && !seenWho[who.name]; if (who) seenWho[who.name] = 1;
+        if (refImg && refImg.blob && !(sh.thing && !(Array.isArray(sh.others) && sh.others.length)) && (!naiCut || nai.wantRef({ scene: x.tags.scene, focus: sh.focus }, { firstTime, thing: !!sh.thing })) && typeof gb.supportsReference === 'function' && await gb.supportsReference(gb.forBot(state.settings, b))) {
           const small = await ib.shrinkImage(refImg.blob, 1024);
           const u8 = new Uint8Array(await small.blob.arrayBuffer());
           // 장면 삽화는 참조를 조금 약하게(0.5): 얼굴·그림체는 대표 그림을 따르되, 대표 그림의 흰 배경·옷이 장면을 덮지 않게 (실제 팟 시험)
@@ -9627,6 +9629,10 @@ function settingsSheet() {
       h('p', { class: 'hint' }, 'Opus 무료는 스텝 28 이하·한 장씩·832×1216까지예요. 스텝을 올리면 안라스가 나가요. 해상도는 인물 832×1216, 가로 장면 1216×832로 고정이에요.'),
       h('button', { class: 'btn small', style: { marginTop: '6px' }, onclick: async () => { if (!confirm('NAI 그림 설정(그림체·품질·네거티브·스텝 등)을 기본값으로 되돌릴까요?')) return; nai.applyPreset(s, s.naiPreset || 'new'); await saveSettings(); toast('선택한 프리셋 값으로 되돌렸어요. 설정 창을 다시 열면 칸에 보여요'); } }, '이 프리셋 값으로 되돌리기'),
       h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: s.naiVia === 'relay', onchange: (e) => { s.naiVia = e.target.checked ? 'relay' : ''; saveSettings(); } }), ' 항상 구독 연결 프로그램을 거쳐서 부르기 (브라우저가 NAI를 막을 때 자동으로 그렇게 해요)'),
+      h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: !!s.naiRef, onchange: (e) => { s.naiRef = e.target.checked; saveSettings(); } }), ' 캐릭터 레퍼런스 쓰기 (장당 +5 안라스, 기본 꺼짐)'),
+      h('p', { class: 'hint' }, '켜면 컷마다 앱이 판단해요: 얼굴이 크게 나오는 컷·처음 나오는 인물·무기가 보이는 컷은 켜고, 먼 풍경·뒷모습·작은 인물은 꺼요. 하루 상한을 넘으면 자동으로 꺼져요.'),
+      h('label', { class: 'f' }, '하루 레퍼 상한(장)', h('input', { type: 'number', min: 1, max: 500, value: s.naiRefMax || 30, oninput: (e) => { s.naiRefMax = Number(e.target.value) || 30; saveSettings(); } })),
+      h('p', { class: 'hint' }, `오늘 레퍼 쓴 그림: ${nai.refUsedToday()}장`),
       h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
         const btn = e.currentTarget; busy(btn, true);
         try { const blob = await nai.ping(s); const img = h('img', { src: URL.createObjectURL(blob), style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '6px auto' } }); sheet('🖼 NAI 연결됨', img, h('p', { class: 'hint' }, '시험 그림 한 장이에요. 이 정도 크기는 Opus면 안라스가 안 들어요.')); }

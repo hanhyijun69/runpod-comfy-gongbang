@@ -125,8 +125,38 @@ export function buildPrompt({ chars = [], scene = '', style = '', quality = '', 
   };
 }
 
+
+// ---- 캐릭터 레퍼런스 (장당 +5 안라스) · 기본 꺼짐 ----
+// 켜면 컷마다 규칙으로 판단: 얼굴이 크게 나오는 컷·처음 나오는 인물·핵심 장비가 보이는 컷은 켜고, 먼 풍경·뒷모습·작은 인물은 끔. 하루 상한을 넘으면 알아서 꺼요.
+const REF_DAY_KEY = 'gongbang_nai_ref_day';
+const dayKey = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+export function refUsedToday() { try { const o = JSON.parse(localStorage.getItem(REF_DAY_KEY) || '{}'); return o.d === dayKey() ? o.n || 0 : 0; } catch { return 0; } }
+function refCount() { try { localStorage.setItem(REF_DAY_KEY, JSON.stringify({ d: dayKey(), n: refUsedToday() + 1 })); } catch { /* 저장 못 해도 그림은 그려요 */ } }
+export const refEnabled = (s) => !!s.naiRef && refUsedToday() < (Number(s.naiRefMax) || 30);
+// 컷 하나에 레퍼를 쓸지: tags = {scene, appearance}, firstTime = 이 이야기에서 처음 나오는 인물
+export function wantRef(tags = {}, { firstTime = false, thing = false } = {}) {
+  if (thing) return false;
+  const t = String((tags.scene || '') + ',' + (tags.focus || '')).toLowerCase();
+  if (/from behind|back view|silhouette|tiny|distant|wide shot|very wide|scenery|no humans/.test(t)) return false;
+  if (firstTime) return true;
+  return /close-up|portrait|face|upper body|bust|cowboy shot|looking at viewer|holding|weapon|sword|spear|bow|staff/.test(t);
+}
+async function refPng(src) { // 레퍼 그림을 NAI가 받는 큰 캔버스(1024×1536·1536×1024·1472×1472)에 검은 여백으로 맞춰 png로
+  const blob = new Blob([Uint8Array.from(atob(src.b64), (c) => c.charCodeAt(0))]);
+  const bmp = await createImageBitmap(blob);
+  const r = bmp.width / bmp.height;
+  const [W, H] = r < 0.8 ? [1024, 1536] : r > 1.25 ? [1536, 1024] : [1472, 1472];
+  const k = Math.min(W / bmp.width, H / bmp.height);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  g.drawImage(bmp, (W - bmp.width * k) / 2, (H - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+  const png = c.toDataURL('image/png').split(',')[1];
+  refCount();
+  return { png, strength: Math.min(1, Math.max(0, Number(src.strength) || 0.5)) };
+}
+
 // ---- NAI 호출 ----
-function requestBody({ model, prompt, size, seed }, s = {}) {
+function requestBody({ model, prompt, size, seed, ref }, s = {}) {
   const g = presetOf(s);
   const [width, height] = SIZES[size] || SIZES.portrait;
   const empty = prompt.chars.map((c) => ({ char_caption: '', centers: c.centers }));
@@ -144,6 +174,7 @@ function requestBody({ model, prompt, size, seed }, s = {}) {
       v4_prompt: { caption: { base_caption: prompt.base, char_captions: prompt.chars }, use_coords: prompt.coords, use_order: true },
       v4_negative_prompt: { caption: { base_caption: prompt.negative, char_captions: empty }, legacy_uc: false },
       negative_prompt: prompt.negative,
+      ...(ref ? { director_reference_images: [ref.png], director_reference_strength_values: [ref.strength], director_reference_secondary_strength_values: [0], director_reference_descriptions: [{ caption: { base_caption: 'character', char_captions: [] }, legacy_uc: false }], director_reference_information_extracted: [1] } : {}),
     },
   };
 }
@@ -202,7 +233,7 @@ function enqueue(fn, signal) {
 function draw(s, one, signal) {
   return enqueue(async () => {
     for (let n = 0; ; n++) {
-      try { return await unzipFirst(await post(s, requestBody(one, s), signal)); }
+      try { return await unzipFirst(await post(s, requestBody(one.refSrc ? { ...one, ref: await refPng(one.refSrc) } : one, s), signal)); }
       catch (e) { if (!e.retry || n >= 4) throw e; await sleep(4000 * (n + 1), signal); }
     }
   }, signal);
@@ -234,13 +265,13 @@ export function startJob(s, { character, look, outfit, scenes, seed, style, naiS
   return { id, total: scenes.length };
 }
 // 장면 한 장 (gb.startScene 과 같은 인자)
-export function startScene(s, { character, appearance, outfitTags, prompt, size, seed, negative, naiStyle }) {
+export function startScene(s, { character, appearance, outfitTags, prompt, size, seed, negative, naiStyle, reference }) {
   const id = newId();
   const who = appearance || outfitTags ? [{ appearance, outfit: outfitTags }] : [];
   const sd = Number.isInteger(seed) && seed >= 0 ? seed : rnd();
   const job = { id, state: 'queued', character: character || '장면', total: 1, done: 0, failed: 0, items: [{ key: 'scene', scene: '장면', outfit: '', state: 'queued', seed: sd }] };
   jobs.set(id, job);
-  run(job, s, (it) => ({ ...cfg(s), size: size || 'portrait', seed: it.seed, prompt: buildPrompt({ chars: who, scene: prompt, ...cfgOf(s, /white background|simple background/i.test(prompt || '') ? 'portrait' : 'scene'), negative }) }));
+  run(job, s, (it) => ({ ...cfg(s), refSrc: reference && reference.b64 && refEnabled(s) ? reference : null, size: size || 'portrait', seed: it.seed, prompt: buildPrompt({ chars: who, scene: prompt, ...cfgOf(s, /white background|simple background/i.test(prompt || '') ? 'portrait' : 'scene'), negative }) }));
   return { id, total: 1 };
 }
 // 여러 인물 장면 (gb.startMulti 와 같은 인자: scene, composition, negative, characters:[{name,prompt}])
