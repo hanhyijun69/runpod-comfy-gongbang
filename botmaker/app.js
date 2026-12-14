@@ -2717,7 +2717,7 @@ const playsKey = (botId) => 'plays:' + botId;
 const playKey = (id) => 'play:' + id;
 const KIND_LABEL = { person: '👤 인물', monster: '👹 괴물', place: '📍 장소', thing: '📦 물건', faction: '🏛 세력', event: '⚡ 사건', other: '📄 기타' };
 const FACT_KIND = { death: '죽음·실종', promise: '약속·맹세', secret: '비밀', change: '영구 변화', rule: '금기·조건' };
-const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
+const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], posters: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
 async function playSave(p, pulled) {
   if (!pulled) p.updated = Date.now();
@@ -3285,6 +3285,16 @@ function bondApply(mem, list, to, when, canon) {
 }
 const bondSign = (v) => (v > 0 ? '+' + v : String(v));
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
+// 🎞 장 포스터: 장 요약이 만들어질 때 같이 적어 두는 정보 (그림은 보여 줄 때 이미 그려진 삽화에서 골라요. AI 호출·새 그림 없음)
+function posterAdd(mem, c, s, ev, n) {
+  const ea = (mem.eventAt || []).slice(s, s + ev.length), ew = (mem.eventWhen || []).slice(s, s + ev.length);
+  const ats = ea.filter(Number.isInteger);
+  const days = ev.map((e, i) => dayOf(ew[i]) ?? dayOf(e)).filter((d) => d != null);
+  const bi = Math.round(Number(c.best)); const bAt = Number.isInteger(ea[bi]) ? ea[bi] : null;
+  const line = String(c.line || '').replace(/\s+/g, ' ').trim() || String(c.text || '').split(/(?<=[.!?。])\s/)[0].slice(0, 50);
+  const po = { n, title: String(c.title || '').trim() || `${n}장`, line: line.slice(0, 80), from: ats.length ? Math.min(...ats) : null, to: ats.length ? Math.max(...ats) : null, bestAt: bAt, who: String(c.who || '').trim().slice(0, 30), d0: days.length ? Math.min(...days) : null, d1: days.length ? Math.max(...days) : null, t: Date.now() };
+  return [...(mem.posters || []), po].slice(-200);
+}
 async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const mem = p.mem;
   const lines = msgs.slice(from, to).map((m) => msgText(m, b, user));
@@ -3557,6 +3567,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const c = await ai.chatJson(state.settings, ai.PLAY_CHAPTER_SYSTEM, `${mem.chapters.length ? `바로 앞 장: ${mem.chapters[mem.chapters.length - 1].title}\n${clip(mem.chapters[mem.chapters.length - 1].text, 600)}\n\n` : ''}사건 기록:\n${ev.map((e) => '- ' + e).join('\n')}`, { maxTokens: 3000 });
     mem.chapN = (mem.chapN || 0) + 1;
     mem.chapters.push({ title: `${mem.chapN}장. ${c.title || ''}`.trim(), text: String(c.text || ev.join(' / ')) });
+    mem.posters = posterAdd(mem, c, mem.chapteredTo, ev, mem.chapN);
     mem.chapteredTo += 20;
   }
   if (mem.chapters.length > 8) {
@@ -3721,7 +3732,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -4025,7 +4036,7 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
@@ -4624,7 +4635,7 @@ async function playScreen(p, fresh) {
     recQ = recQ.then(async () => {
       if (p.mem.recordedTo >= to) return;
       recording++; status(); plog('📖 지난 대화를 기억에 적는 중');
-      const rt0 = Date.now();
+      const rt0 = Date.now(); const posN0 = (p.mem.posters || []).length;
       try {
         for (let a = p.mem.recordedTo; a < to; a = p.mem.recordedTo) {
           await pushSnap(); // 기록 전 기억을 남겨 둬요 (나중에 그 대화를 지우거나 다시 쓰면 여기로 되돌려요)
@@ -4634,6 +4645,7 @@ async function playScreen(p, fresh) {
         await itemsToBot();
         agesAfterRecord();
         bondAfterRecord();
+        { const nw = (p.mem.posters || []).slice(posN0); if (nw.length) { plog(`🎞 ${nw[nw.length - 1].title} 포스터를 만들었어요`); posterCard(nw[nw.length - 1]); } }
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
       finally { recording--; status(); if (mapOpen) mapOpen.refresh(); }
@@ -5663,6 +5675,7 @@ async function playScreen(p, fresh) {
   // 대화 n번째 이후가 바뀌었을 때: 그 뒤 내용으로 적은 기억을 버리고, n번째 이전까지만 알던 기억으로 되돌려요.
   // 되돌린 뒤 아직 안 적힌 대화는 다음 기록 때 다시 적혀요.
   const trimMem = (mem, n) => {
+    mem.posters = (mem.posters || []).filter((x) => x.from == null || x.from < n);
     const ea = mem.eventAt || [];
     if (ea.length === mem.events.length) { const keepN = ea.filter((t) => t < n).length; mem.events = mem.events.slice(0, keepN); mem.eventAt = ea.slice(0, keepN); if (mem.eventWhen) mem.eventWhen = mem.eventWhen.slice(0, keepN); }
     for (const [k, c] of Object.entries(mem.cast || {})) if ((c.at || 0) > n) delete mem.cast[k];
@@ -6111,8 +6124,99 @@ async function playScreen(p, fresh) {
     const ord = h('button', { class: 'btn small', onclick: () => { newest = !newest; ord.textContent = newest ? '최근 일부터 ⇅' : '처음부터 ⇅'; paint(); } }, '최근 일부터 ⇅');
     const close = sheet('🗓 세계 연표',
       h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, `${m.when ? `지금은 ${cw(m.when)} · ` : ''}사건 ${m.events.length}건 · ${groups.length}개 날짜 · 사건을 누르면 그 대화로 가요`),
+      (p.mem.posters || []).length ? h('button', { class: 'btn small', style: { margin: '0 0 8px' }, onclick: () => { close(); posterSheet(); } }, `🎞 장 포스터 ${p.mem.posters.length}장 보기`) : '',
       h('div', { class: 'row', style: { gap: '6px', marginBottom: '8px' } }, h('input', { class: 'grow', placeholder: '사건·인물 찾기', oninput: (e) => { q = e.target.value; paint(); } }), ord),
       list);
+    paint();
+  };
+  // ---------- 🎞 장 포스터: 한 장(챕터)이 끝나 장 요약이 만들어지면, 그 장의 명장면 삽화 + 제목 + 한 줄 + 날짜를 포스터로 만들어 둬요 ----------
+  // 그림은 이미 그려진 삽화에서만 골라요 (새로 그리지 않아서 공방 비용이 안 들어요). 삽화가 없으면 인물 대표 그림, 그것도 없으면 글자만.
+  const posterCands = (po) => {
+    const done = (p.illust || []).filter((x) => x.state === 'done' && !illHidden(x) && Number.isInteger(x.at));
+    const ref = po.bestAt != null ? po.bestAt : (po.from != null ? (po.from + po.to) / 2 : 0);
+    const mine = po.from != null ? done.filter((x) => x.at >= po.from - 1 && x.at <= po.to + 1).sort((x, y) => Math.abs(x.at - ref) - Math.abs(y.at - ref)) : [];
+    const out = mine.map((x) => ({ k: 'ill', id: x.id }));
+    for (const nm of [po.who, b.name]) { if (!nm) continue; const im = faceRef(b, nm) || (nm === b.name ? faceRef(b, nm, { main: true }) : null); if (im && !out.some((c) => c.k === 'face' && c.name === nm)) out.push({ k: 'face', name: nm }); }
+    return out;
+  };
+  const posterImg = async (c) => {
+    if (!c) return null;
+    let blob = null;
+    if (c.k === 'ill') blob = await ageBlob(c.id);
+    else { const im = faceRef(b, c.name) || (c.name === b.name ? faceRef(b, c.name, { main: true }) : null); blob = im && im.blob; }
+    if (!blob) return null;
+    try { return await createImageBitmap(blob); } catch { return null; }
+  };
+  const posterPick = (po) => { const cs = posterCands(po); return cs.find((c) => (c.k === 'ill' ? c.id : 'f:' + c.name) === po.pic) || cs[0] || null; };
+  const posterDays = (po) => (po.d0 == null ? '' : po.d1 != null && po.d1 !== po.d0 ? `D+${po.d0} ~ D+${po.d1}` : `D+${po.d0}`);
+  // 포스터 한 장을 그림으로 (W는 가로 픽셀, 세로는 4:3 비율로 1.333배)
+  const posterBlob = async (po, W = 1080) => {
+    const H = Math.round(W * 4 / 3), u = W / 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); const font = '"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+    const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#2b2550'); bg.addColorStop(1, '#12101f'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const img = await posterImg(posterPick(po));
+    if (img) { const th = H * 0.72, s = Math.max(W / img.width, th / img.height), dw = img.width * s, dh = img.height * s; g.drawImage(img, (W - dw) / 2, Math.min(0, (th - dh) * 0.25), dw, dh); }
+    else { g.fillStyle = '#ffffff10'; g.font = `700 ${Math.round(520 * u)}px ${font}`; g.textAlign = 'center'; g.fillText(String(po.n), W / 2, H * 0.52); g.textAlign = 'left'; }
+    const ov = g.createLinearGradient(0, H * 0.38, 0, H); ov.addColorStop(0, '#12101f00'); ov.addColorStop(0.62, '#12101ff0'); ov.addColorStop(1, '#12101f'); g.fillStyle = ov; g.fillRect(0, H * 0.38, W, H * 0.62);
+    const sh = g.createLinearGradient(0, 0, 0, H * 0.16); sh.addColorStop(0, '#000000a0'); sh.addColorStop(1, '#00000000'); g.fillStyle = sh; g.fillRect(0, 0, W, H * 0.16);
+    const wrap = (t, mx, max) => { const out = []; let cur = ''; for (const ch of String(t)) { if (g.measureText(cur + ch).width > mx && cur) { out.push(cur); cur = ch.trim() ? ch : ''; } else cur += ch; } if (cur) out.push(cur); return out.slice(0, max); };
+    const X = 72 * u; g.textBaseline = 'alphabetic';
+    g.fillStyle = '#fff'; g.font = `700 ${Math.round(34 * u)}px ${font}`; g.fillText(`${po.n}장 · CHAPTER`, X, 92 * u);
+    const dl = posterDays(po); if (dl) { g.textAlign = 'right'; g.fillText(dl, W - X, 92 * u); g.textAlign = 'left'; }
+    const ttl = String(po.title || '').replace(/^\d+장\.\s*/, '');
+    g.font = `800 ${Math.round(92 * u)}px ${font}`; g.fillStyle = '#fff'; const tl = wrap(ttl, W - 2 * X, 2);
+    g.font = `500 ${Math.round(42 * u)}px ${font}`; const ll = wrap(po.line || '', W - 2 * X, 3);
+    const lh = 60 * u, th = 112 * u; let y = H - 128 * u - ll.length * lh - 34 * u;
+    g.fillStyle = '#b9adff'; g.fillRect(X, y - tl.length * th - 6 * u, 90 * u, 7 * u);
+    g.font = `800 ${Math.round(92 * u)}px ${font}`; g.fillStyle = '#fff'; g.shadowColor = '#000c'; g.shadowBlur = 18 * u;
+    y -= (tl.length - 1) * th; tl.forEach((t, i) => g.fillText(t, X, y + i * th)); y += (tl.length - 1) * th + 34 * u + 40 * u; g.shadowBlur = 0;
+    g.font = `500 ${Math.round(42 * u)}px ${font}`; g.fillStyle = '#d8d2ff'; ll.forEach((t, i) => g.fillText(t, X, y + i * lh));
+    g.font = `500 ${Math.round(30 * u)}px ${font}`; g.fillStyle = '#9d96c8'; g.fillText(clip(`${b.name || ''} · ${p.title || ''}`, 40), X, H - 60 * u);
+    return await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+  };
+  function posterCard(po) {
+    if (readOf().fxChap === false) return;
+    posterBlob(po, 540).then((bl) => {
+      if (!bl) return; const url = URL.createObjectURL(bl);
+      const el = h('div', { class: 'postcard' }, h('img', { src: url, alt: '' }), h('small', {}, '🎞 장 포스터 · 연표에서 다시 봐요'));
+      const done = () => { if (!el.isConnected) return; el.classList.add('out'); setTimeout(() => { el.remove(); URL.revokeObjectURL(url); }, 420); };
+      el.onclick = done; document.body.append(el); setTimeout(done, 5500);
+    }).catch(() => {});
+  }
+  const posterOpen = async (po) => {
+    const im = h('img', { class: 'postbig', alt: po.title });
+    let url = '', cur = null;
+    const paint = async () => { const bl = await posterBlob(po, 1080); cur = bl; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(bl); im.src = url; };
+    const ti = h('input', { class: 'grow', value: String(po.title || '').replace(/^\d+장\.\s*/, ''), placeholder: '장 제목' });
+    const li = h('input', { class: 'grow', value: po.line || '', placeholder: '한 줄 요약' });
+    const save = async () => { po.title = `${po.n}장. ${ti.value.trim()}`; po.line = li.value.trim(); await playSave(p); await paint(); };
+    const c = sheet(`🎞 ${po.n}장 포스터`, h('div', { class: 'postwrap' }, im),
+      h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '8px 0' } },
+        h('button', { class: 'btn primary', onclick: async () => {
+          if (!cur) return; const file = new File([cur], safeName(`${b.name}_${po.n}장_포스터`) + '.jpg', { type: 'image/jpeg' });
+          if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [file], title: po.title }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+          download(cur, file.name); toast('이미지로 저장했어요');
+        } }, '💾 이미지로 저장'),
+        h('button', { class: 'btn', onclick: async () => { const cs = posterCands(po); if (cs.length < 2) return toast(cs.length ? '고를 다른 그림이 없어요 (이 장 삽화가 한 장뿐이에요)' : '고를 그림이 없어요'); const k = cs.indexOf(posterPick(po)); const n = cs[(k + 1) % cs.length]; po.pic = n.k === 'ill' ? n.id : 'f:' + n.name; await playSave(p); paint(); } }, '🖼 그림 바꾸기'),
+        h('button', { class: 'btn', onclick: () => { c(); jumpTo(po.bestAt != null ? po.bestAt : po.from != null ? po.from : 0); } }, '그 장면으로 가기')),
+      h('div', { class: 'row', style: { gap: '6px', margin: '4px 0' } }, h('b', { style: { width: '3.2em', flex: 'none' } }, '제목'), ti), h('div', { class: 'row', style: { gap: '6px', margin: '4px 0' } }, h('b', { style: { width: '3.2em', flex: 'none' } }, '한 줄'), li),
+      h('button', { class: 'btn small', onclick: save }, '문구 바꿔 다시 만들기'));
+    paint();
+  };
+  const posterSheet = async () => {
+    const list = h('div', { class: 'postgrid' });
+    const c = sheet('🎞 장 포스터', h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '한 장(20건 가량의 사건)이 끝날 때마다 그 장의 명장면 삽화 + 제목 + 한 줄 + 날짜로 자동으로 만들어져요. 눌러서 크게 보고 이미지로 저장해요.'), list);
+    const paint = async () => {
+      const ps = (p.mem.posters || []).slice().reverse();
+      if (!ps.length) {
+        const old = (p.mem.chapters || []).filter((x) => /^\d+장\./.test(x.title));
+        list.replaceChildren(h('p', { class: 'hint' }, '아직 끝난 장이 없어요. 사건이 20건쯤 쌓이면 한 장이 끝나고 포스터가 생겨요.'),
+          old.length ? h('button', { class: 'btn small', onclick: async () => { p.mem.posters = old.map((x) => ({ n: parseInt(x.title, 10), title: x.title, line: String(x.text || '').split(/(?<=[.!?。])\s/)[0].slice(0, 60), from: null, to: null, bestAt: null, who: '', d0: null, d1: null, t: Date.now() })); await playSave(p); paint(); } }, `지난 ${old.length}개 장도 포스터로 만들기 (글자만)`) : '');
+        return;
+      }
+      list.replaceChildren(...ps.map((po) => h('button', { class: 'postthumb', onclick: () => posterOpen(po) }, h('small', {}, '…'))));
+      ps.forEach(async (po, i) => { try { const bl = await posterBlob(po, 360); const u = URL.createObjectURL(bl); list.children[i].replaceChildren(h('img', { src: u, alt: po.title }), h('b', {}, clip(String(po.title).replace(/^\d+장\.\s*/, ''), 16)), h('small', {}, `${po.n}장${posterDays(po) ? ' · ' + posterDays(po) : ''}`)); } catch {} });
+    };
     paint();
   };
   const faceUrls = new Map();
@@ -6674,6 +6778,7 @@ ${out.join('\n')}
       h('div', { class: 'menu-h' }, '기억·기록 보기'),
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
+      h('button', { onclick: () => { c(); posterSheet(); } }, h('b', {}, `🎞 장 포스터${(p.mem.posters || []).length ? ` (${p.mem.posters.length})` : ''}`), h('small', {}, '한 장이 끝날 때마다 명장면·제목·날짜로 만든 포스터를 모아 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
       h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계·마음'), h('small', {}, '호감·신뢰 온도, 고백·동맹 같은 관계 이벤트, 사이가 달라진 기록')),

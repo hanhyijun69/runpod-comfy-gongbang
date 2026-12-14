@@ -1166,3 +1166,17 @@ html[data-fx=off] .wxlayer { display: none; }
 @keyframes castIn { 0% { opacity: 0; transform: translateX(-50%) scale(.7); } 12% { opacity: 1; transform: translateX(-50%) scale(1.06); } 20% { transform: translateX(-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-8px); } }
 html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 @media (prefers-reduced-motion: reduce) { .hitfx, .castfx { display: none; } .pp-col.hitshake { animation: none; } }
+/* 🎞 장 포스터 */
+.postcard { position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(78vw, 330px); display: flex; flex-direction: column; gap: 8px; align-items: center; cursor: pointer; animation: postIn .6s cubic-bezier(.2,.9,.3,1) both; filter: drop-shadow(0 18px 40px #000c); }
+.postcard img { width: 100%; border-radius: 14px; border: 1px solid #ffffff30; display: block; }
+.postcard small { color: #fff; background: #000a; padding: 4px 12px; border-radius: 99px; font-size: 12px; text-align: center; }
+.postcard.out { animation: postOut .42s ease-in both; }
+@keyframes postIn { from { opacity: 0; transform: translate(-50%, -42%) scale(.88) rotate(-1.5deg); } to { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } }
+@keyframes postOut { to { opacity: 0; transform: translate(-50%, -58%) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .postcard, .postcard.out { animation: none; } }
+.postgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.postthumb { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 0; background: none; border: 0; cursor: pointer; color: inherit; font: inherit; }
+.postthumb img { width: 100%; border-radius: 10px; border: 1px solid var(--line, #8884); display: block; }
+.postthumb b { font-size: 14px; } .postthumb small { color: var(--mut, #888); font-size: 12px; }
+.postwrap { display: flex; justify-content: center; }
+.postbig { width: 100%; max-width: 420px; border-radius: 12px; border: 1px solid var(--line, #8884); display: block; }
