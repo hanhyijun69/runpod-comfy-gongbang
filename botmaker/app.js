@@ -3217,6 +3217,31 @@ function clockLore(mem, b, query = '') {
   ].filter(Boolean).join('\n');
   return [{ name: '🕰 이야기 속 시계', always: true, order: 865, content: `[이야기 속 달력과 시간]\n${body}` }];
 }
+// 🗣 지금 장면 인물의 말투: 봇 설정(인물 로어)의 "말투:" 줄을 뽑아, 방금 답·지금 말에 나온 인물(또는 최근에 나온 인물)만 매 답 짧게 다시 알려 줘요.
+// 인물 로어는 이름이 나와야 켜지고 긴 글 가운데 묻혀서, 존댓말·반말·사투리가 자주 어긋났어요 (AI 호출 없음)
+const voiceOfLore = (l) => { const m = plain(l.content || '').match(/말투\s*[:：]\s*([^\n]+)/); return m ? clip(m[1].trim(), 170) : ''; };
+function voiceLore(mem, b, query = '') {
+  const low = String(query || '').toLowerCase();
+  const hits = [];
+  for (const l of b.lore || []) {
+    if (!l || groupIdOf(l) || kindOf(l) !== 'person' || !l.name) continue;
+    const v = voiceOfLore(l); if (!v) continue;
+    const ks = personKeys(mem, b, l.name).map((k) => k.toLowerCase());
+    const pos = Math.max(-1, ...ks.map((k) => low.lastIndexOf(k))); // 뒤에 나올수록(지금 말·방금 장면 끝) 먼저
+    const c = (mem.cast || {})[l.name];
+    const recent = c && (c.at || 0) >= ((mem.recordedTo || 0) - 8);
+    if (pos < 0 && !recent) continue;
+    hits.push({ name: l.name, v, pos });
+  }
+  for (const [name, c] of Object.entries(mem.cast || {})) { // 봇 설정에 없는, 이야기에서 새로 나온 인물은 기록된 말투로
+    if (!c || !c.voice || hits.some((x) => x.name === name)) continue;
+    const i = low.lastIndexOf(name.toLowerCase()); if (i < 0) continue;
+    hits.push({ name, v: clip(c.voice, 120), pos: i });
+  }
+  if (!hits.length) return [];
+  const pick = hits.sort((x, y) => y.pos - x.pos).slice(0, 12);
+  return [{ name: '🗣 지금 인물들의 말투', always: true, order: 940, content: `[지금 장면에 나올 만한 인물의 말투 — 설정에 적힌 그대로야. 이 인물들이 말할 때는 존댓말·반말, 사투리, 말 길이, 버릇을 이 결대로 지켜. "부하에겐 반말, 윗사람에겐 보고체"처럼 상대에 따라 달라지는 규칙도 그대로 따르고, 한 장면 안에서 까닭 없이 존댓말과 반말을 오가지 마. 예문을 그대로 베끼지는 말고 결만 따라]\n${pick.map((x) => `- ${x.name}: ${x.v}`).join('\n')}` }];
+}
 // 기억 → 채팅 로어북 항목
 // 🎓 스킬 숙련도 기록: mem.mastery[인물|스킬] = { who, skill, lv0, log:[{at,n}] } (되돌리기·갈림길 때 기억과 같이 되돌아가요)
 const mstUses = (mem, who, skill) => { const e = ((mem && mem.mastery) || {})[SK.masteryKey(who, skill)]; return e ? (e.log || []).reduce((a, x) => a + (x.n || 0), 0) : 0; };
@@ -5663,7 +5688,7 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
