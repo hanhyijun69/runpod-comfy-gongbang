@@ -3489,6 +3489,100 @@ function bondApply(mem, list, to, when, canon) {
   return moved;
 }
 const bondSign = (v) => (v > 0 ? '+' + v : String(v));
+// 🕰 이 이야기에서 바뀐 것 (원본 봇은 그대로, 바뀐 것을 한 줄씩 쌓아요 → 나중에 원본에 반영할지 항목마다 골라요)
+// mem.chg = [{ id, at(기록 끝 메시지 번호), msg(그 기록이 시작된 메시지), when, kind, who, what, from, to, why }]
+// mem.stat[who][what] = [{ to, from, at, when, why }]  (등급·전투력·각성 깊이·소속 같은 '수치' 변화. 기록 단계 statMove에서 와요)
+const CHG_KIND = {
+  body: { icon: '🦾', name: '몸·외형', time: true }, age: { icon: '🌱', name: '나이·시기', time: true }, outfit: { icon: '👕', name: '옷차림' },
+  ability: { icon: '⚡', name: '새 능력', time: true }, item: { icon: '📦', name: '새 물건' }, mastery: { icon: '🎓', name: '숙련도' },
+  tier: { icon: '🏆', name: '등급' }, aff: { icon: '🏛', name: '소속' }, rel: { icon: '💞', name: '관계' }, own: { icon: '🗡', name: '물건 주인' },
+  gone: { icon: '🕯', name: '죽음·실종' }, new: { icon: '🆕', name: '새로 나옴' },
+};
+const CHG_FILTERS = [['', '전체'], ['body,age', '🦾 몸·시기'], ['ability,mastery', '⚡ 능력'], ['tier,aff', '🏆 등급·소속'], ['rel', '💞 관계'], ['own,item,outfit', '🗡 물건·옷'], ['new,gone', '🆕 인물']];
+const chgKey = (c) => `${c.kind}|${c.who || ''}|${c.what || ''}`;
+// 바뀐 것의 '지금' 값: 같은 칸(kind·who·what)이 여러 번 바뀌면 마지막 것
+function chgLatest(mem) { const m = new Map(); for (const c of (mem && mem.chg) || []) m.set(chgKey(c), c); return [...m.values()]; }
+// 기록 직전 기억(prev)과 지금 기억을 비교해서 바뀐 것을 쌓아요 (AI 호출 없음)
+function chgCollect(mem, prev, b, from, to, when) {
+  prev ||= {}; mem.chg ||= [];
+  const out = [];
+  const add = (kind, who, what, fromV, toV, why = '') => {
+    if (String(fromV || '') === String(toV || '') && kind !== 'new' && kind !== 'ability' && kind !== 'item') return;
+    out.push({ id: crypto.randomUUID(), at: to, msg: from, when: when || mem.when || '', kind, who: String(who || '').slice(0, 40), what: String(what || '').slice(0, 40), from: String(fromV || '').slice(0, 160), to: String(toV || '').slice(0, 160), why: String(why || '').slice(0, 100) });
+  };
+  const inLore = (n) => { const k = normName(n); return !!k && b.lore.some((l) => !groupIdOf(l) && (normName(l.name) === k || (l.keys || []).some((x) => normName(x) === k))); };
+  // 몸·외형(영구) · 나이 시기 · 새 옷차림
+  for (const [name, lk] of Object.entries(mem.looks || {})) {
+    const o = (prev.looks || {})[name] || {};
+    const pk = (x) => (x && (x.ko || x.tags)) || '';
+    if (pk(lk.perm) && pk(lk.perm) !== pk(o.perm)) add('body', name, '몸', (o.perm && o.perm.ko) || '', lk.perm.ko || lk.perm.tags);
+    if (lk.age && lk.age.label && normName(lk.age.label) !== normName((o.age || {}).label)) add('age', name, '시기', (o.age || {}).label || '', `${lk.age.label}${lk.age.ko ? ' — ' + lk.age.ko : ''}`);
+    const had = new Set((o.wardrobe || []).map((x) => normName(x.name)));
+    for (const w of lk.wardrobe || []) if (w && w.name && !had.has(normName(w.name))) add('outfit', name, w.name, '', normName(w.ko) === normName(w.name) ? w.tags : (w.ko || w.tags));
+  }
+  // 새 능력·물건 (이야기에 처음 나온 것)
+  const hadItem = new Set(((prev.itemsNew) || []).map((x) => normName(x.name)));
+  for (const x of mem.itemsNew || []) if (!hadItem.has(normName(x.name))) add(x.type === '스킬' ? 'ability' : 'item', x.owner || '', x.name, '', [x.effect, x.type !== '스킬' && x.grade].filter(Boolean).join(' · ') || x.desc || '');
+  // 숙련도 단계 오름
+  for (const [k, e] of Object.entries(mem.mastery || {})) {
+    const it = { lv: e.lv0 };
+    const was = SK.mastery(it, mstUses(prev, e.who, e.skill)), now = SK.mastery(it, mstUses(mem, e.who, e.skill));
+    if (now.i > was.i) add('mastery', e.who, e.skill, was.name, now.name);
+  }
+  // 관계
+  for (const [k, r] of Object.entries(mem.rels || {})) { const o = (prev.rels || {})[k]; const last = (r.hist || [])[r.hist.length - 1]; if (r.label && (!o || o.label !== r.label)) add('rel', `${r.a} ↔ ${r.b}`, '관계', (o && o.label) || ((r.hist || []).find((x) => x.at === 0) || {}).label || '', r.label, last && last.why); }
+  // 물건 주인
+  for (const [name, io] of Object.entries(mem.itemOwn || {})) { const ol = ((prev.itemOwn || {})[name] || {}).log || []; for (const x of (io.log || []).slice(ol.length)) add('own', name, '주인', x.from || '', x.owner || (x.stored ? '보관' : '주인 없음')); }
+  // 죽음·실종
+  for (const [name, c] of Object.entries(mem.cast || {})) { const o = (prev.cast || {})[name] || {}; if (GONE_RE.test(String(c.state || '')) && !GONE_RE.test(String(o.state || ''))) add('gone', name, '상태', o.state || '살아 있음', c.state); }
+  // 새로 나온 인물·괴물·장소·세력 (봇 로어북에 없는 것)
+  const hadW = new Set(((prev.wiki) || []).map((w) => normName(w.name)));
+  for (const w of mem.wiki || []) if (['person', 'monster', 'place', 'faction'].includes(w.kind) && !hadW.has(normName(w.name)) && !inLore(w.name)) add('new', w.name, KIND_LABEL[w.kind] || w.kind, '', clip(w.text, 120));
+  // 등급·소속 (statMove)
+  for (const [who, m] of Object.entries(mem.stat || {})) for (const [what, hist] of Object.entries(m)) { const ph = (((prev.stat || {})[who] || {})[what]) || []; for (const x of hist.slice(ph.length)) add(what === '소속' ? 'aff' : 'tier', who, what, x.from, x.to, x.why); }
+  mem.chg.push(...out);
+  if (mem.chg.length > 600) mem.chg.splice(0, mem.chg.length - 600);
+  return out;
+}
+// 기록 AI가 알려 준 등급·소속 변화를 쌓아요. from은 이 이야기의 직전 값(없으면 원본 봇 값)
+function statApply(mem, list, b, to, when, canon) {
+  mem.stat ||= {};
+  const crits = b.tiers ? tierCrits(tiersOf(b)) : [];
+  for (const x of Array.isArray(list) ? list : []) {
+    const who = canon(x && x.who); let what = String((x && x.what) || '').trim().slice(0, 30); let val = String((x && x.to) || '').trim().slice(0, 40);
+    if (!who || !what || !val) continue;
+    let base = '';
+    if (what !== '소속') {
+      const c = crits.find((c) => normName(tierShort(c)) === normName(what) || normName(c.title) === normName(what)) || crits.find((c) => normName(c.title).includes(normName(what)));
+      if (!c) continue; what = tierShort(c);
+      const row = c.rows.find((r) => normName(r.name) === normName(val)) || c.rows.find((r) => normName(tierRowLabel(r)) === normName(val)) || c.rows.find((r) => r.sub && normName(r.sub) === normName(val));
+      if (!row) continue; val = row.name;
+      base = ((c.items || {})[who] || {}).tier || '';
+    } else { const l = b.lore.find((y) => !groupIdOf(y) && y.name === who); base = l ? ((plain(l.content).match(/^소속\s*[:：]\s*(.+)$/m) || [])[1] || '').trim() : ''; }
+    const hist = ((mem.stat[who] ||= {})[what] ||= []);
+    const cur = hist.length ? hist[hist.length - 1].to : base;
+    if (normName(cur) === normName(val)) continue;
+    hist.push({ to: val, from: cur, at: to, when: when || mem.when || '', why: String((x && x.why) || '').trim().slice(0, 80) });
+  }
+}
+// 이 이야기 기준 지금 등급 (없으면 원본 값)
+const statNow = (mem, b, who, what, base = '') => { const h = (((mem && mem.stat) || {})[who] || {})[what]; return h && h.length ? h[h.length - 1].to : base; };
+// 예전 플레이: 이미 쌓여 있던 기록(관계·옷장·물건 주인·숙련도·새 물건·위키)에서 한 번 채워요
+function chgBackfill(mem, b) {
+  if (mem.chg) return false;
+  const at = mem.recordedTo || 0;
+  const empty = { looks: {}, itemsNew: [], mastery: {}, rels: {}, itemOwn: {}, cast: {}, wiki: [], stat: {} };
+  const keep = mem.chg = [];
+  const got = chgCollect(mem, empty, b, 0, at, '');
+  // 관계·물건 주인은 hist에 언제 바뀌었는지가 있어서 그 시점으로 맞춰요
+  for (const c of got) {
+    if (c.kind === 'rel') { const r = Object.values(mem.rels || {}).find((r) => `${r.a} ↔ ${r.b}` === c.who); const l = r && r.hist[r.hist.length - 1]; if (l) { c.at = l.at; c.msg = l.at; c.when = l.when || ''; } }
+    if (c.kind === 'ability' || c.kind === 'item') { const x = (mem.itemsNew || []).find((y) => y.name === c.what); if (x && x.at) { c.at = x.at; c.msg = x.at; c.when = x.when || ''; } }
+    if (c.kind === 'age') { const lk = (mem.looks || {})[c.who]; if (lk && lk.age && lk.age.at) { c.at = lk.age.at; c.msg = lk.age.at; c.when = lk.age.when || ''; } }
+  }
+  keep.sort((x, y) => (x.at || 0) - (y.at || 0));
+  return true;
+}
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 // 🎞 장 포스터: 장 요약이 만들어질 때 같이 적어 두는 정보 (그림은 보여 줄 때 이미 그려진 삽화에서 골라요. AI 호출·새 그림 없음)
 function posterAdd(mem, c, s, ev, n) {
@@ -3532,6 +3626,12 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
       const by = new Map();
       for (const o of sk) for (const who of splitNames(o.owner)) if (low.includes(who.toLowerCase()) || (b.lore.find((l) => l.name === who) || { keys: [] }).keys.some((k) => k && low.includes(String(k).toLowerCase()))) { if (!by.has(who)) by.set(who, new Set()); by.get(who).add(o.name); }
       return by.size ? `인물별 스킬 (skillUse에는 이 이름 그대로):\n${[...by].slice(0, 12).map(([w, ss]) => `- ${w}: ${[...ss].slice(0, 14).join(', ')}`).join('\n')}` : '';
+    })(),
+    b.tiers && (() => { // 🏆 등급 기준과 이번 대화에 나온 인물의 지금 등급 (statMove에 이 줄 이름 그대로)
+      const crits = tierCrits(tiersOf(b)).filter((c) => Object.keys(c.items || {}).length);
+      if (!crits.length) return '';
+      const who = castOf(b).filter((n) => low.includes(n.toLowerCase()) || ((b.lore.find((l) => l.name === n) || {}).keys || []).some((k) => k && k.length > 1 && low.includes(String(k).toLowerCase()))).slice(0, 10);
+      return `등급 기준(높은 순 · statMove의 what은 기준 이름, to는 줄 이름 그대로):\n${crits.map((c) => `- ${tierShort(c)}: ${c.rows.map(tierRowLabel).join(' > ')}`).join('\n')}${who.length ? `\n이번 대화에 나온 인물의 지금 등급:\n${who.map((n) => `- ${n}: ${crits.map((c) => `${tierShort(c)} ${statNow(mem, b, n, tierShort(c), ((c.items || {})[n] || {}).tier || '(없음)')}`).join(', ')}${statNow(mem, b, n, '소속') ? ` · 소속 ${statNow(mem, b, n, '소속')}` : ''}`).join('\n')}` : ''}`;
     })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
     before.length && `참고용 앞 대화(이미 기록됨):\n${before.map((t) => clip(t, 800)).join('\n')}`,
@@ -3632,6 +3732,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const canonP = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
   // 💗 마음(호감·신뢰) 오르내림 + 문턱을 넘으면 관계 이벤트
   p.bondMoved = [...(p.bondMoved || []), ...bondApply(mem, j.bond, to, when, canonP)];
+  // 🏆 등급·전투력·각성 깊이·소속 변화 (원본 봇은 그대로, 이 이야기에만 쌓여요)
+  statApply(mem, j.statMove, b, to, when, canonP);
   for (const r of Array.isArray(j.rels) ? j.rels : []) {
     const canon = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
     const [ra, rb] = [canon(r && r.a), canon(r && r.b)].sort();
@@ -3765,6 +3867,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const ks = Object.keys(mem.mastery); if (ks.length > 300) ks.sort((x, y) => ((mem.mastery[x].log.slice(-1)[0] || {}).at || 0) - ((mem.mastery[y].log.slice(-1)[0] || {}).at || 0)).slice(0, ks.length - 300).forEach((k) => delete mem.mastery[k]);
   }
   { const ks = Object.keys(mem.cast); if (ks.length > 400) ks.sort((x, y) => (mem.cast[x].at || 0) - (mem.cast[y].at || 0)).slice(0, ks.length - 400).forEach((k) => delete mem.cast[k]); }
+  // 🕰 바뀐 것 모으기 (기록 전 기억과 비교)
+  try { if (!mem.chg) chgBackfill(mem.prev || {}, b); mem.chg ||= (mem.prev && mem.prev.chg) || []; chgCollect(mem, mem.prev, b, from, to, when || mem.when || ''); } catch (e) { console.warn('[바뀐 것]', e); }
   mem.recordedTo = to;
   // 사건이 20줄 쌓이면 한 장으로, 장이 10개 넘으면 오래된 6장을 한 부로
   while (mem.events.length - mem.chapteredTo >= 20) {
@@ -6032,6 +6136,8 @@ async function playScreen(p, fresh) {
     for (const [k, io] of Object.entries(mem.itemOwn || {})) { io.log = (io.log || []).filter((x) => (x.at || 0) <= n); if (!io.log.length) delete mem.itemOwn[k]; }
     for (const [k, e] of Object.entries(mem.mastery || {})) { e.log = (e.log || []).filter((x) => (x.at || 0) <= n); if (!e.log.length) delete mem.mastery[k]; }
     mem.itemMoves = (mem.itemMoves || []).filter((x) => (x.at || 0) <= n);
+    if (mem.chg) mem.chg = mem.chg.filter((c) => (c.at || 0) <= n);
+    for (const [w, m] of Object.entries(mem.stat || {})) { for (const [k, hh] of Object.entries(m)) { m[k] = hh.filter((x) => (x.at || 0) <= n); if (!m[k].length) delete m[k]; } if (!Object.keys(m).length) delete mem.stat[w]; }
     mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n).map((f) => (f.done && (f.doneAt || 0) > n) ? { ...f, done: '', doneAt: 0 } : f);
     mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
@@ -6442,6 +6548,42 @@ async function playScreen(p, fresh) {
     await draw();
     const el = root.querySelector(`.m[data-idx="${idx}"]`);
     if (el) { el.scrollIntoView({ block: 'start' }); host.scrollTop = Math.max(0, host.scrollTop - 10); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
+  };
+  // 🕰 이 이야기에서 바뀐 것: 몸·능력·등급·관계… 원본 봇과 달라진 것을 시간순으로 (원본에 반영할지는 🧩에서 골라요)
+  const chgPickOf = (c) => ((p.merge || {}).pick || {})[chgKey(c)] || '';
+  const CHG_PILL = { '': ['아직', 'p0'], yes: ['반영함', 'p1'], no: ['안 넣기', 'p2'], later: ['나중에', 'p0'] };
+  const chgSheet = async (pre = {}) => {
+    if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
+    let kinds = pre.kinds || '', who = pre.who || '', onlyOpen = false, newest = true;
+    const list = h('div', { class: 'chg-list' });
+    const whoSel = h('select', { class: 'chg-who', onchange: () => { who = whoSel.value; paint(); } });
+    const chips = h('div', { class: 'chg-chips' });
+    const paint = () => {
+      const all = p.mem.chg || [];
+      const people = [...new Set(all.map((c) => c.who).filter(Boolean))].sort();
+      whoSel.replaceChildren(h('option', { value: '' }, '👤 모든 인물'), ...people.map((n) => h('option', { value: n, selected: n === who }, n)));
+      chips.replaceChildren(...CHG_FILTERS.map(([k, label]) => h('button', { class: 'chg-chip' + (k === kinds ? ' on' : ''), onclick: () => { kinds = k; paint(); } }, label)),
+        h('button', { class: 'chg-chip' + (onlyOpen ? ' on' : ''), onclick: () => { onlyOpen = !onlyOpen; paint(); } }, '아직 안 고른 것만'));
+      const ks = kinds ? kinds.split(',') : null;
+      let rows = all.filter((c) => (!ks || ks.includes(c.kind)) && (!who || c.who === who || String(c.who).split(' ↔ ').includes(who)) && (!onlyOpen || !chgPickOf(c)));
+      if (newest) rows = rows.slice().reverse();
+      const groups = []; for (const c of rows) { const d = dayLabel(c.when) || '날짜 모름'; let g = groups[groups.length - 1]; if (!g || g.d !== d) groups.push(g = { d, items: [] }); g.items.push(c); }
+      list.replaceChildren(...(groups.length ? groups.flatMap((g) => [h('div', { class: 'chg-day' }, g.d),
+        ...g.items.map((c) => { const k = CHG_KIND[c.kind] || { icon: '•', name: c.kind }; const [pl, pc] = CHG_PILL[chgPickOf(c)] || CHG_PILL['']; const tm = timeOf(c.when);
+          return h('div', { class: 'chg-ev k-' + c.kind },
+            h('div', { class: 'chg-h' }, h('span', { class: 'chg-ic' }, k.icon), h('b', { class: 'grow' }, c.kind === 'new' ? `${c.what} 「${c.who}」` : c.kind === 'rel' ? c.who : `${c.who}${c.who && c.what && c.kind !== 'body' ? ' · ' : ''}${c.kind === 'body' ? '' : c.what}`), h('span', { class: 'chg-pill ' + pc }, pl)),
+            h('div', { class: 'chg-s' }, c.from ? h('span', { class: 'chg-old' }, c.from) : null, c.from ? ' → ' : '', c.to),
+            c.why && h('div', { class: 'chg-q' }, '까닭: ' + c.why),
+            h('div', { class: 'chg-q' }, [k.name, tm, k.time ? '⏳ 시기로 반영할 수 있어요' : ''].filter(Boolean).join(' · '),
+              Number.isInteger(c.msg) && h('button', { class: 'chg-go', onclick: () => { close(); jumpTo(c.msg); } }, '↪ 장면 보기')));
+        })])
+        : [h('p', { class: 'hint' }, all.length ? '고른 조건에 맞는 게 없어요.' : '아직 바뀐 게 없어요. 이야기가 진행되면서 몸·능력·등급·관계·소속이 바뀌면 여기에 날짜와 함께 쌓여요.')]));
+    };
+    const ord = h('button', { class: 'btn small', onclick: () => { newest = !newest; ord.textContent = newest ? '최근부터 ⇅' : '처음부터 ⇅'; paint(); } }, '최근부터 ⇅');
+    const close = sheet(`🕰 이 이야기에서 바뀐 것${(p.mem.chg || []).length ? ` · ${p.mem.chg.length}` : ''}`,
+      h('p', { class: 'hint' }, '원본 봇은 그대로예요. 이 이야기에서 달라진 몸·능력·등급·관계·소속이 쌓여요. 원본에 넣을지는 나중에 항목마다 골라요. 대화를 지우거나 다시 쓰면 그 뒤 기록도 같이 사라져요.'),
+      chips, h('div', { class: 'row', style: { gap: '6px', margin: '6px 0' } }, whoSel, h('div', { class: 'grow' }), ord), list);
+    paint();
   };
   const timelineSheet = () => {
     const m = p.mem; const ew = m.eventWhen || []; const calc = K.calOf(b);
@@ -7131,6 +7273,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
+      h('button', { onclick: () => { c(); chgSheet(); } }, h('b', {}, `🕰 바뀐 것${(p.mem.chg || []).length ? ` (${p.mem.chg.length})` : ''}`), h('small', {}, '몸·능력·등급·관계·소속처럼 원본 봇과 달라진 것을 날짜순으로 봐요')),
       h('div', { class: 'menu-h' }, '이야기 만지기'),
       h('button', { onclick: () => { c(); recap(true); host.scrollTop = 0; } }, h('b', {}, '📅 지난 이야기'), h('small', {}, '지금까지 줄거리·최근 일·인물 근황 요약을 맨 위에 띄워요')),
       h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),

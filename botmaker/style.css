@@ -1181,3 +1181,19 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .postwrap { display: flex; justify-content: center; }
 .postbig { width: 100%; max-width: 420px; border-radius: 12px; border: 1px solid var(--line, #8884); display: block; }
 .wk-merge + .wk-merge { margin-top: 10px; }
+/* 🕰 이 이야기에서 바뀐 것 */
+.chg-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chg-who { max-width: 60%; }
+.chg-day { margin: 12px 0 4px; font-weight: 800; color: var(--accent); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.chg-day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.chg-ev { margin: 6px 0; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid #e0b040; border-radius: 12px; padding: 9px 11px; }
+.chg-ev.k-gone, .chg-ev.k-body { border-left-color: #e5484d; } .chg-ev.k-ability, .chg-ev.k-mastery, .chg-ev.k-new { border-left-color: #2fae64; } .chg-ev.k-rel { border-left-color: #8e7dff; } .chg-ev.k-tier, .chg-ev.k-aff { border-left-color: #e0b040; }
+.chg-h { display: flex; gap: 6px; align-items: center; } .chg-ic { width: 22px; text-align: center; }
+.chg-s { font-size: 13.5px; margin-top: 3px; }
+.chg-q { font-size: 12px; color: var(--dim); margin-top: 3px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chg-go { margin-left: auto; border: 0; background: none; color: var(--accent); font-size: 12px; padding: 0; cursor: pointer; }
+.chg-pill { font-size: 11px; border-radius: 999px; padding: 1px 8px; font-weight: 700; flex: none; }
+.chg-pill.p0 { background: var(--line); color: var(--dim); } .chg-pill.p1 { background: #d8f5e3; color: #1d7a45; } .chg-pill.p2 { background: #fde2e4; color: #b4232a; }
+.chg-chip { border: 1px solid var(--line2); background: var(--paper); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.chg-chip.on { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 700; }
+.chg-old { opacity: .65; text-decoration: line-through; padding: 0 2px; }
