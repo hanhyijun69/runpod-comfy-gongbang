@@ -3824,6 +3824,20 @@ function readify(body, r, b, names = []) {
     };
     // 모르는 사람이 주어로 나오면("황 사장은 …말했다") 앞줄에서 억지로 짐작하지 않아요
     const OTHER = /^[\s,.·]*[가-힣]{1,3}\s?(?:사장|대표|팀장|부장|과장|실장|형사|박사|교수|관장|주임|반장|선생)(?:님)?\s?(?:은|는|이|가)\s/;
+    const EXTRA = /(?:[A-Z]\d{1,3}\s)?(?:할머니|할아버지|할멈|할망|영감|노인|노파|아저씨|아주머니|아줌마|아가씨|아기|아이|청년|남자|여자|사내|소년|소녀|경찰|순경|형사|사장님?|대표님?|주인|직원|점원|간호사|의사|군인|병사|기사|상인|경비|관리인|통신병|대원|엄마|아빠|어머니|아버지|부인|남편)/;
+    const firstSent = (t) => (t.match(/^[^.!?…。]*[.!?…。]?/) || [''])[0];
+    const lastSent = (t) => { const a = t.trim().split(/(?<=[.!?…。])\s+/).filter(Boolean); return a.length ? a[a.length - 1] : t; };
+    const extraSet = new Set();
+    let spkOf = {};
+    // 문장에서 가장 먼저 주어로 나온 사람: 등록 인물이면 그 이름, 엑스트라면 호칭. 엑스트라가 먼저면 등록 인물로 넘기지 않아요
+    const pick = (t, skip) => {
+      const nmr = findName(t, skip);
+      const m = t.match(new RegExp('^[\\s,.·"“”‘’\'\\-—]*(' + EXTRA.source + ')(?:이|가|은|는|도|만)(?=[\\s,])'));
+      const ex = m ? m[1].trim() : null;
+      if (!ex) return nmr;
+      if (nmr && t.indexOf(nmr) < t.indexOf(ex)) return nmr;
+      extraSet.add(ex); return ex;
+    };
     const hue = (n) => { let x = 0; for (const c of n) x = (x * 137 + c.charCodeAt(0) * 53) % 360; return x; };
     const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
     const SFX = /^[…\-—~ㅡ]*[가-힣A-Za-z]{1,6}[가-힣A-Za-z\-—~… ]{0,6}[!?]+[!?…]*$/;
@@ -3843,6 +3857,7 @@ function readify(body, r, b, names = []) {
       const parts = pEl.innerHTML.split(/<br\s*\/?>\s*/i).map((x) => x.trim()).filter(Boolean);
       const kinds = parts.map(kind);
       if (!kinds.some(Boolean)) continue;
+      spkOf = {};
       if (parts.some((x) => (x.match(/<mark/g) || []).length !== (x.match(/<\/mark>/g) || []).length)) continue;
       const out = [];
       let box = null;
@@ -3865,9 +3880,21 @@ function readify(body, r, b, names = []) {
             }
             if (r.name && nm.length) {
               const cl = called(quote), an2 = plain(after);
-              let who = findName(an2, cl);
-              if (!who && !OTHER.test(an2)) who = (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1]), cl) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1]), cl) : null);
-              if (who) {
+              // 이름 없는 엑스트라(할머니·사장·순경…)가 주어로 먼저 나오면 그 사람 이름표를 달아요 (등록 인물로 잘못 붙이지 않아요)
+              let who = pick(an2, cl);
+              if (!who && !OTHER.test(an2)) {
+                const pv = i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? plain(parts[i - 1]) : null;
+                const nx = i + 1 < parts.length && !kinds[i + 1] ? plain(parts[i + 1]) : null;
+                // 앞 줄은 대사 바로 앞 문장만, 다음 줄은 첫 문장만 봐요 (줄 안 다른 곳의 이름이 섞이지 않게)
+                who = (pv ? pick(lastSent(pv), cl) : null) || (nx ? pick(firstSent(nx), cl) : null);
+              }
+              // 번갈아 말하는 줄: 바로 앞 두 대사가 서로 다른 사람 X, Y로 이어졌으면 이번엔 X
+              if (!who && !OTHER.test(an2) && i >= 2 && kinds[i - 1] === 'say' && kinds[i - 2] === 'say' && spkOf[i - 1] && spkOf[i - 2] && spkOf[i - 1] !== spkOf[i - 2] && !cl.has(spkOf[i - 2])) who = spkOf[i - 2];
+              if (who) spkOf[i] = who;
+              if (who && extraSet.has(who)) {
+                sp.prepend(h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 40% 80%)` } }, who));
+                sp.style.borderLeftColor = `hsl(${hue(who)} 40% 70%)`;
+              } else if (who) {
                 const tag = h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 70% 78%)` } }, who);
                 if (r.spkc) {
                   sp.style.borderLeftColor = `hsl(${hue(who)} 70% 68%)`;
