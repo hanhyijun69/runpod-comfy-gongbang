@@ -3781,15 +3781,39 @@ function readify(body, r, b, names = []) {
   }
   if (r.bubble || r.say || r.fx) {
     const nm = [...new Set(names.filter((x) => x && x.length >= 2))].sort((x, y) => y.length - x.length);
-    // 이름 찾기: 이름 전체 또는 (한국 이름이면) 성을 뺀 이름. 글 안에서 가장 앞에 나온 사람
-    const findName = (t) => {
+    // 호칭(사장·대표…)만 따로 떼어 열쇠로 쓰면 "황 사장"이 "오 사장"으로 잘못 붙어요 → 호칭 글자는 열쇠로 쓰지 않아요
+    const TITLE = /^(사장|사장님|대표|대표님|선생|선생님|팀장|팀장님|부장|과장|실장|형사|박사|교수|관장|주임|반장|씨|군|양|님)$/;
+    const keysOf = (n) => { const ks = [n]; if (/^[가-힣]{3}$/.test(n)) ks.push(n.slice(1)); else if (/\s/.test(n)) ks.push(...n.split(/\s+/).filter((k) => k.length >= 2 && !TITLE.test(k))); return ks; };
+    // 이름 찾기: 글 안에서 가장 앞에 나온 사람. 다른 낱말 속에 든 글자거나, "태오에게/태오를"처럼 말을 듣는 쪽이거나, skipNames(대사 안에서 불린 사람)면 말한 사람이 아니에요
+    const findName = (t, skipNames) => {
       let best = null;
       for (const n of nm) {
-        const keys = [n]; if (/^[가-힣]{3}$/.test(n)) keys.push(n.slice(1)); else if (/\s/.test(n)) keys.push(...n.split(/\s+/).filter((k) => k.length >= 2));
-        for (const k of keys) { const i = t.indexOf(k); if (i >= 0 && (!best || i < best.i)) best = { n, i }; }
+        if (skipNames && skipNames.has(n)) continue;
+        for (const k of keysOf(n)) {
+          let from = 0, i;
+          while ((i = t.indexOf(k, from)) >= 0) {
+            from = i + 1;
+            const pre = t[i - 1], post = t.slice(i + k.length, i + k.length + 3);
+            if (pre && /[가-힣]/.test(pre) && k.length < 3) continue;
+            if (/^(에게|한테|께|을|를|의\s|과\s|와\s)/.test(post)) continue;
+            if (!best || i < best.i) best = { n, i };
+            break;
+          }
+        }
       }
       return best && best.n;
     };
+    // 대사 안에서 "태오야," "태오 씨,"처럼 불린 사람은 그 대사를 말한 사람이 아니에요
+    const called = (q) => {
+      const set = new Set();
+      for (const n of nm) for (const k of keysOf(n)) {
+        const i = q.indexOf(k); if (i < 0) continue;
+        if (/^\s?(?:아|야|이야|씨|님|군|양|선배|형|누나|오빠|언니)?\s?[,!?…~]/.test(q.slice(i + k.length, i + k.length + 8)) || /^(?:아|야|이야)[\s,!?…]/.test(q.slice(i + k.length, i + k.length + 3))) set.add(n);
+      }
+      return set;
+    };
+    // 모르는 사람이 주어로 나오면("황 사장은 …말했다") 앞줄에서 억지로 짐작하지 않아요
+    const OTHER = /^[\s,.·]*[가-힣]{1,3}\s?(?:사장|대표|팀장|부장|과장|실장|형사|박사|교수|관장|주임|반장|선생)(?:님)?\s?(?:은|는|이|가)\s/;
     const hue = (n) => { let x = 0; for (const c of n) x = (x * 137 + c.charCodeAt(0) * 53) % 360; return x; };
     const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
     const SFX = /^[…\-—~ㅡ]*[가-힣A-Za-z]{1,6}[가-힣A-Za-z\-—~… ]{0,6}[!?]+[!?…]*$/;
@@ -3830,7 +3854,9 @@ function readify(body, r, b, names = []) {
               else if (r.fxs && (/외쳤|소리쳤|소리치|고함|절규|포효|비명|악을 썼/.test(an) || /!{2,}|!\?|\?!/.test(quote))) sp.classList.add('shock');
             }
             if (r.name && nm.length) {
-              let who = findName(plain(after)) || (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1])) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1])) : null);
+              const cl = called(quote), an2 = plain(after);
+              let who = findName(an2, cl);
+              if (!who && !OTHER.test(an2)) who = (i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? findName(plain(parts[i - 1]), cl) : null) || (i + 1 < parts.length && !kinds[i + 1] ? findName(plain(parts[i + 1]), cl) : null);
               if (who) {
                 const tag = h('span', { class: 'spk', style: { '--sc': `hsl(${hue(who)} 70% 78%)` } }, who);
                 if (r.spkc) {
