@@ -985,6 +985,12 @@ function abilSplit(v) {
 // 로어북 인물마다 ext.gongbang_stages = [{id, label, t:'past'|'future', when, age, role, looks, ability, heart, note, secret, tags, outfit, fromOutfit}]
 // '지금'은 따로 적지 않아요(원래 카드 = 지금). 그림은 b.images 에 stage: <시기 id> 로 들어가고, 지금 카드·참조에는 안 섞여요.
 // 리스 프롬프트에는 안 들어가요(앞일 스포일러 방지). 플레이는 시기 그림을 그 나이대 모습으로 쓸 수 있어요.
+// 나이 숫자 → 생애 단계 이름 (유년기·청소년기·청년기·중년기·노년기). 칩에 자동으로 붙여요
+const lifeStageOf = (n) => (n == null ? '' : n <= 12 ? '유년기' : n <= 19 ? '청소년기' : n <= 39 ? '청년기' : n <= 64 ? '중년기' : '노년기');
+const ageNumOf = (t) => { const m = String(t || '').match(/(\d{1,3})\s*(?:살|세|years?\s*old|yo\b)?/i); return m ? +m[1] : null; };
+// 이야기 시작 때 나이: 글의 '나이: 34세' → 외형 태그의 'NN years old' 순
+const baseAgeOf = (l) => { if (!l) return null; const m = String(l.content || '').match(/나이\s*[:：]\s*(?:약\s*)?(\d{1,3})/); if (m) return +m[1]; const g = String(((l.ext || {}).gongbang_look || {}).appearance || '').match(/(\d{1,3})\s*years?\s*old/i); return g ? +g[1] : null; };
+const ageChip = (age) => { const n = ageNumOf(age); const st = lifeStageOf(n); return age ? ` · ${age}${st ? ' ' + st : ''}` : ''; };
 const stagesOf = (l) => (l && l.ext && Array.isArray(l.ext.gongbang_stages) ? l.ext.gongbang_stages : []);
 function stageList(l, author) { // 지난 시기 → (지금) → 앞으로 순서. 작가 전용 시기는 author 일 때만
   const all = stagesOf(l).filter((s) => s && s.label && (author || !s.secret));
@@ -1244,7 +1250,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const stageBar = () => {
     const list = stageList(l, wikiAuthor);
     if (list.length < 2) return h('div', { class: 'wk-stages' }, h('button', { class: 'add', title: '나이·시간에 따라 달라진 모습과 프로필', onclick: () => stagesSheet(l, { onDone: paintStage }) }, stagesOf(l).length ? '⏳ 시기 (🔓 작가 전용 보기)' : '⏳ 시기 + 만들기'));
-    return h('div', { class: 'wk-stages' }, h('span', { class: 'lbl' }, '⏳'), list.map((st) => h('button', { class: (st ? st.id : null) === curStage ? 'on' : '', onclick: () => { curStage = st ? st.id : null; paintStage(); } }, st ? (st.secret ? '🔒 ' : '') + st.label + (st.age ? ` · ${st.age}` : '') : '지금')));
+    return h('div', { class: 'wk-stages' }, h('span', { class: 'lbl' }, '⏳'), list.map((st) => h('button', { class: (st ? st.id : null) === curStage ? 'on' : '', onclick: () => { curStage = st ? st.id : null; paintStage(); } }, st ? (st.secret ? '🔒 ' : '') + st.label + ageChip(st.age) : '지금' + (baseAgeOf(l) != null ? ` · ${baseAgeOf(l)}세 ${lifeStageOf(baseAgeOf(l))}` : ''))));
   };
   function paintStage() {
     if (!isPerson) return;
