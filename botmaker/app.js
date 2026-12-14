@@ -4664,12 +4664,12 @@ async function playScreen(p, fresh) {
   };
   // 한 답의 삽화 여러 장은 진행 카드 하나로: "1/3장 완성 · 지금 하는 일 · 걸린 시간", 취소도 한 번에
   const illGroup = (at) => {
-    const all = p.illust.filter((y) => y.at === at && y.state !== 'error');
-    const waits = all.filter((y) => y.state === 'wait');
+    const all = p.illust.filter((y) => y.at === at && y.state !== 'error' && !y.redoOf);
+    const waits = all.filter((y) => y.state === 'wait' || holding.has(y.id));
     const done = all.length - waits.length;
     const cur = [...waits].sort((a, c) => (c.step || 0) - (a.step || 0))[0];
     // 그림마다 지금 어디쯤인지 따로 세요: 그리는 중 / 공방 차례 대기 / 그 밖(장면 고르기·맡기기·받기)
-    const drawing = waits.filter((y) => y.stage === '공방에서 그리는 중' || (y.step || 0) >= 3).length;
+    const drawing = waits.filter((y) => y.state === 'wait' && (y.stage === '공방에서 그리는 중' || (y.step || 0) >= 3)).length;
     const queued = waits.filter((y) => /^공방 대기/.test(y.stage || '')).length;
     const sec = Math.max(0, Math.round((Date.now() - Math.min(...waits.map((y) => y.t0 || Date.now()))) / 1000));
     const what = drawing ? `${drawing}장 그리는 중${queued ? ` · ${queued}장 차례 대기` : ''}` : queued ? `공방이 앞선 그림을 그리는 중 · ${queued}장 차례 대기` : cur ? (cur.stage || '준비하는 중') : '';
@@ -4680,8 +4680,8 @@ async function playScreen(p, fresh) {
     if (!g.cur) return '';
     return h('div', { class: 'illwait', 'data-illg': String(at) },
       h('div', { class: 'illrow' }, h('span', { class: 'sp' }), h('span', { class: 'illtxt' }, '🎨 ' + g.line),
-        h('button', { class: 'gsw stop', title: '남은 그림 그만 그리기', onclick: async () => { for (const x of g.waits) await cancelIll(x, true); await playSave(p); await draw(); status(); } }, '✕ 취소')),
-      h('div', { class: 'illsteps' }, g.all.map((y, i) => h('span', { class: y.state !== 'wait' ? 'on' : (y.step || 0) >= 2 && !/^공방 대기/.test(y.stage || '') ? 'now' : '' }, y.state !== 'wait' ? `${i + 1}장 ✓` : `${i + 1}장 ${/^공방 대기/.test(y.stage || '') ? '차례 대기' : ILL_STEPS[y.step || 0]}`))),
+        h('button', { class: 'gsw stop', title: '남은 그림 그만 그리기', onclick: async () => { for (const x of g.waits) { if (x.state === 'wait') await cancelIll(x, true); else releaseIll0(x); } await playSave(p); await draw(); status(); } }, '✕ 취소')),
+      h('div', { class: 'illsteps' }, g.all.map((y, i) => h('span', { class: y.state !== 'wait' && !holding.has(y.id) ? 'on' : (y.step || 0) >= 2 && !/^공방 대기/.test(y.stage || '') ? 'now' : '' }, y.state !== 'wait' && !holding.has(y.id) ? `${i + 1}장 ✓` : holding.has(y.id) ? `${i + 1}장 검수` : `${i + 1}장 ${/^공방 대기/.test(y.stage || '') ? '차례 대기' : ILL_STEPS[y.step || 0]}`))),
       g.cur.caption ? h('div', { class: 'illcap' }, g.cur.caption) : '');
   };
   const illStage = (x, step, stage) => {
@@ -5335,7 +5335,11 @@ async function playScreen(p, fresh) {
     const r = await ai.visionCheck(state.settings); visionMemo = { r, t: Date.now() }; return r;
   };
   // 화면에는 더 맞는 한 장만 조용히 보여요. 검수 결과·다른 후보는 삽화를 열었을 때만 (숨긴 그림은 지우지 않고 '다른 후보'로 남아요)
-  const illHidden = (x) => { const r = x.review; if (!r) return false; if (x.redoOf) return !(r.state === 'fixed' || (r.state === 'still' && r.best)); return r.state === 'still' && r.best === false; };
+  // 검수가 끝날 때까지는 그림을 화면에 내보내지 않아요 (이미 본 그림이 바뀌거나 사라지는 일이 없게). 이 화면에서만 쓰는 임시 표시라 껐다 켜면 풀려요
+  const holding = new Set(); const releaseIll0 = (x) => { holding.delete(x.id); };
+  const holdIll = (x) => { holding.add(x.id); };
+  const releaseIll = (x) => { if (x && holding.delete(x.id) && host.isConnected) { draw(); } };
+  const illHidden = (x) => { if (holding.has(x.id)) return true; const r = x.review; if (!r) return false; if (x.redoOf) return !(r.state === 'fixed' || (r.state === 'still' && r.best)); return r.state === 'still' && r.best === false; };
   const illAlt = (x) => p.illust.find((q) => q.state === 'done' && (q.redoOf === x.id || q.id === x.redoOf));
   const reviewBadge = (x) => {
     return '';
@@ -5369,11 +5373,13 @@ async function playScreen(p, fresh) {
     }).filter(Boolean);
     return [`그림 설명: ${x.caption || sh.caption || ''}`, `등장 인물 수: ${people.length || 1}명`, people.join('\n'), sh.focus ? `핵심 대상(그림에 보여야 함): ${sh.focus}` : '', sh.composition ? `구도: ${sh.composition}` : '', sh.negative ? `나오면 안 되는 것: ${sh.negative}` : '', `\n그림이 그리는 장면 글:\n${clip(scene, 700)}`].filter(Boolean).join('\n');
   };
+  const releaseIllOrig = (x) => { const o = x.redoOf && p.illust.find((q) => q.id === x.redoOf); if (o) releaseIll0(o); releaseIll(x); };
   const reviewShot = async (x, blob) => {
-    const ctx = shotCtx.get(x); if (!ctx || x.duel || x.cancel) return;
+    const ctx = shotCtx.get(x); if (!ctx || x.duel || x.cancel) { releaseIll(x); return; }
     const redo = !!x.redoOf;
+    let keep = false; // 처음 그림은 다시 그린 그림의 검수가 끝날 때까지 계속 숨겨 둬요
     const v = await visionOk();
-    if (!v.ok) { x.review = { state: 'skip', why: v.why }; if (!v.old || !oldRelayNoted) { if (v.old) oldRelayNoted = true; plog('🔍 검수 건너뜀: ' + v.why + (v.old ? ' (이 안내는 한 번만 보여요)' : '')); } if (host.isConnected) { rvRefresh(x); await playSave(p); } return; }
+    if (!v.ok) { x.review = { state: 'skip', why: v.why }; releaseIllOrig(x); if (!v.old || !oldRelayNoted) { if (v.old) oldRelayNoted = true; plog('🔍 검수 건너뜀: ' + v.why + (v.old ? ' (이 안내는 한 번만 보여요)' : '')); } if (host.isConnected) { rvRefresh(x); await playSave(p); } return; }
     x.review = { state: 'check' }; rvRefresh(x); status();
     plog(`🔍 그림 검수 중${x.caption ? ` — ${x.caption}` : ''}${redo ? ' (다시 그린 그림)' : ''}`);
     const t0 = Date.now();
@@ -5390,11 +5396,13 @@ async function playScreen(p, fresh) {
         x.review = { ...rv, state: 'pass' };
         if (redo) await settleRedo(x, true);
       } else if (redo) { x.review = { ...rv, state: 'still' }; await settleRedo(x, false); }
-      else { x.review = { ...rv, state: 'redo' }; rvRefresh(x); await redoShot(x, ctx, rv); }
+      else { x.review = { ...rv, state: 'redo' }; rvRefresh(x); keep = true; await redoShot(x, ctx, rv); }
     } catch (e) {
       x.review = { state: 'error', why: e.stopped ? '멈췄어요' : (e.message || String(e)) };
       plog('🔍 검수 못 했어요: ' + x.review.why, 'error');
+      keep = false;
     }
+    if (!keep) releaseIllOrig(x);
     if (host.isConnected) { rvRefresh(x); await playSave(p); status(); }
   };
   // 어긋났으면 이유를 반영해 딱 한 번만 다시 그려요
@@ -5408,6 +5416,7 @@ async function playScreen(p, fresh) {
     if (y.state !== 'done' && !y.redoDone) {
       p.illust = p.illust.filter((q) => q !== y);
       x.review = { ...x.review, state: 'redofail', why: y.cancel ? '취소했어요' : (y.error || '공방에서 그리지 못했어요') };
+      releaseIll0(x);
       if (host.isConnected) { rvRefresh(x); await draw(); }
     }
   };
@@ -5415,6 +5424,7 @@ async function playScreen(p, fresh) {
   const settleRedo = async (y, ok) => {
     const x = p.illust.find((q) => q.id === y.redoOf); y.redoDone = true;
     if (!x) return;
+    releaseIll0(x); releaseIll0(y);
     if (ok) {
       y.review.state = 'fixed';
       p.illust = p.illust.filter((q) => q !== x); await db.setKv(illKey(x), null);
@@ -5693,7 +5703,14 @@ async function playScreen(p, fresh) {
       if (x.stage !== '공방에서 그리는 중' && !['queued', 'pending', 'waiting'].includes(st.state)) illStage(x, 2, '공방에서 그리는 중');
     }
   };
+  // 검수할 그림은 검수가 끝날 때까지 화면에 안 내보내요 (reviewShot/settleRedo가 풀어 줘요)
   const drawShot = async (x, sh, cast, quiet, fix) => {
+    const hold = !x.duel && shotCtx.get(x) && (reviewOn() || (fix && fix.redo));
+    if (hold) { x.stage = '그림 검수하는 중'; holdIll(x); }
+    try { await drawShot0(x, sh, cast, quiet, fix); }
+    finally { if (hold && (x.state !== 'done' || x.cancel)) releaseIll(x); }
+  };
+  const drawShot0 = async (x, sh, cast, quiet, fix) => {
     let doneBlob = null;
     try {
       // 두세 명이 함께 나오는 그림이면 여러 인물 통로로. 통로가 없거나 실패하면 아래 한 사람 그림으로 이어 가요
