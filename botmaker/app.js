@@ -2348,6 +2348,9 @@ function moreMenu() {
   const close = sheet('더 보기',
     h('div', { class: 'menu' },
       h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
+      h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
+      h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
+      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
       h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
@@ -2370,8 +2373,6 @@ function moreMenu() {
       b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
-      h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
-      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
       h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
@@ -9510,6 +9511,22 @@ function settingsSheet() {
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
     cloud.configured(s) && getBk().card(),
     h('div', { class: 'card' },
+      h('b', {}, '🖼 NAI(NovelAI) 그림 연결 · 선택'),
+      h('p', { class: 'hint' }, '내 NovelAI 구독으로 그림을 그려요(런팟 없이). 봇마다 ☰ 메뉴에서 "그림 엔진"을 NAI로 고르면 그 봇만 NAI로 그려요. Opus 구독이면 보통 크기 한 장씩은 안라스 0이에요. 레퍼런스는 안 써요(장당 +5 안라스).'),
+      h('label', { class: 'f' }, 'NAI 토큰 ', h('small', {}, ' · NAI 사이트 ⚙ User Settings → Account → Get Persistent API Token. 이 기기에만 저장돼요')),
+      h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'f' }, '모델'),
+      h('select', { onchange: (e) => { s.naiModel = e.target.value; saveSettings(); } }, nai.NAI_MODELS.map(([v, n]) => h('option', { value: v, selected: (s.naiModel || nai.NAI_MODELS[0][0]) === v }, n))),
+      h('label', { class: 'f' }, '그림체 태그 ', h('small', {}, ' · 모든 그림 뒤에 붙어요 (작가·화풍 태그 등). 비우면 기본값')),
+      h('input', { type: 'text', value: s.naiStyle != null ? s.naiStyle : nai.NAI_STYLE_DEFAULT, oninput: (e) => { s.naiStyle = e.target.value; saveSettings(); } }),
+      h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: s.naiVia === 'relay', onchange: (e) => { s.naiVia = e.target.checked ? 'relay' : ''; saveSettings(); } }), ' 항상 구독 연결 프로그램을 거쳐서 부르기 (브라우저가 NAI를 막을 때 자동으로 그렇게 해요)'),
+      h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
+        const btn = e.currentTarget; busy(btn, true);
+        try { const blob = await nai.ping(s); const img = h('img', { src: URL.createObjectURL(blob), style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '6px auto' } }); sheet('🖼 NAI 연결됨', img, h('p', { class: 'hint' }, '시험 그림 한 장이에요. 이 정도 크기는 Opus면 안라스가 안 들어요.')); }
+        catch (err) { toast(err.message, 8000); }
+        busy(btn, false, 'NAI 연결 시험');
+      } }, 'NAI 연결 시험')),
+    h('div', { class: 'card' },
       h('b', {}, '🎨 런팟 공방 연결 · 선택'),
       h('p', { class: 'hint' }, '공방에서 그림을 그릴 때만 필요해요. 런팟을 켰을 때만 돼요.' + (cloud.configured(s) ? ' 팟이 새로 만들어져 주소가 바뀌면 알아서 따라가요.' : '')),
       h('label', { class: 'f' }, '공방 주소'),
@@ -9526,22 +9543,6 @@ function settingsSheet() {
       cloud.configured(s) && h('button', { class: 'btn primary', style: { marginTop: '8px', marginLeft: '6px' }, onclick: () => podPower() }, '⚡ 공방 켜기·끄기'),
       h('label', { class: 'row', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: !!s.autoDraw, onchange: (e) => { s.autoDraw = e.target.checked; saveSettings(); } }), ' 🎨 새 인물·아이템이 생기면 그림 자동'),
       h('p', { class: 'hint' }, 'AI로 새 인물이 생기거나 도감에 로어북 기준 등급 이상 아이템이 들어오면, 공방에 대표 그림을 바로 맡겨요. 공방이 꺼져 있으면 건너뛰어요.')),
-    h('div', { class: 'card' },
-      h('b', {}, '🖼 NAI(NovelAI) 그림 연결 · 선택'),
-      h('p', { class: 'hint' }, '내 NovelAI 구독으로 그림을 그려요(런팟 없이). 봇마다 ☰ 메뉴에서 "그림 엔진"을 NAI로 고르면 그 봇만 NAI로 그려요. Opus 구독이면 보통 크기 한 장씩은 안라스 0이에요. 레퍼런스는 안 써요(장당 +5 안라스).'),
-      h('label', { class: 'f' }, 'NAI 토큰 ', h('small', {}, ' · NAI 사이트 ⚙ User Settings → Account → Get Persistent API Token. 이 기기에만 저장돼요')),
-      h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); saveSettings(); } }),
-      h('label', { class: 'f' }, '모델'),
-      h('select', { onchange: (e) => { s.naiModel = e.target.value; saveSettings(); } }, nai.NAI_MODELS.map(([v, n]) => h('option', { value: v, selected: (s.naiModel || nai.NAI_MODELS[0][0]) === v }, n))),
-      h('label', { class: 'f' }, '그림체 태그 ', h('small', {}, ' · 모든 그림 뒤에 붙어요 (작가·화풍 태그 등). 비우면 기본값')),
-      h('input', { type: 'text', value: s.naiStyle != null ? s.naiStyle : nai.NAI_STYLE_DEFAULT, oninput: (e) => { s.naiStyle = e.target.value; saveSettings(); } }),
-      h('label', { class: 'chk', style: { marginTop: '8px' } }, h('input', { type: 'checkbox', checked: s.naiVia === 'relay', onchange: (e) => { s.naiVia = e.target.checked ? 'relay' : ''; saveSettings(); } }), ' 항상 구독 연결 프로그램을 거쳐서 부르기 (브라우저가 NAI를 막을 때 자동으로 그렇게 해요)'),
-      h('button', { class: 'btn', style: { marginTop: '8px' }, onclick: async (e) => {
-        const btn = e.currentTarget; busy(btn, true);
-        try { const blob = await nai.ping(s); const img = h('img', { src: URL.createObjectURL(blob), style: { maxWidth: '100%', borderRadius: '12px', display: 'block', margin: '6px auto' } }); sheet('🖼 NAI 연결됨', img, h('p', { class: 'hint' }, '시험 그림 한 장이에요. 이 정도 크기는 Opus면 안라스가 안 들어요.')); }
-        catch (err) { toast(err.message, 8000); }
-        busy(btn, false, 'NAI 연결 시험');
-      } }, 'NAI 연결 시험')),
     h('div', { class: 'card' },
       h('b', {}, '작업'),
       h('label', { class: 'f' }, '시험 대화에서 내 이름 ({{user}})'),
