@@ -4017,7 +4017,7 @@ function readify(body, r, b, names = []) {
       const set = new Set();
       for (const n of nm) for (const k of keysOf(n)) {
         const i = q.indexOf(k); if (i < 0) continue;
-        if (/^\s?(?:아|야|이야|씨|님|군|양|선배|형|누나|오빠|언니)?\s?[,!?…~]/.test(q.slice(i + k.length, i + k.length + 8)) || /^(?:아|야|이야)[\s,!?…]/.test(q.slice(i + k.length, i + k.length + 3))) set.add(n);
+        if (/^\s?(?:아|야|이야|씨|님|군|양|선배|형|누나|오빠|언니)?\s?[,!?…~]/.test(q.slice(i + k.length, i + k.length + 8)) || /^(?:아|야|이야)[\s,!?…]/.test(q.slice(i + k.length, i + k.length + 3)) || /^이\s?[.,!?…~]/.test(q.slice(i + k.length, i + k.length + 3))) set.add(n);
       }
       return set;
     };
@@ -4088,7 +4088,13 @@ function readify(body, r, b, names = []) {
                 const pv = i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? plain(parts[i - 1]) : null;
                 const nx = i + 1 < parts.length && !kinds[i + 1] ? plain(parts[i + 1]) : null;
                 // 앞 줄은 대사 바로 앞 문장만, 다음 줄은 첫 문장만 봐요 (줄 안 다른 곳의 이름이 섞이지 않게)
-                who = (pv ? (pick(lastSent(pv), cl) || ident(lastSent(pv))) : null) || (nx ? pick(firstSent(nx), cl) : null);
+                // 대사가 "할아버지, …" "이모님!"처럼 누군가를 부르는 말이면 앞 줄의 인물은 말한 쪽이 아니라 불린 쪽일 수 있어요 → 줄 글로 짐작하지 않아요
+                // 물음표로 끝나는 대사 다음 줄의 인물은 대답하는 쪽일 때가 많아서, 앞 줄이 없을 때만 다음 줄을 봐요
+                const ADDR = new RegExp('^[\\s“"‘\'(（…]*(?:' + EXTRA.source.replace('(?:[A-Z]\\d{1,3}\\s)?', '') + '|[가-힣]{1,3}(?:님|선배|형|누나|오빠|언니))\\s?[,.!?…~]|(?:' + EXTRA.source.replace('(?:[A-Z]\\d{1,3}\\s)?', '') + '|[가-힣]{1,3}(?:님|선배|형|누나|오빠|언니))\\s?[!?…~.]*[”"’\'）)\\s]*$');
+                if (!ADDR.test(quote.trim())) {
+                  const asks = /[?？]\s*[”"’']?\s*$/.test(quote.trim());
+                  who = (pv ? (pick(lastSent(pv), cl) || ident(lastSent(pv))) : null) || (nx && !pv && !asks ? pick(firstSent(nx), cl) : null);
+                }
               }
               // 번갈아 말하는 줄: 바로 앞 두 대사가 서로 다른 사람 X, Y로 이어졌으면 이번엔 X
               if (!who && !OTHER.test(an2) && i >= 2 && kinds[i - 1] === 'say' && kinds[i - 2] === 'say' && spkOf[i - 1] && spkOf[i - 2] && spkOf[i - 1] !== spkOf[i - 2] && !cl.has(spkOf[i - 2])) who = spkOf[i - 2];
