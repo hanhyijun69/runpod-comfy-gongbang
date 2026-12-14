@@ -2779,7 +2779,20 @@ const KIND_LABEL = { person: '👤 인물', monster: '👹 괴물', place: '📍
 const FACT_KIND = { death: '죽음·실종', promise: '약속·맹세', secret: '비밀', change: '영구 변화', rule: '금기·조건' };
 const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], posters: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
+// 🍞 꺼짐 추적용 기록: 최근 40개 동작과 메모리를 이 기기에 적어 둬요. 앱이 꺼진 뒤 다시 열면 클라우드(botmaker_kv 'crash-report')로 보내서 원인을 볼 수 있어요
+const crumbs = [];
+function crumb(what, extra) {
+  try {
+    const m = performance.memory;
+    crumbs.push({ t: Date.now(), w: what, ...(extra || {}), ...(m ? { heap: Math.round(m.usedJSHeapSize / 1e6) } : {}) });
+    if (crumbs.length > 40) crumbs.shift();
+    localStorage.setItem('gb.crumbs', JSON.stringify(crumbs));
+  } catch (_) {}
+}
+try { window.addEventListener('error', (e) => crumb('error', { m: String(e.message || '').slice(0, 120) })); window.addEventListener('unhandledrejection', (e) => crumb('reject', { m: String((e.reason && e.reason.message) || e.reason || '').slice(0, 120) })); } catch (_) {}
+try { new PerformanceObserver((l) => { for (const x of l.getEntries()) if (x.duration > 1500) crumb('longtask', { ms: Math.round(x.duration) }); }).observe({ entryTypes: ['longtask'] }); } catch (_) {}
 async function playSave(p, pulled) {
+  crumb('save', { turns: (p.snap?.message || []).length });
   if (!pulled) p.updated = Date.now();
   await db.setKv(playKey(p.id), p);
   const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
@@ -2807,6 +2820,7 @@ function playPushSoon(id, ms = 6000) {
   playPushTimer = setTimeout(playFlush, ms);
 }
 async function playFlush() {
+  crumb('flush');
   if (playPushing) { playPushSoon([...playPending][0], 2000); return; }
   playPushing = true;
   try {
@@ -3704,7 +3718,8 @@ function weatherOf(texts, mood) {
   return mood === 'horror' ? { kind: 'fog', heavy: false } : { kind: '' };
 }
 const fxReduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
-const fxOn = (key) => !fxReduced() && document.documentElement.dataset.fx !== 'off' && readOf()[key] !== false;
+const lightOn = () => readOf().light === true; // 🪶 가벼운 모드: 연출·움직임을 끄고 삽화를 화면 근처 것만 메모리에 둬요
+const fxOn = (key) => !fxReduced() && !lightOn() && document.documentElement.dataset.fx !== 'off' && readOf()[key] !== false;
 // 날씨 캔버스: 개수를 제한하고(폰 적게) 약 30프레임, 화면이 안 보이면 멈춰요
 function makeWeather(layer, canvas) {
   const ctx = canvas.getContext('2d');
@@ -3792,7 +3807,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -4097,7 +4112,7 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
@@ -4245,8 +4260,15 @@ const playBack = (() => {
   };
 })();
 async function playScreen(p, fresh) {
-  // 🛟 튕김 방지 표시: 플레이 화면이 다 뜨기 전에 앱이 꺼지면 다음에 열 때 화면 연출을 자동으로 꺼서 열어요
-  try { localStorage.setItem('gb.playOpening', String(Date.now())); setTimeout(() => { try { localStorage.removeItem('gb.playOpening'); } catch (_) {} }, 8000); } catch (_) {}
+  // 🛟 튕김 감지: 플레이 화면이 떠 있는 동안 5초마다 표시를 남겨요. 화면을 정상으로 닫거나 앱이 백그라운드로 가면 지워요.
+  // 표시가 남은 채 다시 열렸다면 앱이 (메모리 부족 등으로) 꺼진 거예요 → 다음 실행에서 가벼운 모드로 열고 그 이야기로 바로 돌아와요
+  try { document.documentElement.dataset.fx = lightOn() ? 'off' : (localStorage.getItem('gbFx') === '0' ? 'off' : 'on'); } catch (_) {}
+  let aliveTimer = 0;
+  const aliveMark = () => { try { localStorage.setItem('gb.playAlive', JSON.stringify({ b: p.botId || (state.bot && state.bot.id), p: p.id, t: Date.now() })); } catch (_) {} };
+  const aliveClear = () => { try { localStorage.removeItem('gb.playAlive'); } catch (_) {} };
+  const aliveVis = () => { if (!document.getElementById('app') || !aliveTimer) return; if (document.hidden) aliveClear(); else aliveMark(); };
+  aliveMark(); aliveTimer = setInterval(() => { if (!document.contains(host)) { clearInterval(aliveTimer); aliveTimer = 0; document.removeEventListener('visibilitychange', aliveVis); aliveClear(); } else if (!document.hidden) { aliveMark(); crumb('tick', { dom: document.getElementsByTagName('*').length, blobs: urls.size + imgUrls.size }); } }, 5000);
+  document.addEventListener('visibilitychange', aliveVis);
   const b = state.bot;
   const E = await risuEngine();
   const user = state.settings.persona || '나';
@@ -4599,8 +4621,28 @@ async function playScreen(p, fresh) {
       if (!illIO) illIO = new IntersectionObserver((es) => { for (const e of es) e.target.classList.toggle('vis', e.isIntersecting); }, { threshold: 0.1 });
       illIO.disconnect(); root.querySelectorAll('.illw').forEach((el) => illIO.observe(el));
     } catch { root.querySelectorAll('.illw').forEach((el) => el.classList.add('vis')); }
+    illFarWatch();
+  };
+  // 🧠 화면에서 먼 삽화는 그림 데이터를 내려 둬요 (자리 높이는 그대로). 이야기가 길어도 한 번에 메모리에 있는 삽화는 화면 근처 몇 장뿐이에요
+  let illFar = null;
+  const illFarWatch = () => {
+    try {
+      if (!illFar) illFar = new IntersectionObserver((es) => {
+        for (const e of es) {
+          const im = e.target; const real = im.dataset.real; if (!real) continue;
+          if (e.isIntersecting) { if (im.src !== real) im.src = real; }
+          else if (im.complete && im.naturalHeight && im.clientHeight > 0 && im.src === real) { im.style.height = im.clientHeight + 'px'; im.src = SMALL_BLANK; }
+        }
+      }, { rootMargin: lightOn() ? '500px 0px' : '1600px 0px' });
+      illFar.disconnect();
+      root.querySelectorAll('img.ill[data-ill]').forEach((im) => {
+        if (!im.dataset.real) { im.dataset.real = im.src; im.addEventListener('load', () => { if (im.src === im.dataset.real) im.style.height = ''; }); }
+        illFar.observe(im);
+      });
+    } catch { /* 지원이 없으면 그냥 다 둬요 */ }
   };
   const draw = async (pending) => {
+    crumb('draw', { imgs: root.querySelectorAll('img').length, nodes: root.querySelectorAll('*').length });
     const msgs = E.messages();
     const st = styleOf(b);
     const rd = readOf();
@@ -9341,12 +9383,19 @@ window.addEventListener('hashchange', () => {
   }
   // #play/<봇>/<이야기>: 플레이 화면 주소. 새로고침하거나 주소로 바로 열어도 그 이야기로 가요
   try {
-    const t = Number(localStorage.getItem('gb.playOpening') || 0);
-    if (t && Date.now() - t < 20 * 60e3) {
-      localStorage.removeItem('gb.playOpening');
-      const off = {}; for (const k of Object.keys(READ_DEFAULT)) if (/^fx/.test(k)) off[k] = false;
-      state.settings.read = { ...READ_DEFAULT, ...(state.settings.read || {}), ...off, fx: false }; await saveSettings();
-      setTimeout(() => toast('🛟 지난번에 플레이가 열리다 꺼져서, 화면 연출을 잠시 껐어요 (Aa → 읽기 모양에서 다시 켤 수 있어요)', 9000), 600);
+    const raw = localStorage.getItem('gb.playAlive');
+    if (raw) {
+      localStorage.removeItem('gb.playAlive');
+      const al = JSON.parse(raw);
+      if (al && Date.now() - al.t < 6 * 3600e3) {
+        // 최근 15분 안에 꺼진 횟수: 세 번째부터는 자동으로 다시 열지 않아요 (꺼짐 반복 방지)
+        const hist = (JSON.parse(localStorage.getItem('gb.crashes') || '[]') || []).filter((x) => Date.now() - x < 15 * 60e3); hist.push(Date.now());
+        localStorage.setItem('gb.crashes', JSON.stringify(hist));
+        state.settings.read = { ...READ_DEFAULT, ...(state.settings.read || {}), light: true }; await saveSettings();
+        try { if (cloud.configured(state.settings)) cloud.kvPut(state.settings, 'crash-report', Date.now(), { at: Date.now(), ua: navigator.userAgent, mem: navigator.deviceMemory || null, crumbs: JSON.parse(localStorage.getItem('gb.crumbs') || '[]') }).catch(() => {}); } catch (_) {}
+        if (hist.length < 3 && al.b && al.p && !/^#(play|bot)\//.test(location.hash)) location.hash = `#play/${al.b}/${al.p}`;
+        setTimeout(() => toast('🛟 앱이 꺼졌었어요. 가벼운 모드로 이어서 열었어요 (Aa → 읽기 모양에서 끌 수 있어요)', 9000), 800);
+      }
     }
   } catch (_) { /* 표시를 못 읽어도 그냥 열어요 */ }
   const pm = location.hash.match(/^#play\/([^/]+)\/([^/]+)$/);
