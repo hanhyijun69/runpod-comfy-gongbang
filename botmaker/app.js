@@ -285,11 +285,17 @@ function touch() {
   saveTimer = setTimeout(saveNow, 400);
 }
 const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올리라고 한 때의 updated (안 바뀐 봇을 1분마다 통째로 다시 올리지 않게)
+let savedSig = '';
+const blobNos = new WeakMap(); let blobSeq = 0;
+const blobNo = (bl) => { let n = blobNos.get(bl); if (!n) { n = ++blobSeq; blobNos.set(bl, n); } return n; };
 async function saveNow() {
   clearTimeout(saveTimer);
   if (state.bot) {
     try { syncLoreSkills(state.bot); } catch {}
-    await db.putBot(state.bot);
+    // 바뀐 게 없으면 다시 적지 않아요: 그림 수백 장짜리 봇을 1분마다(클라우드 맞출 때마다) 통째로 다시 쓰면 폰이 느려지고 뜨거워져요
+    let sig = '';
+    try { sig = state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { sig = ''; }
+    if (!sig || sig !== savedSig) { await db.putBot(state.bot); savedSig = sig; }
     const u = state.bot.updated || 0;
     if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
   }
@@ -3906,7 +3912,7 @@ function propify(body, r, user) {
   const splitRows = (html) => html.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
   const stripQ = (x) => x.replace(/^(?:<[^>]+>)*\s*[“"‘']\s*/, (m) => m.replace(/[“"‘']\s*$/, '')).replace(/\s*[”"’']\s*(<\/[^>]+>)*\s*$/, (m) => m.replace(/[”"’']/, ''));
   for (let i = 0; i < ps.length; i++) {
-    const pEl = ps[i]; if (!pEl.isConnected || skip(pEl)) continue;
+    const pEl = ps[i]; if (!body.contains(pEl) || skip(pEl)) continue; // (답을 화면에 붙이기 전에 불려서 isConnected 로 보면 늘 건너뛰어요 → body 안에 아직 있는지만 봐요)
     const html = pEl.innerHTML.trim();
     const text = pEl.textContent.trim();
     const mk = html.match(PROP_OPEN);
@@ -4402,7 +4408,7 @@ async function playScreen(p, fresh) {
     const mood = moodOf(text, 12);
     const flash = hits >= 2 || (hits >= 1 && (!!skill || mood === 'battle'));
     if (!flash && !skill) return;
-    const calm = !!host.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
+    const calm = !!root.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
     if (flash) hitFlash(hits, calm);
     if (skill) {
       p.fxSkillAt[skill.id] = idx;
@@ -4731,7 +4737,7 @@ async function playScreen(p, fresh) {
     const t0 = Date.now();
     for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
     illSeeded = true; illWatch();
-    fxUpdate();
+    try { fxUpdate(); } catch (e) { console.warn('연출 실패', e); }
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
   // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
@@ -6053,8 +6059,8 @@ async function playScreen(p, fresh) {
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
-  fxUpdate();
-  newsTick(); bondShow();
+  // 연출(하늘 줄·날씨·속보·관계 카드)이 이상한 기록 때문에 멈춰도 플레이 화면 자체는 끝까지 열려야 해요 (뒤로 가기·누르기 연결이 이 아래에 있어요)
+  for (const [nm, f] of [['하늘·분위기', fxUpdate], ['속보 줄', newsTick], ['관계 카드', bondShow]]) { try { f(); } catch (e) { console.warn('연출 실패: ' + nm, e); } }
   let view = null; // 펼쳐 본 기사·게시글 화면
   const closeMe = (fromPop) => {
     if (!page.isConnected) return;
