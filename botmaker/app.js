@@ -3721,7 +3721,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -3921,7 +3921,7 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
@@ -4173,6 +4173,40 @@ async function playScreen(p, fresh) {
     if (readOf().fxCut === false) return;
     for (const c of found.slice(0, 2)) cutQ.push(c);
     cutShow();
+  };
+  // ⚔️ 전투·능력 발동 연출: 새로 온 답 하나에 최대 타격 번쩍 1번 + 능력 이름 띠 1번 (AI 호출 없음. 이전 답·다시 열기엔 안 떠요)
+  const HIT = /쾅|콰앙|콰쾅|직격|가격했|가격당|강타|후려|내리쳤|내려쳤|꿰뚫|관통|베어|베었|베였|찢어|폭발|터졌|부서졌|박살|으스러|날아갔|튕겨|나가떨어|피가 튀|피를 토|충격파|굉음/g;
+  const hitFlash = (n, calm) => {
+    const el = h('div', { class: 'hitfx' + (n >= 4 ? ' big' : '') }); cutLayer.parentElement.append(el);
+    setTimeout(() => el.remove(), 700);
+    if (!calm) { const col = cutLayer.parentElement; col.classList.remove('hitshake'); void col.offsetWidth; col.classList.add('hitshake'); setTimeout(() => col.classList.remove('hitshake'), 450); }
+  };
+  const castBanner = (it) => {
+    const el = h('div', { class: 'castfx' }, abilIcon(it.name, `${it.effect || ''} ${it.desc || ''}`, { big: true, fallback: 'star' }), h('div', { class: 'cast-t' }, h('small', {}, '✨ 능력 발동'), h('b', {}, it.name)));
+    cutLayer.parentElement.append(el); setTimeout(() => el.remove(), 2300);
+  };
+  const battleFx = (idx, text) => {
+    if (!fxOn('fxBattle')) return;
+    p.fxSkillAt ||= {};
+    let skill = null;
+    try {
+      const norm = (x) => String(x || '').replace(/[\s·\-_'"「」『』]/g, '');
+      const T = norm(text);
+      const cands = itemsOf(b).list.filter((it) => isSkill(it) && it.name && norm(it.name).length >= 2 && T.includes(norm(it.name)) && !(p.fxSkillAt[it.id] != null && idx - p.fxSkillAt[it.id] < 4));
+      cands.sort((x, y) => norm(y.name).length - norm(x.name).length);
+      skill = cands[0] || null;
+    } catch (e) { console.warn('능력 찾기 실패', e); }
+    const hits = (String(text).match(HIT) || []).length;
+    const mood = moodOf(text, 12);
+    const flash = hits >= 2 || (hits >= 1 && (!!skill || mood === 'battle'));
+    if (!flash && !skill) return;
+    const calm = !!host.querySelector('.ln.shock'); // 글자 흔들림이 이미 있으면 화면은 흔들지 않고 번쩍만
+    if (flash) hitFlash(hits, calm);
+    if (skill) {
+      p.fxSkillAt[skill.id] = idx;
+      const go = () => { if (cutBusy || cutQ.length) return setTimeout(go, 600); castBanner(skill); };
+      setTimeout(go, flash ? 350 : 150);
+    }
   };
   const cutBackfill = () => { if (p.seenCast) return; p.seenCast = []; E.messages().forEach((m, i) => { if (m.role === 'char') cutScan(i, String(m.data || ''), true); }); cutScan(-1, String(greeting() || ''), true); p.seenCast = [...new Set([...p.seenCast, b.name].filter(Boolean))]; }
   const inp = h('textarea', { rows: 2, placeholder: `${user}(으)로 말하기 · 비워 두고 보내면 이야기가 이어져요` });
@@ -5411,7 +5445,7 @@ async function playScreen(p, fresh) {
     busyNow = false; send.disabled = false;
     { const m2 = E.messages(); fxLive = !failed && m2.length && m2[m2.length - 1].role === 'char' ? { idx: m2.length - 1, done: false } : null; }
     await draw(); status();
-    if (fxLive) { fxLive.done = true; try { cutIns(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); await playSave(p); } catch (e) { console.warn('컷인 실패', e); } }
+    if (fxLive) { fxLive.done = true; try { cutIns(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); battleFx(fxLive.idx, String(E.messages()[fxLive.idx].data || '')); await playSave(p); } catch (e) { console.warn('컷인 실패', e); } }
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
