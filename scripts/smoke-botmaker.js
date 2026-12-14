@@ -82,9 +82,9 @@ const srv = http.createServer((req, res) => {
         if (!(await p.evaluate(() => document.querySelectorAll('.sheet-bg').length))) { await click('⋯'); await p.waitForTimeout(400); }
         await must('⋯ ' + t, await click(t, '.sheet-bg button')); await p.waitForTimeout(700); await closeSheets(); await p.waitForTimeout(200);
       }
-      // 💾 버전 남기기: 그림 파일은 버전마다 또 저장하지 않아요 (한 번만)
-      await click('⋯'); await p.waitForTimeout(400); await click('버전 기록', '.sheet-bg button'); await p.waitForTimeout(500); await click('지금 버전 남기기'); await p.waitForTimeout(2500);
-      await must('버전 기록이 그림을 한 번만 저장', await p.evaluate(async (id) => { const D = await import('./db.js'); const l = (await D.getKv('ver:' + id)) || []; return l.length === 1 && l[0].bot.images.every((im) => !(im.blob instanceof Blob)) && ((await D.getKv('verimgs:' + id)) || []).length === 121; }, id));
+      // 💾 버전 남기기: 버전 기록에는 그림 파일을 넣지 않아요 (그림째 넣으면 저장할 때마다 수백 MB를 다시 써요)
+      await click('⋯'); await p.waitForTimeout(400); await click('버전 기록', '.sheet-bg button'); await p.waitForTimeout(500); await click('지금 버전 남기기'); await p.waitForTimeout(2000);
+      await must('버전 기록에 그림 파일이 안 들어감', await p.evaluate(async (id) => { const D = await import('./db.js'); const l = (await D.getKv('ver2:' + id)) || []; return l.length === 1 && l[0].bot.images.length === 121 && l[0].bot.images.every((im) => !(im.blob instanceof Blob)); }, id));
       await closeSheets();
       // ▶ 플레이: 새 이야기 → 한 번 보내기 → 답이 그려지고(연출 포함) 오류가 없어야 해요
       await click('▶ 플레이'); await p.waitForTimeout(1200); await click('+ 새 이야기');
@@ -103,7 +103,7 @@ const srv = http.createServer((req, res) => {
       // 새로고침해도 그 이야기로 돌아오고, 멀쩡히 닫았다 연 것이니 연출이 꺼지면 안 돼요
       await p.reload(); await p.waitForSelector('.playpage', { timeout: 30000 }); await p.waitForTimeout(2500);
       await must('새로고침 뒤 이야기 다시 열림', await p.evaluate(() => /비가 쏟아졌다/.test(document.querySelector('.playpage .chatlog').shadowRoot.textContent)));
-      await must('연출이 저절로 꺼지지 않음', await p.evaluate(async () => { const D = await import('./db.js'); const s = (await D.getKv('settings')) || {}; return !(s.read && s.read.fx === false); }));
+      await must('새로고침을 꺼짐으로 잘못 보지 않음 (가벼운 모드가 저절로 안 켜짐)', await p.evaluate(async () => { const D = await import('./db.js'); const s = (await D.getKv('settings')) || {}; return !(s.read && (s.read.fx === false || s.read.light)); }));
     } catch (e) { errs.push('점검 중 멈춤: ' + String(e && e.message || e).slice(0, 300)); }
     const ok = !errs.length;
     console.log((ok ? 'OK  ' : 'FAIL'), scheme, '큰 봇', ok ? step.length + '단계' : step.filter((x) => x[0] === '✗').join(' ') + ' | ' + errs.join(' | ').slice(0, 900));

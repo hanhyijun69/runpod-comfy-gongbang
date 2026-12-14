@@ -7,11 +7,7 @@ const newestVersion = async () => {
   const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
   return (html.match(/app\.js\?v=([^"']+)/) || [])[1];
 };
-// 플레이를 여는 중이라는 표시(gb.playOpening)는 '열다가 앱이 꺼졌을 때'만 남아야 해요. 내가 앱을 내리거나·닫거나·새 버전으로 다시 열 때는 지워요 (안 그러면 멀쩡한데 연출이 꺼져요)
-const playOpeningClear = () => { try { localStorage.removeItem('gb.playOpening'); } catch (_) {} };
-window.addEventListener('pagehide', playOpeningClear);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') playOpeningClear(); });
-const reloadTo = (v) => { playOpeningClear(); location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash); };
+const reloadTo = (v) => location.replace(location.pathname + '?r=' + encodeURIComponent(v) + location.hash);
 (async () => {
   if (APP_VERSION.startsWith('__')) return;
   try {
@@ -92,9 +88,11 @@ function download(blob, name) {
 }
 const safeName = (s) => (s || '봇').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
 const urls = new Map();
+// 같은 그림(id·크기·종류가 같음)이면 클라우드에서 다시 받아 blob 객체만 새로 생겨도 같은 그림으로 봐요 (매번 주소를 새로 만들고 작은 그림을 다시 만들면 그림이 깜빡이고 메모리가 낭비돼요)
+const sameBlob = (a, b) => a === b || (!!a && !!b && a.size > 0 && a.size === b.size && a.type === b.type);
 function blobUrl(img) {
   const c = urls.get(img.id);
-  if (c && c.blob === img.blob) return c.url;
+  if (c && sameBlob(c.blob, img.blob)) return c.url;
   if (c) URL.revokeObjectURL(c.url); // 같은 id 의 그림이 바뀌었으면(다시 받음·교체) 새로 만들어요
   const url = URL.createObjectURL(img.blob);
   urls.set(img.id, { blob: img.blob, url });
@@ -114,7 +112,7 @@ async function smallPump() {
       let url = '';
       try {
         const hit = smalls.get(img.id);
-        if (hit && hit.blob === img.blob && hit.px >= px) url = hit.url;
+        if (hit && sameBlob(hit.blob, img.blob) && hit.px >= px) url = hit.url;
         else {
           const bmp = await createImageBitmap(img.blob, { resizeWidth: px, resizeQuality: 'medium' });
           const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close && bmp.close();
@@ -128,7 +126,7 @@ async function smallPump() {
   } finally { smallBusy = false; }
 }
 function smallAsk(img, px, cb) {
-  const q = smallQ.find((j) => j.img.id === img.id && j.img.blob === img.blob && j.px >= px);
+  const q = smallQ.find((j) => j.img.id === img.id && sameBlob(j.img.blob, img.blob) && j.px >= px);
   if (q) q.cbs.push(cb); else smallQ.push({ img, px, cbs: [cb] });
   smallPump();
 }
@@ -137,7 +135,7 @@ function sImg(img, props = {}, px = 200) {
   el.decoding = 'async';
   if (!img || !img.blob) return el;
   const hit = smalls.get(img.id);
-  if (hit && hit.blob === img.blob && hit.px >= px) { el.src = hit.url; return el; }
+  if (hit && sameBlob(hit.blob, img.blob) && hit.px >= px) { el.src = hit.url; return el; }
   el.src = SMALL_BLANK;
   const go = () => smallAsk(img, px, (u) => { el.src = u || blobUrl(img); });
   if (typeof IntersectionObserver === 'undefined') { go(); return el; }
@@ -466,6 +464,7 @@ let cloudState = { st: '', msg: '', at: 0 };
 function cloudMark(st, msg = '') { cloudState = { st, msg, at: Date.now() }; }
 async function cloudSync(quiet = true) {
   if (!cloud.configured(state.settings) || cloudBusy) return;
+  if (document.querySelector('.playpage')) return; // 플레이 중에는 봇을 받아 바꾸지 않아요 (뒤 화면을 다시 그리며 메모리를 쓰지 않게). 나오면 다시 맞춰요
   cloudBusy = true;
   try {
     await saveNow();
@@ -2325,7 +2324,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
       h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await versionsForget(b.id); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -2789,7 +2788,20 @@ const KIND_LABEL = { person: '👤 인물', monster: '👹 괴물', place: '📍
 const FACT_KIND = { death: '죽음·실종', promise: '약속·맹세', secret: '비밀', change: '영구 변화', rule: '금기·조건' };
 const newMem = () => ({ now: '', looks: {}, wiki: [], events: [], eventAt: [], chapters: [], arcs: [], posters: [], chapN: 0, arcN: 0, recordedTo: 0, chapteredTo: 0, facts: [], threads: [], prev: null });
 async function playList(botId) { return (await db.getKv(playsKey(botId))) || []; }
+// 🍞 꺼짐 추적용 기록: 최근 40개 동작과 메모리를 이 기기에 적어 둬요. 앱이 꺼진 뒤 다시 열면 클라우드(botmaker_kv 'crash-report')로 보내서 원인을 볼 수 있어요
+const crumbs = [];
+function crumb(what, extra) {
+  try {
+    const m = performance.memory;
+    crumbs.push({ t: Date.now(), w: what, ...(extra || {}), ...(m ? { heap: Math.round(m.usedJSHeapSize / 1e6) } : {}) });
+    if (crumbs.length > 40) crumbs.shift();
+    localStorage.setItem('gb.crumbs', JSON.stringify(crumbs));
+  } catch (_) {}
+}
+try { window.addEventListener('error', (e) => crumb('error', { m: String(e.message || '').slice(0, 120) })); window.addEventListener('unhandledrejection', (e) => crumb('reject', { m: String((e.reason && e.reason.message) || e.reason || '').slice(0, 120) })); } catch (_) {}
+try { new PerformanceObserver((l) => { for (const x of l.getEntries()) if (x.duration > 1500) crumb('longtask', { ms: Math.round(x.duration) }); }).observe({ entryTypes: ['longtask'] }); } catch (_) {}
 async function playSave(p, pulled) {
+  crumb('save', { turns: (p.snap?.message || []).length });
   if (!pulled) p.updated = Date.now();
   await db.setKv(playKey(p.id), p);
   const list = (await playList(p.botId)).filter((x) => x.id !== p.id);
@@ -2817,6 +2829,7 @@ function playPushSoon(id, ms = 6000) {
   playPushTimer = setTimeout(playFlush, ms);
 }
 async function playFlush() {
+  crumb('flush');
   if (playPushing) { playPushSoon([...playPending][0], 2000); return; }
   playPushing = true;
   try {
@@ -3714,7 +3727,8 @@ function weatherOf(texts, mood) {
   return mood === 'horror' ? { kind: 'fog', heavy: false } : { kind: '' };
 }
 const fxReduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
-const fxOn = (key) => !fxReduced() && document.documentElement.dataset.fx !== 'off' && readOf()[key] !== false;
+const lightOn = () => readOf().light === true; // 🪶 가벼운 모드: 연출·움직임을 끄고 삽화를 화면 근처 것만 메모리에 둬요
+const fxOn = (key) => !fxReduced() && !lightOn() && document.documentElement.dataset.fx !== 'off' && readOf()[key] !== false;
 // 날씨 캔버스: 개수를 제한하고(폰 적게) 약 30프레임, 화면이 안 보이면 멈춰요
 function makeWeather(layer, canvas) {
   const ctx = canvas.getContext('2d');
@@ -3802,7 +3816,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'],
 };
@@ -4107,7 +4121,7 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('name', '대사 앞에 말한 사람 이름표 (글에서 짐작해요. 틀릴 수도 있어요)'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (처음 나오거나 각성할 때 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 순간 화면이 번쩍·흔들, 능력을 쓰면 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
@@ -4255,8 +4269,15 @@ const playBack = (() => {
   };
 })();
 async function playScreen(p, fresh) {
-  // 🛟 튕김 방지 표시: 플레이 화면이 다 뜨기 전에 앱이 꺼지면 다음에 열 때 화면 연출을 자동으로 꺼서 열어요
-  try { if (document.visibilityState === 'visible') { localStorage.setItem('gb.playOpening', String(Date.now())); setTimeout(playOpeningClear, 8000); } } catch (_) {}
+  // 🛟 튕김 감지: 플레이 화면이 떠 있는 동안 5초마다 표시를 남겨요. 화면을 정상으로 닫거나 앱이 백그라운드로 가면 지워요.
+  // 표시가 남은 채 다시 열렸다면 앱이 (메모리 부족 등으로) 꺼진 거예요 → 다음 실행에서 가벼운 모드로 열고 그 이야기로 바로 돌아와요
+  try { document.documentElement.dataset.fx = lightOn() ? 'off' : (localStorage.getItem('gbFx') === '0' ? 'off' : 'on'); } catch (_) {}
+  let aliveTimer = 0;
+  const aliveMark = (hid) => { try { localStorage.setItem('gb.playAlive', JSON.stringify({ b: p.botId || (state.bot && state.bot.id), p: p.id, t: Date.now(), ...(hid ? { hid: 1 } : {}) })); } catch (_) {} };
+  const aliveClear = () => { try { localStorage.removeItem('gb.playAlive'); } catch (_) {} };
+  const aliveVis = () => { if (!document.getElementById('app') || !aliveTimer) return; if (document.hidden) aliveMark(true); else aliveMark(); }; // 백그라운드로 가면 hid 표시: 그 뒤 안드로이드가 앱을 치워도(Termux 등을 쓰는 동안) 다시 열 때 이 이야기로 돌아와요
+  aliveMark(); aliveTimer = setInterval(() => { if (!document.contains(host)) { clearInterval(aliveTimer); aliveTimer = 0; document.removeEventListener('visibilitychange', aliveVis); aliveClear(); } else if (!document.hidden) { aliveMark(); crumb('tick', { dom: document.getElementsByTagName('*').length, blobs: urls.size + imgUrls.size }); } }, 5000);
+  document.addEventListener('visibilitychange', aliveVis);
   const b = state.bot;
   const E = await risuEngine();
   const user = state.settings.persona || '나';
@@ -4609,8 +4630,28 @@ async function playScreen(p, fresh) {
       if (!illIO) illIO = new IntersectionObserver((es) => { for (const e of es) e.target.classList.toggle('vis', e.isIntersecting); }, { threshold: 0.1 });
       illIO.disconnect(); root.querySelectorAll('.illw').forEach((el) => illIO.observe(el));
     } catch { root.querySelectorAll('.illw').forEach((el) => el.classList.add('vis')); }
+    illFarWatch();
+  };
+  // 🧠 화면에서 먼 삽화는 그림 데이터를 내려 둬요 (자리 높이는 그대로). 이야기가 길어도 한 번에 메모리에 있는 삽화는 화면 근처 몇 장뿐이에요
+  let illFar = null;
+  const illFarWatch = () => {
+    try {
+      if (!illFar) illFar = new IntersectionObserver((es) => {
+        for (const e of es) {
+          const im = e.target; const real = im.dataset.real; if (!real) continue;
+          if (e.isIntersecting) { if (im.src !== real) im.src = real; }
+          else if (im.complete && im.naturalHeight && im.clientHeight > 0 && im.src === real) { im.style.height = im.clientHeight + 'px'; im.src = SMALL_BLANK; }
+        }
+      }, { rootMargin: lightOn() ? '500px 0px' : '1600px 0px' });
+      illFar.disconnect();
+      root.querySelectorAll('img.ill[data-ill]').forEach((im) => {
+        if (!im.dataset.real) { im.dataset.real = im.src; im.addEventListener('load', () => { if (im.src === im.dataset.real) im.style.height = ''; }); }
+        illFar.observe(im);
+      });
+    } catch { /* 지원이 없으면 그냥 다 둬요 */ }
   };
   const draw = async (pending) => {
+    crumb('draw', { imgs: root.querySelectorAll('img').length, nodes: root.querySelectorAll('*').length });
     const msgs = E.messages();
     const st = styleOf(b);
     const rd = readOf();
@@ -7435,57 +7476,21 @@ function drawAllSheet() {
 
 // ---------- 🕘 버전 기록 ----------
 const VER_MAX = 20;
-const verKey = (id) => 'ver:' + id;
-// 🕘 버전마다 그림 파일을 통째로 또 저장하면(그림 400장 = 수십 MB × 20개) 폰 저장공간이 수백 MB씩 차고 저장할 때마다 그걸 다 다시 써서 느려지고 꺼져요
-// → 버전에는 글과 "그림 표"만 두고, 그림 파일은 봇마다 한 번씩만 따로 모아 둬요 (verimg:<봇>:<그림id>:<크기>)
-const verImgKey = (botId, k) => 'verimg:' + botId + ':' + k;
-const verImgsKey = (botId) => 'verimgs:' + botId;
-const verImgId = (im) => im.id + ':' + im.blob.size;
-async function verSlim(botId, bot, have, add) {
-  for (const im of bot.images || []) {
-    if (!(im.blob instanceof Blob)) continue;
-    if (!im.blob.size) { im.blob = { __v: '' }; continue; }
-    const k = verImgId(im);
-    if (!have.has(k)) { have.add(k); add.push([verImgKey(botId, k), im.blob]); }
-    im.blob = { __v: k };
-  }
-  return bot;
-}
+const verKey = (id) => 'ver2:' + id; // ver: (그림째 저장하던 옛 기록)은 앱을 켤 때 지워요
+// 🕘 버전 기록에는 그림 파일(blob)을 넣지 않아요 (그림 id 목록만). 그림 수백 장(수십 MB)을 20개 버전마다 통째로 복사해 저장하면
+// 저장할 때마다 기가바이트 단위로 쓰게 되어 폰이 느려지고 앱이 꺼져요. 되돌릴 때는 지금 봇에 있는 같은 id의 그림을 다시 붙여요.
+const slimBot = (bot) => ({ ...bot, images: (bot.images || []).map((i) => ({ ...i, blob: null })) });
+const strHash = (t) => { let x = 5381; for (let i = 0; i < t.length; i++) x = ((x << 5) + x + t.charCodeAt(i)) | 0; return t.length + ':' + x; };
 async function addVersion(b, label) {
-  const snap = structuredClone(b); // 부른 순간의 모습을 바로 떠 둬요 (기다리는 동안 봇이 바뀌어도 그 전 모습이 남게)
-  let list = (await db.getKv(verKey(b.id))) || [];
+  const snap = structuredClone(slimBot(b)); // 부른 순간의 모습을 바로 떠 둬요 (기다리는 동안 봇이 바뀌어도 그 전 모습이 남게)
+  const list = (await db.getKv(verKey(b.id))) || [];
   const last = list[0];
-  const sig = JSON.stringify({ ...snap, images: snap.images.map((i) => i.id), updated: 0 });
+  const sig = strHash(JSON.stringify({ ...snap, images: snap.images.map((i) => i.id), updated: 0 }));
   if (last && last.sig === sig) return false;
-  const have = new Set((await db.getKv(verImgsKey(b.id))) || []);
-  const add = [];
-  for (const v of list) if (!v.slim) { await verSlim(b.id, v.bot, have, add); v.slim = 1; } // 예전 방식(그림까지 통째로)으로 남긴 버전도 이참에 가볍게 바꿔요
-  list.unshift({ at: Date.now(), label, sig, slim: 1, bot: await verSlim(b.id, snap, have, add) });
-  list = list.slice(0, VER_MAX);
-  for (let i = 0; i < add.length; i += 40) await db.setKvMany(add.slice(i, i + 40));
-  await db.setKv(verImgsKey(b.id), [...have]); // 그림 파일을 먼저 다 적은 뒤에 표를 적어요 (중간에 꺼져도 버전이 빈 그림을 가리키지 않게)
-  await db.setKv(verKey(b.id), list);
-  // 어느 버전도 안 쓰는 그림 파일은 치워요
-  const used = new Set(); for (const v of list) for (const im of v.bot.images || []) if (im.blob && im.blob.__v) used.add(im.blob.__v);
-  const dead = [...have].filter((k) => !used.has(k));
-  if (dead.length) { await db.setKv(verImgsKey(b.id), [...used]); await db.delKvMany(dead.map((k) => verImgKey(b.id, k))); }
+  for (const v of list) if (v.bot && (v.bot.images || []).some((i) => i.blob)) v.bot = slimBot(v.bot); // 예전에 그림째 저장된 버전도 가볍게
+  list.unshift({ at: Date.now(), label, sig, bot: snap });
+  await db.setKv(verKey(b.id), list.slice(0, VER_MAX));
   return true;
-}
-// 버전에서 봇을 되살려요: 그림 파일은 지금 봇에 같은 것이 있으면 그걸, 없으면 모아 둔 데서 꺼내요
-async function versionBot(v, cur) {
-  const nb = structuredClone(v.bot);
-  const now = new Map(((cur && cur.images) || []).filter((im) => im.blob instanceof Blob && im.blob.size).map((im) => [verImgId(im), im.blob]));
-  for (const im of nb.images || []) {
-    if (im.blob instanceof Blob) continue;
-    const k = im.blob && im.blob.__v;
-    im.blob = (k && (now.get(k) || await db.getKv(verImgKey(cur.id, k)).catch(() => null))) || new Blob([]);
-  }
-  return nb;
-}
-async function versionsForget(botId) {
-  const have = (await db.getKv(verImgsKey(botId))) || [];
-  await db.setKv(verKey(botId), []); await db.setKv(verImgsKey(botId), []);
-  if (have.length) await db.delKvMany(have.map((k) => verImgKey(botId, k)));
 }
 async function versionsSheet() {
   const b = state.bot;
@@ -7497,7 +7502,9 @@ async function versionsSheet() {
       if (!confirm(`${new Date(v.at).toLocaleString('ko-KR')} 버전으로 되돌릴까요?\n(지금 모습은 버전 기록에 남아요)`)) return;
       await saveNow();
       await addVersion(b, '되돌리기 전');
-      const nb = await versionBot(v, b);
+      const nb = structuredClone(v.bot);
+      const curImg = new Map((b.images || []).map((i) => [i.id, i.blob]));
+      nb.images = (nb.images || []).map((i) => (i.blob ? i : { ...i, blob: curImg.get(i.id) || null })).filter((i) => i.blob); // 그림은 지금 봇의 같은 그림을 다시 붙이고, 없는 그림은 빼요
       nb.id = b.id; nb.updated = Date.now();
       state.bot = nb; state.undo = null;
       await saveNow();
@@ -9301,6 +9308,7 @@ function settingsSheet() {
       test),
     h('div', { class: 'card' },
       h('b', {}, '☁️ 클라우드 저장'),
+      s.cloud && s.cloud.url && h('label', { class: 'row', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: !!s.cloudPause, onchange: async (e) => { s.cloudPause = e.target.checked; await saveSettings(); toast(s.cloudPause ? '⏸ 이 기기에서 클라우드 동기화를 멈췄어요 (이 기기 안에서만 저장해요). 앱을 다시 열면 적용돼요' : '☁️ 동기화를 다시 켰어요. 곧 합쳐요', 5000); if (!s.cloudPause) cloudSync(false); } }), ' ⏸ 이 기기만 동기화 일시정지 (폰이 자꾸 꺼질 때 원인 가리기용. 켜면 받기·올리기를 안 해요)'),
       cloud.configured(s)
         ? h('p', { class: 'hint' }, `켜져 있어요. 봇이 클라우드에도 저장돼서 다른 기기와 Claude(프로젝트 채팅)가 같은 봇을 봐요. Claude가 고치면 앱을 열거나 돌아올 때 알아서 받아요.${cloudState.st === 'bad' ? ' ⚠️ 마지막 맞추기 실패: ' + cloudState.msg : ''}`)
         : h('p', { class: 'hint' }, '꺼져 있어요. Claude가 준 ☁️ 연결 링크를 누르면 켜져요.'),
@@ -9390,14 +9398,32 @@ window.addEventListener('hashchange', () => {
       } catch (e) { setTimeout(() => toast(e.message, 7000), 300); }
     } else setTimeout(() => toast('클라우드 링크 주소가 이상해요. 받은 링크를 그대로 써 주세요', 6000), 300);
   }
+  // 🧹 옛 버전 기록(그림 수백 장을 20번 통째로 복사해 저장하던 것)을 한 번 지워요. 읽지 않고 바로 지워서 폰이 부담받지 않아요
+  try {
+    if (!localStorage.getItem('gb.verSlim1')) {
+      localStorage.setItem('gb.verSlim1', '1');
+      db.listBots().then(async (bs) => { for (const x of bs) await db.setKv('ver:' + x.id, null).catch(() => {}); }).catch(() => {});
+    }
+  } catch (_) {}
   // #play/<봇>/<이야기>: 플레이 화면 주소. 새로고침하거나 주소로 바로 열어도 그 이야기로 가요
   try {
-    const t = Number(localStorage.getItem('gb.playOpening') || 0);
-    if (t && Date.now() - t < 20 * 60e3) {
-      localStorage.removeItem('gb.playOpening');
-      const off = {}; for (const k of Object.keys(READ_DEFAULT)) if (/^fx/.test(k)) off[k] = false;
-      state.settings.read = { ...READ_DEFAULT, ...(state.settings.read || {}), ...off, fx: false }; await saveSettings();
-      setTimeout(() => toast('🛟 지난번에 플레이가 열리다 꺼져서, 화면 연출을 잠시 껐어요 (Aa → 읽기 모양에서 다시 켤 수 있어요)', 9000), 600);
+    const raw = localStorage.getItem('gb.playAlive');
+    if (raw) {
+      localStorage.removeItem('gb.playAlive');
+      const al = JSON.parse(raw);
+      if (al && al.hid && Date.now() - al.t < 3 * 3600e3) {
+        // 다른 앱(Termux 등)을 쓰는 동안 안드로이드가 치운 경우: 오류가 아니니 연출은 그대로 두고 하던 이야기로만 돌아와요
+        if (al.b && al.p && !/^#(play|bot)\//.test(location.hash)) location.hash = `#play/${al.b}/${al.p}`;
+        setTimeout(() => toast('▶ 하던 이야기로 돌아왔어요', 3500), 800);
+      } else if (al && Date.now() - al.t < 6 * 3600e3) {
+        // 최근 15분 안에 꺼진 횟수: 세 번째부터는 자동으로 다시 열지 않아요 (꺼짐 반복 방지)
+        const hist = (JSON.parse(localStorage.getItem('gb.crashes') || '[]') || []).filter((x) => Date.now() - x < 15 * 60e3); hist.push(Date.now());
+        localStorage.setItem('gb.crashes', JSON.stringify(hist));
+        state.settings.read = { ...READ_DEFAULT, ...(state.settings.read || {}), light: true }; await saveSettings();
+        try { if (cloud.configured(state.settings)) cloud.kvPut(state.settings, 'crash-report', Date.now(), { at: Date.now(), ua: navigator.userAgent, mem: navigator.deviceMemory || null, crumbs: JSON.parse(localStorage.getItem('gb.crumbs') || '[]') }).catch(() => {}); } catch (_) {}
+        if (hist.length < 3 && al.b && al.p && !/^#(play|bot)\//.test(location.hash)) location.hash = `#play/${al.b}/${al.p}`;
+        setTimeout(() => toast('🛟 앱이 꺼졌었어요. 가벼운 모드로 이어서 열었어요 (Aa → 읽기 모양에서 끌 수 있어요)', 9000), 800);
+      }
     }
   } catch (_) { /* 표시를 못 읽어도 그냥 열어요 */ }
   const pm = location.hash.match(/^#play\/([^/]+)\/([^/]+)$/);
@@ -9412,8 +9438,7 @@ window.addEventListener('hashchange', () => {
     if (m) openBot(m[1]); else { await home(); if (!(await db.getKv('guideSeen'))) setTimeout(guideSheet, 400); }
   }
   pollJobs();
-  cloudSync();
-  podPull();
+  setTimeout(() => { cloudSync(); podPull(); }, 8000); // 켜자마자 큰 받기가 겹치지 않게 첫 화면이 자리잡은 뒤에 맞춰요
   // 다른 데서(Claude 등) 고친 걸 받아요: 앱으로 돌아올 때, 그리고 켜 둔 동안 1분마다
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { cloudSync(); podPull(false); } });
   setInterval(() => { if (document.visibilityState === 'visible') cloudSync(); }, 60000);

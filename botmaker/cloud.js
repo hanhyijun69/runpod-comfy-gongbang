@@ -1,6 +1,7 @@
 // ☁️ 클라우드 저장 (수파베이스): 폰·PC·Claude가 같은 봇을 봐요.
 // 봇 글(JSON)은 botmaker_bots, 그림 같은 파일(Blob)은 botmaker_blobs. 모두 코드가 맞아야 읽고 써요.
-export const configured = (s) => !!(s && s.cloud && s.cloud.url && s.cloud.key && s.cloud.code);
+// s.cloudPause: 이 기기만 동기화 일시정지 (받기·올리기 모두 안 해요. 다시 켜면 합쳐요)
+export const configured = (s) => !!(s && s.cloud && s.cloud.url && s.cloud.key && s.cloud.code && !s.cloudPause);
 
 async function rpc(s, fn, args) {
   const c = s.cloud;
