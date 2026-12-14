@@ -5,9 +5,10 @@
 // - 레퍼런스(바이브·캐릭터 레퍼)는 안 써요: 인물마다 고정한 외형 태그로 일관성을 맞춰요. (레퍼는 장당 +5 안라스)
 const NAI_URL = 'https://image.novelai.net/ai/generate-image';
 export const NAI_MODELS = [
-  ['nai-diffusion-4-5-full', 'NAI 4.5 Full (제한 없음·추천)'],
+  ['nai-diffusion-5-full', 'NAI 5 Full (최신·문장도 됨·추천)'],
+  ['nai-diffusion-4-5-full', 'NAI 4.5 Full (제한 없음·안정)'],
+  ['nai-diffusion-5-curated', 'NAI 5 Curated'],
   ['nai-diffusion-4-5-curated', 'NAI 4.5 Curated'],
-  ['nai-diffusion-5-full', 'NAI 5 Full (최신·사용량 바 있음)'],
 ];
 export const NAI_STYLE_DEFAULT = 'very aesthetic, clean lineart, soft cel shading, bright colors';
 // Opus 무료 조건: 한 장씩 · 1024×1024(1,048,576px) 이하 · 28스텝 이하
