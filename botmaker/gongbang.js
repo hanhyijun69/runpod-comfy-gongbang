@@ -66,7 +66,7 @@ async function refPayload(blob) {
 // 공방 통로가 참조 그림을 받을 수 있는지 (런팟을 껐다 켜야 새 통로가 켜져요). 주소마다 한 번만 물어봐요.
 const refSupport = new Map();
 export async function supportsReference(s) {
-  if (s.imageEngine === 'nai') return false;
+  if (s.imageEngine === 'nai') return nai.refEnabled(s);
   const key = String(s.podUrl || '');
   if (!refSupport.has(key)) {
     try { refSupport.set(key, !!(await health(s)).reference); } catch { return false; }
@@ -116,7 +116,7 @@ export async function sceneStyle(s, wanted) {
 // 실제 팟 시험: black border·black background 같은 "검정" 네거티브를 넣으면 검은 머리가 갈색으로 바뀌어서 뺐어요
 export const FRAME_NEGATIVE = 'vignette, oval frame, round frame, picture frame, framed, border, letterboxed, pillarboxed, comic panel, multiple views, speech bubble, text';
 export async function startScene(s, { character, appearance, outfitTags, prompt, size, seed, meta, reference, style, negative }) {
-  if (s.imageEngine === 'nai') return nai.startScene(s, { character, appearance, outfitTags, prompt, size, seed, negative });
+  if (s.imageEngine === 'nai') return nai.startScene(s, { character, appearance, outfitTags, prompt, size, seed, negative, reference });
   const stylePreset = await sceneStyle(s, style);
   return json(s, '/api/dusk/batch', {
     method: 'POST',
