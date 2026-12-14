@@ -4017,7 +4017,7 @@ function readify(body, r, b, names = []) {
       const set = new Set();
       for (const n of nm) for (const k of keysOf(n)) {
         const i = q.indexOf(k); if (i < 0) continue;
-        if (/^\s?(?:아|야|이야|씨|님|군|양|선배|형|누나|오빠|언니)?\s?[,!?…~]/.test(q.slice(i + k.length, i + k.length + 8)) || /^(?:아|야|이야)[\s,!?…]/.test(q.slice(i + k.length, i + k.length + 3)) || /^이\s?[.,!?…~]/.test(q.slice(i + k.length, i + k.length + 3))) set.add(n);
+        if (/^\s?(?:아|야|이야|씨|님|군|양|선배|형|누나|오빠|언니)?\s?[,!?…~]/.test(q.slice(i + k.length, i + k.length + 8)) || /^(?:아|야|이야)[\s,!?…]/.test(q.slice(i + k.length, i + k.length + 3)) || /^이\s?[.,!?…~]/.test(q.slice(i + k.length, i + k.length + 3)) || /^\s?(?:씨|님|군|양|선배님?|팀장님?|형사님?)(?![가-힣])/.test(q.slice(i + k.length, i + k.length + 5))) set.add(n);
       }
       return set;
     };
