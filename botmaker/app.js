@@ -5720,6 +5720,7 @@ async function playScreen(p, fresh) {
               h('button', { class: 'btn', onclick: () => { ta.value = ai.PLAY_SIM_PROMPT; } }, '처음 글로')));
         } }, '✏️ 기본 프롬프트 보기·고치기')));
   };
+  const footFold = () => { try { return localStorage.getItem('gb.footFold') === '1'; } catch (_) { return false; } };
   // 플레이는 창(시트)이 아니라 따로 된 전체 화면이에요. 왼쪽 위 ‹ 또는 폰의 뒤로 가기로 나가요.
   const page = h('div', { class: 'playpage' },
     h('div', { class: 'pp-head' },
@@ -5729,7 +5730,9 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
     skyEl, info, newsEl, recapEl, bondEl, host,
-    h('div', { class: 'pp-foot' },
+    h('div', { class: 'pp-foot' + (footFold() ? ' folded' : '') },
+    h('button', { class: 'pp-fold', title: '아래 입력창 접기·펴기', onclick: (e) => { const f = e.currentTarget.parentNode; const on = !f.classList.contains('folded'); f.classList.toggle('folded', on); try { localStorage.setItem('gb.footFold', on ? '1' : '0'); } catch (_) {} } }, h('span', { class: 'pp-fold-t' })),
+    h('div', { class: 'pp-foot-in' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
       autoEl = h('button', { class: 'btn small', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); } }, '🤖 자율주행'),
@@ -5739,7 +5742,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'btn small', onclick: () => cueSheet() }, '🎬 개입'),
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
-    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)'))), sideEl));
+    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)') }, '🧩 원본 봇에 반영하기 (새 인물·장비·관계·옷차림)')))), sideEl));
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');

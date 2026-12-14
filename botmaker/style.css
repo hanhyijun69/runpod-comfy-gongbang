@@ -1142,3 +1142,12 @@ html[data-fx=off] .wk-info .wk-info-h::after { display: none; }
 @keyframes wxDrift { from { transform: translateX(-8%); } to { transform: translateX(22%); } }
 @media (prefers-reduced-motion: reduce) { .wxlayer { display: none; } }
 html[data-fx=off] .wxlayer { display: none; }
+
+/* 플레이 아래창 접기·펴기 */
+.pp-fold { display: flex; align-items: center; justify-content: center; width: 100%; height: 22px; margin: -4px 0 4px; border: 0; background: none; cursor: pointer; padding: 0; }
+.pp-fold-t::before { content: ''; display: block; width: 44px; height: 5px; border-radius: 3px; background: #4a4860; }
+.pp-fold-t::after { content: '▼ 접기'; display: block; font-size: 11px; color: #8d8aa5; text-align: center; margin-top: 1px; }
+.pp-foot.folded .pp-foot-in { display: none; }
+.pp-foot.folded { padding-top: 4px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
+.pp-foot.folded .pp-fold { margin: 0; height: 28px; }
+.pp-foot.folded .pp-fold-t::after { content: '▲ 입력창 펴기'; }
