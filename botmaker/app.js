@@ -4037,6 +4037,9 @@ function readify(body, r, b, names = []) {
       if (nmr && t.indexOf(nmr) < t.indexOf(ex)) return nmr;
       extraSet.add(ex); return ex;
     };
+    // 바로 앞 문장이 "…그의 아버지였다."처럼 엑스트라의 정체를 밝히며 끝나면, 이어지는 대사는 그 사람이 한 말이에요
+    const IDENT = new RegExp('(?:^|[\\s,·])(' + EXTRA.source.replace('(?:[A-Z]\\d{1,3}\\s)?', '') + ')(?:이었다|였다|이었습니다|였습니다|이다|이었다는|이었다\\.)[\\s.!?…]*$');
+    const ident = (t) => { const m = t.match(IDENT); if (!m) return null; const ex = m[1].trim(); extraSet.add(ex); return ex; };
     const hue = (n) => { let x = 0; for (const c of n) x = (x * 137 + c.charCodeAt(0) * 53) % 360; return x; };
     const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
     const SFX = /^[…\-—~ㅡ]*[가-힣A-Za-z]{1,6}[가-힣A-Za-z\-—~… ]{0,6}[!?]+[!?…]*$/;
@@ -4085,7 +4088,7 @@ function readify(body, r, b, names = []) {
                 const pv = i > 0 && kinds[i - 1] !== 'say' && kinds[i - 1] !== 'chat' ? plain(parts[i - 1]) : null;
                 const nx = i + 1 < parts.length && !kinds[i + 1] ? plain(parts[i + 1]) : null;
                 // 앞 줄은 대사 바로 앞 문장만, 다음 줄은 첫 문장만 봐요 (줄 안 다른 곳의 이름이 섞이지 않게)
-                who = (pv ? pick(lastSent(pv), cl) : null) || (nx ? pick(firstSent(nx), cl) : null);
+                who = (pv ? (pick(lastSent(pv), cl) || ident(lastSent(pv))) : null) || (nx ? pick(firstSent(nx), cl) : null);
               }
               // 번갈아 말하는 줄: 바로 앞 두 대사가 서로 다른 사람 X, Y로 이어졌으면 이번엔 X
               if (!who && !OTHER.test(an2) && i >= 2 && kinds[i - 1] === 'say' && kinds[i - 2] === 'say' && spkOf[i - 1] && spkOf[i - 2] && spkOf[i - 1] !== spkOf[i - 2] && !cl.has(spkOf[i - 2])) who = spkOf[i - 2];
