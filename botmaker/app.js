@@ -1221,6 +1221,16 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   }
   const mine = l ? itemsOf(b).list.filter((it) => !it.auto && (splitNames(it.owner).includes(l.name) || it.origin === l.name)) : [];
   if (mine.length) secs.push({ title: '장비·스킬', el: itemChips(b, mine, (it) => go({ __item: it, name: it.name })) });
+  // 능력·장비(글)·장비·스킬(도감)을 한 구역으로 — 표시만 합쳐요 (데이터는 그대로)
+  {
+    const grp = secs.filter((x) => x.title === '능력' || x.title === '장비' || x.title === '장비·스킬');
+    if (grp.length > 1) {
+      const sub = (x) => (x.title === '능력' ? '✨ 능력' : x.title === '장비' ? '🗡 장비' : '📦 가진 장비·스킬');
+      const merged = { title: '능력·장비·스킬', el: h('div', {}, grp.map((x) => h('div', { class: 'wk-merge' }, h('div', { class: 'pf-h' }, sub(x)), x.el))) };
+      secs.splice(secs.indexOf(grp[0]), 1, merged);
+      grp.slice(1).forEach((x) => secs.splice(secs.indexOf(x), 1));
+    } else if (grp.length === 1 && grp[0].title === '장비·스킬') grp[0].title = '능력·장비·스킬';
+  }
   if (parsed.rels.length) {
     const byName = new Map(mapLoreList(b).map((x) => [x.name, x]));
     secs.push({ title: '관계', el: h('div', { class: 'wk-rels' }, parsed.rels.map((r) => {
