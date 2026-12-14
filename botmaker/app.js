@@ -2982,19 +2982,24 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null) {
   const q = new Map();
   for (const x of bigrams(extra)) q.set(x, 1);
   for (const x of bigrams(query)) q.set(x, 2);
+  // 지금 말에 나온 다른 이름(예: "은재 엄마")이 기억 문서의 키면 그 사람 이름(서정미)으로도 찾아요
+  { const ql = String(query || '').toLowerCase(); for (const w of mem.wiki || []) if (w && w.name && (w.keys || []).some((k) => String(k || '').trim().length >= 2 && ql.includes(String(k).toLowerCase())) && !ql.includes(String(w.name).toLowerCase())) for (const x of bigrams(w.name)) if (!q.has(x)) q.set(x, 2); }
   if (!q.size) return '';
+  // "D+4 아침"처럼 날짜를 짚으면 그날 일을 먼저 (날마다 되풀이되는 배식·순찰 같은 장면에서 그날 것을 고르게)
+  const qDays = new Set([...String(query || '').matchAll(/D\s*\+\s*(\d+)(?!\d)/gi)].map((m) => +m[1]));
   const docs = [];
-  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) { const w = (String((mem.eventWhen || [])[i] || '').match(/D\s*\+\s*\d+/) || [''])[0].replace(/\s/g, ''); docs.push({ kind: 'e', text: w && !String(e).replace(/\s/g, '').includes(w) ? `[${w} 무렵] ${e}` : e, at: (mem.eventAt || [])[i] }); } }); // 언제 일인지 같이 (같은 곳에서 비슷한 일이 여러 번 있었을 때 헷갈리지 않게)
+  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) { const w = (String((mem.eventWhen || [])[i] || '').match(/D\s*\+\s*\d+/) || [''])[0].replace(/\s/g, ''); docs.push({ kind: 'e', text: w && !String(e).replace(/\s/g, '').includes(w) ? `[${w} 무렵] ${e}` : e, at: (mem.eventAt || [])[i], day: dayOf(/D\s*\+\s*\d+/.test(e) ? e : (mem.eventWhen || [])[i]) }); } }); // 언제 일인지 같이 (같은 곳에서 비슷한 일이 여러 번 있었을 때 헷갈리지 않게)
   const cutAt = keep > 0 ? msgs.length - keep : 0;
-  for (let i = 0; i < cutAt; i++) if (!(skip && skip.has(i))) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i }); // ⚠️ 기억과 어긋난다고 경고가 뜬 채 남은 답은 옛 기억으로 꺼내지 않아요
+  for (let i = 0; i < cutAt; i++) if (!(skip && skip.has(i))) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i, day: qDays.size ? dayOf((String(msgs[i].data || '').match(/\[시기\s*[:：]\s*([^\]]{1,30})\]/) || [])[1]) : null }); // ⚠️ 기억과 어긋난다고 경고가 뜬 채 남은 답은 옛 기억으로 꺼내지 않아요
   if (!docs.length) return '';
   const grams = docs.map((d) => gramsOf(d.text));
   const df = new Map();
   for (const g of grams) for (const x of g) df.set(x, (df.get(x) || 0) + 1);
   const N = docs.length;
   const scored = docs.map((d, i) => {
-    let sc = 0, hits = 0;
-    for (const x of grams[i]) if (q.has(x)) { const f = df.get(x); if (f / N <= 0.12 || N < 8) { sc += q.get(x) * Math.log(1 + N / f); hits++; } }
+    let sc = 0, hits = 0; const dm = qDays.size && d.day != null && qDays.has(d.day);
+    for (const x of grams[i]) if (q.has(x)) { const f = df.get(x); if (f / N <= (dm ? 0.5 : 0.12) || N < 8) { sc += q.get(x) * Math.log(1 + N / f); hits++; } }
+    if (dm) { sc += 6; hits++; }
     return { d, sc: sc / Math.sqrt(1 + grams[i].size / 40), hits };
   }).filter((x) => x.hits >= 2 && x.sc > 3).sort((a, c) => c.sc - a.sc);
   const ev = scored.filter((x) => x.d.kind === 'e').slice(0, 6);
@@ -3228,12 +3233,13 @@ function newsOf(mem, msgs) {
   msgs.forEach((m, idx) => {
     while (j < da.length && da[j][0] <= idx) day = da[j++][1];
     if (m.role !== 'char' || !/<gb-buzz>/.test(m.data || '')) return;
+    const hd = String(m.data).match(/\[시기\s*[:：][^\]]*?D\s*\+\s*(\d+)/); const dayM = hd ? +hd[1] : day; // 답 머리글 [시기: D+n]이 있으면 그 날짜가 가장 정확해요 (기록은 몇 답씩 묶어 적어서 날짜가 밀릴 수 있어요)
     const block = (String(m.data).match(BUZZ_RE) || []).join('\n').replace(/<\/?gb-buzz>/g, '');
     for (const ln of block.split('\n')) {
       const mm = ln.trim().match(/^\[(뉴스|속보|게시판)\]\s*(.+)$/); if (!mm) continue;
       const f = mm[2].split('|').map((t) => t.trim());
       const o = mm[1] === '뉴스' ? { src: f[0], title: f[2] || f[1] || '', lead: f[3] || '' } : mm[1] === '속보' ? { src: f.length > 1 ? f[0] : '', title: f.length > 1 ? f[1] : f[0] } : { src: f[0], title: f[1] || '', hot: f[2] || '' };
-      if (o.title) out.push({ idx, day, kind: mm[1], ...o });
+      if (o.title) out.push({ idx, day: dayM, kind: mm[1], ...o });
     }
   });
   return out;
@@ -3381,7 +3387,11 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   // ⚠️ 경고를 무시한 답에서 죽은·실종된 사람이 멀쩡히 한 일은 사건 연표에 넣지 않아요 (떠올림·장례·꿈 같은 건 남겨요)
   const deadInRange = warnOpen(p).filter((x) => x.kind === 'dead' && x.at >= from && x.at < to).flatMap((x) => x.names || []);
   if (deadInRange.length && Array.isArray(j.events)) j.events = j.events.filter((e) => { const t = String(e || ''); const bad = deadInRange.some((n) => t.includes(n)) && !/떠올|회상|기억|꿈|추모|영결|장례|순직|숨|죽|사망|애도|국화|영정|무덤|기일|실종|찾/.test(t); if (bad) console.log('[기록] 경고 무시된 답의 사건 줄 뺌:', t); return !bad; });
-  for (const e of Array.isArray(j.events) ? j.events : []) if (String(e).trim()) { mem.events.push(String(e).trim()); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = when || mem.when || ''; }
+  { // 사건마다 시점: 줄에 D+n이 적혀 있으면 그걸, 여러 답을 한 번에 적었으면 답 머리글 [시기: …]을 차례대로 나눠 붙여요 (한꺼번에 마지막 시점으로 몰리지 않게)
+    const hdr = []; for (let i = from; i < to; i++) { const m = msgs[i]; if (!m || m.role !== 'char') continue; const mm = String(m.data || '').match(/\[시기\s*[:：]\s*([^\]]{1,30})\]/); if (mm && dayOf(mm[1]) != null) hdr.push(mm[1].trim()); }
+    const evs = (Array.isArray(j.events) ? j.events : []).map((e) => String(e || '').trim()).filter(Boolean);
+    evs.forEach((e, i) => { const own = e.match(/D\s*\+\s*\d+(?:\s+\d{1,2}:\d{2})?/); const w0 = own ? own[0] : hdr.length > 1 ? hdr[Math.min(hdr.length - 1, Math.floor((i * hdr.length) / evs.length))] : '';
+      mem.events.push(e); mem.eventAt[mem.events.length - 1] = from; mem.eventWhen[mem.events.length - 1] = w0 || when || mem.when || ''; }); }
   // 👥 인물 근황: 나온 인물만 지금 기준으로 덮어써요 (오래 안 나온 인물은 마지막 근황이 그대로 남아요)
   mem.cast ||= {};
   for (const c of Array.isArray(j.cast) ? j.cast : []) {
@@ -4059,7 +4069,7 @@ async function playScreen(p, fresh) {
   // ----- ✨ 몰입 연출: 날짜·시간 줄 / 장면 분위기 색감 / 인물 컷인 (모두 읽기 모양 Aa 에서 끌 수 있어요) -----
   const skyEl = h('div', { class: 'pp-sky', hidden: true });
   const cutLayer = h('div', { class: 'cutlayer' });
-  const lastChar = () => { const ms = E.messages(); for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === 'char') return { i, text: String(ms[i].data || '') }; return null; };
+  const lastChar = () => { let ms; try { ms = E.messages(); } catch { return null; } for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === 'char') return { i, text: String(ms[i].data || '') }; return null; };
   const curWhen = () => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
     const ms = E.messages();
     for (let i = ms.length - 1, n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
@@ -4088,7 +4098,7 @@ async function playScreen(p, fresh) {
     const pg = host.closest('.playpage'); if (pg) pg.dataset.mood = mood;
     host.classList.toggle('fx-kb', fxOn('fxKb'));
     try { // 🌧 날씨 입자: 최근 답 3개의 글에서
-      const ms = E.messages(); const txts = [];
+      const ms = msgsSafe() || []; const txts = [];
       for (let i = ms.length - 1; i >= 0 && txts.length < 3; i--) if (ms[i].role === 'char') txts.push(String(ms[i].data || ''));
       const w = fxOn('fxWx') ? weatherOf(txts, mood) : { kind: '' };
       wxPlace(); wx.set(w.kind, w.heavy);
@@ -5373,6 +5383,8 @@ async function playScreen(p, fresh) {
     const mm = E.messages();
     if (!failed && mm.length && mm[mm.length - 1].role === 'char') { preloadBuzz(mm.length - 1); deadWarn(mm.length - 1, String(mm[mm.length - 1].data || '')); schedWarn(String(mm[mm.length - 1].data || '')); }
     if (p.opts.illust !== 'off' && state.settings.podUrl && mm.length && mm[mm.length - 1].role === 'char' && !p.illust.some((y) => y.at === mm.length - 1)) illustrate(mm.length - 1, true);
+    if (auto.on && !failed) { const li = E.messages().length - 1; // 🤖 자율주행 중 ⚠️ 경고가 뜨면 사람이 없으니 한 번은 알아서 다시 써요 (또 뜨면 경고를 남긴 채 이어가요)
+      if ((p.warns || []).some((w) => w.at === li && !w.ok) && auto.rr !== li) { auto.rr = li; plog('🤖 ⚠️ 경고가 떠서 이 답을 한 번 다시 써요'); return reroll(); } }
     if (auto.on) { if (failed) autoStop('답을 못 받아서 멈췄어요: ' + failed); else autoNext(); }
   };
   // 🤖 자율주행: 답이 끝나고 기록이 정리되면 잠시 뒤 "이야기 이어가기"를 알아서 보내요. 실패·직접 입력·멈추기·최대 턴이면 멈춰요
@@ -5396,7 +5408,7 @@ async function playScreen(p, fresh) {
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
-    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
+    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
     const hits = [];
     const deadNames = new Set(deadNow(p.mem));
     const prevU = (() => { const mm = E.messages(); const u = mm[idx - 1]; return u && u.role === 'user' ? String(u.data || '') : ''; })();
@@ -5419,7 +5431,7 @@ async function playScreen(p, fresh) {
       // 실종으로만 적힌 사람이 다시 나오는 건 '찾았다'는 장면일 수 있어요 → 말을 부드럽게
       const missOnly = missOnly0;
       plog(`⚠️ 기억에는 ${hits.join(', ')} 이(가) ${missOnly ? '실종' : '사망·실종'}으로 적혀 있는데 새 답에 나와요`, 'error');
-      toast(missOnly ? `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 실종으로 적혀 있어요. 찾은 장면이면 그대로 두고, 아니면 다시 써 보세요` : `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]);
+      if (!auto.on) toast(missOnly ? `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 실종으로 적혀 있어요. 찾은 장면이면 그대로 두고, 아니면 다시 써 보세요` : `⚠️ 기억엔 "${hits[0]}"${hits.length > 1 ? ` 외 ${hits.length - 1}명` : ''}이(가) 사망·실종으로 적혀 있어요. 회상이 아니면 다시 써 보세요`, 9000, ['다시 쓰기', () => reroll()]);
     }
   };
   // ⚠️ 일정 어긋남: 이야기 시간이 뒤로 갔거나, 아직 오지 않은 설정 일정이 먼저 일어난 듯하면 알려 줘요 (AI 호출 없음)
@@ -5441,7 +5453,8 @@ async function playScreen(p, fresh) {
     if (today == null) { if (eraM.length) { plog('⚠️ 시대: ' + eraM.join(' / '), 'error'); toast('⚠️ ' + eraM[0] + '. 의도한 게 아니면 다시 써 보세요', 9000, ['다시 쓰기', () => reroll()]); } return; }
     const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
     const msgs = [...eraM];
-    const body = clean.split('\n').filter((l) => !/^\s*>/.test(l)).join('\n'); // 관찰 메모·이레 정리(> 줄)의 "D+7~D+14" 같은 지난 기간은 빼요
+    const hdOnly = /\[시기\s*[:：][^\]]*D\s*\+\s*\d+/.test(clean); // 답 머리글에 날짜가 있으면 그 날짜만 봐요. 본문·대사 속 "D+1에 저를 지켜 준" 같은 지난 날 이야기는 시간이 뒤로 간 게 아니에요
+    const body = hdOnly ? [...clean.matchAll(/\[시기\s*[:：][^\]]*\]/g)].map((m) => m[0]).join('\n') : clean.split('\n').filter((l) => !/^\s*>/.test(l)).join('\n'); // 관찰 메모·이레 정리(> 줄)의 "D+7~D+14" 같은 지난 기간은 빼요
     for (const m of body.matchAll(/D\s*\+\s*(\d+)(?!\d)(?!\s*[~\-–])/gi)) { const n = +m[1]; if (n < today && !/[~\-–]\s*$/.test(body.slice(Math.max(0, m.index - 3), m.index)) && !FLASH_RE.test(body.slice(Math.max(0, m.index - 30), m.index + 40))) { msgs.push(`이야기 시간이 뒤로 갔어요 (기억은 D+${today}인데 답에 D+${n})`); break; } }
     const low = clean.toLowerCase();
     for (const s of scheduleOf(b).filter((x) => x.day > today).slice(0, 12)) {
@@ -5531,7 +5544,9 @@ async function playScreen(p, fresh) {
     if (p.povs) p.povs = p.povs.filter((v) => v.at < n);
     if (p.warns) p.warns = p.warns.filter((w) => w.at < n);
     s0.message = s0.message.slice(0, n); E.restore(s0);
+    const evBack = new Set((p.mem.bondEv || []).filter((e) => e.state === 'used' && (e.usedAt || 0) >= n).map((e) => e.id)); // 지운 답에서 열렸던 관계 장면은 다시 '다음 답에서 열기'로 (다시 쓰면 그 장면을 다시 써요)
     await rewindMem(n); itemsUnwind(n);
+    for (const e of p.mem.bondEv || []) if (evBack.has(e.id)) { e.state = 'go'; e.usedAt = 0; }
     applyMem();
   };
   const after = async () => { await persist(); await draw(); status(); };
@@ -5593,6 +5608,7 @@ async function playScreen(p, fresh) {
       mem, opts: JSON.parse(JSON.stringify(p.opts)), illust: [], buzzViews: {},
       fork: { root: forkRoot(), from: p.id, fromTitle: p.title, at: n, when: mem.when || '' } };
     for (const [k, v] of Object.entries(p.buzzViews || {})) if (Number(k.split(':')[0]) < n) q.buzzViews[k] = v;
+    if (p.warns) q.warns = JSON.parse(JSON.stringify(p.warns.filter((w) => w.at < n))); // ⚠️ 경고·✓ 의도한 장면 표시도 같이
     // 삽화도 그 지점까지 복사해요 (한쪽에서 지워도 다른 쪽 그림은 남게 새 이름으로)
     const copies = [];
     for (const x of p.illust.filter((y) => y.at < n && y.state === 'done')) {
