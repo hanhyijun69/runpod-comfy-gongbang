@@ -229,3 +229,13 @@ begin
 end $$;
 revoke all on function public.bm_play_patch(text, text, text, text, int, bigint, bigint, jsonb) from public;
 grant execute on function public.bm_play_patch(text, text, text, text, int, bigint, bigint, jsonb) to anon;
+
+-- 💾 백업 파일: 한 묶음(봇 id 또는 'play:<이야기 id>')의 파일 목록 (내용 없이 키·종류·크기)
+create or replace function public.bm_blob_list(p_code text, p_id text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not bm_ok(p_code) then raise exception 'bad code'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('key', x.key, 'type', x.type, 'size', x.size) order by x.key) from botmaker_blobs x where x.bot_id = p_id), '[]'::jsonb);
+end $$;
+revoke all on function public.bm_blob_list(text, text) from public;
+grant execute on function public.bm_blob_list(text, text) to anon;

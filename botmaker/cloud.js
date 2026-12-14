@@ -230,6 +230,14 @@ export const backupStatus = (s) => rpc(s, 'bm_backup_status', {});
 export const backupList = (s) => rpc(s, 'bm_backup_list', {});
 export const backupRestore = (s, label, botId, what) => rpc(s, 'bm_backup_restore', { p_label: label, p_bot: botId, p_what: what });
 
+// 💾 백업 파일용: 클라우드 전체를 읽어요 (봇·그림·플레이)
+export const rawRpc = rpc;
+export const botGet = (s, id) => rpc(s, 'bm_get', { p_id: id });
+export const blobList = (s, id) => rpc(s, 'bm_blob_list', { p_id: id });
+export const blobGetRaw = (s, id, key) => rpc(s, 'bm_blob_get', { p_id: id, p_key: key });
+export async function botList(s) { return (await rpc(s, 'bm_list', {})) || []; }
+// 되살린 봇은 클라우드 것을 이기게: 예전에 맞춘 기준과 올린 기록을 비워요
+export async function forgetBot(db, id) { await db.setKv(baseKey(id), null); await db.setKv(sentKey(id), null); }
 export async function check(s) {
   await rpc(s, 'bm_list', {});
   return true;
