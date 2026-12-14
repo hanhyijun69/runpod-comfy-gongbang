@@ -326,7 +326,7 @@ function litBy(l, text) {
 const state = { bot: null, view: 'card', settings: {}, nav: 0, probe: '', undo: null };
 let saveTimer;
 function touch() {
-  if (!state.bot) return;
+  if (!state.bot || state.viewOnly) return; // 📚 플레이 안 위키(보기 전용)에서는 저장하지 않아요
   state.bot.updated = Date.now();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
@@ -337,7 +337,7 @@ const blobNos = new WeakMap(); let blobSeq = 0;
 const blobNo = (bl) => { let n = blobNos.get(bl); if (!n) { n = ++blobSeq; blobNos.set(bl, n); } return n; };
 async function saveNow() {
   clearTimeout(saveTimer);
-  if (state.bot) {
+  if (state.bot && !state.viewOnly) {
     try { syncLoreSkills(state.bot); } catch {}
     // 바뀐 게 없으면 다시 적지 않아요: 그림 수백 장짜리 봇을 1분마다(클라우드 맞출 때마다) 통째로 다시 쓰면 폰이 느려지고 뜨거워져요
     let sig = '';
@@ -698,7 +698,7 @@ function renderBot() {
     body,
   );
 }
-function redraw() { if (state.bot && document.querySelector('.board')) renderBot(); }
+function redraw() { if (pwRedraw) return pwRedraw(); if (state.bot && document.querySelector('.board')) renderBot(); }
 
 // ----- 카드 보기 -----
 const cardMem = {};
@@ -760,7 +760,7 @@ function cardView() {
   const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
   const q = (ui.q || '').trim().toLowerCase();
   const hit = (l) => (l.name + ' ' + (l.keys || []).join(' ') + ' ' + plain(l.content || '')).toLowerCase().includes(q);
-  const faceTile = (l) => { const pic = picsOf(b, l)[0]; return h('div', { class: 'ptile', onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320, { focus: true }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), h('span', { class: 'pn' }, l.name)); };
+  const faceTile = (l) => { const pic = picsOf(b, l)[0]; const pl = extOf(l).__play; return h('div', { class: 'ptile' + (pl ? (pl.isNew ? ' pw-new' : ' pw-chg') : ''), onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320, { focus: true }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), pl && h('span', { class: 'pw-badge pw-tb' + (pl.isNew ? ' new' : '') }, pl.isNew ? '새로' : `바뀜 ${pl.list.length}`), h('span', { class: 'pn' }, l.name)); };
   const loreBody = () => {
     if (q) { const xs = nodes.filter(hit); return [h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${xs.length}`), ...xs.map((l) => nodeCard(l))]; }
     if (ui.folder === '@person') return [h('div', { class: 'ptiles' }, persons.map(faceTile)), !persons.length && h('div', { class: 'hint' }, '종류가 "인물"인 항목이 없어요')];
@@ -775,7 +775,7 @@ function cardView() {
     const xs = catList[k]; const names = [...new Set(xs.map(topNameOf))];
     const tiles = tilesOf;
     return h('div', {},
-      h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => loreSheet(null) }, '+ 추가'), h('button', { class: 'btn small ai', onclick: () => aiPrefill(`${(CATS.find((c) => c[0] === k) || ['', '항목'])[1].replace(/^\S+\s/, '')} 몇 명 더 만들어 줘: `) }, '✨ AI로 더 만들기')),
+      !state.viewOnly && h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => loreSheet(null) }, '+ 추가'), h('button', { class: 'btn small ai', onclick: () => aiPrefill(`${(CATS.find((c) => c[0] === k) || ['', '항목'])[1].replace(/^\S+\s/, '')} 몇 명 더 만들어 줘: `) }, '✨ AI로 더 만들기')),
       !xs.length ? h('div', { class: 'hint' }, '아직 없어요. + 추가로 만들어 보세요') : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs),
       k === 'place' && h('details', { class: 'wk-gallery', style: { marginTop: '12px' } }, h('summary', {}, '📍 분위기·사는 인물·숨은 이벤트 (장소 사전)'), placesPane()));
   };
@@ -1259,7 +1259,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   let curStage = opts.stage || null;
   const stageBar = () => {
     const list = stageList(l, wikiAuthor);
-    if (list.length < 2) return h('div', { class: 'wk-stages' }, h('button', { class: 'add', title: '나이·시간에 따라 달라진 모습과 프로필', onclick: () => stagesSheet(l, { onDone: paintStage }) }, stagesOf(l).length ? '⏳ 시기 (🔓 작가 전용 보기)' : '⏳ 시기 + 만들기'));
+    if (list.length < 2) return state.viewOnly ? '' : h('div', { class: 'wk-stages' }, h('button', { class: 'add', title: '나이·시간에 따라 달라진 모습과 프로필', onclick: () => stagesSheet(l, { onDone: paintStage }) }, stagesOf(l).length ? '⏳ 시기 (🔓 작가 전용 보기)' : '⏳ 시기 + 만들기'));
     return h('div', { class: 'wk-stages' }, h('span', { class: 'lbl' }, '⏳'), list.map((st) => h('button', { class: (st ? st.id : null) === curStage ? 'on' : '', onclick: () => { curStage = st ? st.id : null; paintStage(); } }, st ? (st.secret ? '🔒 ' : '') + st.label + ageChip(st.age) : '지금' + (baseAgeOf(l) != null ? ` · ${baseAgeOf(l)}세 ${lifeStageOf(baseAgeOf(l))}` : ''))));
   };
   function paintStage() {
@@ -1285,8 +1285,9 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   }
   const close = sheet(`📖 ${name}`,
     (opts.back !== undefined || opts.backFn) ? h('div', { class: 'row', style: { margin: '0 0 6px' } }, h('button', { class: 'btn small', onclick: () => { close(); if (opts.backFn) opts.backFn(); else profileSheet(opts.back === 'main' ? null : opts.back); } }, `‹ ${opts.backName || '돌아가기'}`)) : '',
+    state.viewOnly ? playChgBox(l, pwHooks && l ? () => { close(); pwHooks.chg(l.name); } : null) : '',
     wrap,
-    h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
+    state.viewOnly ? h('p', { class: 'hint', style: { marginTop: '14px' } }, '📚 이 이야기 기준으로 보는 중이라 여기서는 못 고쳐요. 원본은 봇 화면에서 고쳐요.') : h('div', { class: 'row', style: { gap: '8px', marginTop: '14px', clear: 'both' } },
       h('button', { class: 'btn grow', onclick: () => { close(); if (l) loreSheet(l); else fieldSheet('description'); } }, '✎ 글 고치기'),
       h('button', { class: 'btn grow', onclick: () => { close(); lookSheet(l); } }, '🎨 외형·그리기'),
       isPerson ? h('button', { class: 'btn grow', onclick: () => stagesSheet(l, { focus: curStage, onDone: () => { if (curStage && !stagesOf(l).some((x) => x.id === curStage)) curStage = null; paintStage(); } }) }, '⏳ 시기') : ''));
@@ -1317,11 +1318,13 @@ function nodeCard(l) {
   const pic = picsOf(state.bot, l)[0];
   const prof = pic || kindOf(l) === 'person';
   // 인물·그림 있는 항목은 누르면 프로필(크게 보기), 나머지는 바로 고치기
-  return h('div', { class: cls + (pic ? ' haspic' : ''), onclick: (e) => { e.stopPropagation(); if (prof) profileSheet(l); else loreSheet(l); } },
+  const pl = extOf(l).__play;
+  return h('div', { class: cls + (pic ? ' haspic' : '') + (pl ? (pl.isNew ? ' pw-new' : ' pw-chg') : ''), onclick: (e) => { e.stopPropagation(); if (prof || state.viewOnly) profileSheet(l); else loreSheet(l); } },
     pic && sImg(pic, { class: 'npic' }, 200, { focus: true }),
     h('div', { class: 'nbody' },
       h('div', { class: 'row' }, h('span', { class: 'nn grow' }, l.name || '(이름 없음)'), h('span', { class: 'tag k-' + kindOf(l) }, KINDS[kindOf(l)] || '설정'),
-        prof && h('button', { class: 'btn small nedit', title: '고치기', onclick: (e) => { e.stopPropagation(); loreSheet(l); } }, '✎')),
+        pl && h('span', { class: 'pw-badge' + (pl.isNew ? ' new' : '') }, pl.isNew ? '새로' : `바뀜 ${pl.list.length}`),
+        prof && !state.viewOnly && h('button', { class: 'btn small nedit', title: '고치기', onclick: (e) => { e.stopPropagation(); loreSheet(l); } }, '✎')),
       h('div', { class: 'nk' }, isAlways(l) ? '언제나 활성화' : l.keys.length ? l.keys.join(', ') : '키 없음'),
       h('div', { class: 'nc' }, clip(plain(l.content), 70))),
   );
@@ -3582,6 +3585,61 @@ function chgBackfill(mem, b) {
   }
   keep.sort((x, y) => (x.at || 0) - (y.at || 0));
   return true;
+}
+// 📚 플레이 안 위키: 원본 봇을 복사해서 이 이야기에서 바뀐 것을 얹은 "보기 전용 봇" (원본은 안 바뀌어요)
+// 바뀐 항목은 ext.__play = { list:[chg…], isNew } 로 표시해 카드에 '바뀜·새로'와 "이 이야기에서" 상자를 붙여요
+function playViewBot(b, p) {
+  const v = structuredClone(b);
+  const mem = p.mem || {};
+  const latest = chgLatest(mem);
+  const findL = (n) => { const k = normName(n); return k ? v.lore.find((l) => !groupIdOf(l) && (normName(l.name) === k || (l.keys || []).some((x) => normName(x) === k))) : null; };
+  const mark = (l, c, isNew) => { const e = extOf(l); const pl = (e.__play ||= { list: [], isNew: false }); if (c && !pl.list.includes(c)) pl.list.push(c); if (isNew) pl.isNew = true; };
+  const setLine = (l, key, val) => { const re = new RegExp(`^${key}\\s*[:：].*$`, 'm'); l.content = re.test(l.content) ? l.content.replace(re, `${key}: ${val}`) : `${key}: ${val}\n${l.content}`; };
+  // 새로 나온 인물·괴물·장소·세력 → 카드로
+  for (const w of mem.wiki || []) {
+    if (!['person', 'monster', 'place', 'faction'].includes(w.kind) || findL(w.name)) continue;
+    const l = newLore(); l.name = w.name; l.keys = [...new Set([w.name, ...(w.keys || [])])];
+    l.ext.da_kind = w.kind === 'person' ? 'person' : w.kind === 'place' ? 'place' : 'setting';
+    if (w.kind === 'faction') l.ext.gongbang_faction = true;
+    l.content = (w.kind === 'monster' ? `등급: 이야기에서 처음 나옴\n습성: ${clip(w.text, 200)}\n\n` : '') + w.text;
+    v.lore.push(l);
+    mark(l, latest.find((c) => c.kind === 'new' && c.who === w.name), true);
+  }
+  // 몸·시기·죽음·소속·관계·능력 등 바뀐 것 → 그 인물 카드에
+  for (const c of latest) {
+    const names = c.kind === 'rel' ? String(c.who).split(' ↔ ') : c.kind === 'own' || c.kind === 'item' ? [] : [c.who];
+    for (const n of names) { const l = findL(n); if (!l) continue; mark(l, c);
+      if (c.kind === 'aff') setLine(l, '소속', c.to);
+      if (c.kind === 'gone') setLine(l, '사정', `${c.to} (이 이야기 ${dayOfLabel(c.when)})`);
+      if (c.kind === 'body') setLine(l, '이 이야기 속 몸', c.to);
+      if (c.kind === 'age') setLine(l, '이 이야기 속 시기', c.to);
+    }
+  }
+  // 등급
+  if (v.tiers) for (const [who, m] of Object.entries(mem.stat || {})) for (const [what, hh] of Object.entries(m)) {
+    if (what === '소속' || !hh.length) continue;
+    const c = tierCrits(tiersOf(v)).find((x) => tierShort(x) === what); if (!c) continue;
+    c.items[who] = { ...(c.items[who] || {}), tier: hh[hh.length - 1].to };
+  }
+  // 관계
+  for (const r of Object.values(mem.rels || {})) {
+    const rs = relsOf(v); const o = rs.find((x) => (x.a === r.a && x.b === r.b) || (x.a === r.b && x.b === r.a));
+    if (o) o.label = r.label; else rs.push({ a: r.a, b: r.b, label: r.label });
+  }
+  // 도감: 물건 주인 + 새 물건·능력
+  const t = itemsOf(v);
+  for (const [name, io] of Object.entries(mem.itemOwn || {})) { const it = t.list.find((o) => o.name === name); const last = (io.log || [])[io.log.length - 1]; if (it && last) { it.owner = last.owner; it.stored = !!last.stored; it.__play = true; } }
+  for (const x of [...(mem.itemsNew || []), ...((p.dex && p.dex.items) || [])]) if (x && x.name && !t.list.some((o) => normName(o.name) === normName(x.name))) t.list.push({ id: 'play-' + normName(x.name), type: x.type || '아이템', name: x.name, grade: t.grades.some((g) => g.name === x.grade) ? x.grade : t.grades[0].name, owner: x.owner || '', origin: '', history: [], effect: x.effect || '', desc: x.desc || '', __play: 'new' });
+  return v;
+}
+const dayOfLabel = (w) => { const m = /D\s*\+\s*\d+/i.exec(String(w || '')); return m ? m[0].replace(/\s/g, '').toUpperCase() : String(w || '').trim(); };
+let pwRedraw = null, pwHooks = null; // 플레이 안 위키가 열려 있으면 다시 그리기를 거기로
+// 카드 위 "이 이야기에서 달라진 것" 상자
+function playChgBox(l, onAll) {
+  const pl = l && extOf(l).__play; if (!pl || !pl.list.length) return '';
+  return h('div', { class: 'pw-box' }, h('div', { class: 'pw-box-h' }, h('b', { class: 'grow' }, `✨ 이 이야기에서 달라진 것 · ${pl.list.length}`), onAll && h('button', { class: 'pw-more', onclick: onAll }, '🕰 다 보기')),
+    pl.list.slice(-8).reverse().map((c) => { const k = CHG_KIND[c.kind] || { icon: '•' }; return h('div', { class: 'pw-li' }, h('span', { class: 'pw-ic' }, k.icon),
+      h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? c.what + ' ' : ''), c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
 }
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 // 🎞 장 포스터: 장 요약이 만들어질 때 같이 적어 두는 정보 (그림은 보여 줄 때 이미 그려진 삽화에서 골라요. AI 호출·새 그림 없음)
@@ -6549,6 +6607,42 @@ async function playScreen(p, fresh) {
     const el = root.querySelector(`.m[data-idx="${idx}"]`);
     if (el) { el.scrollIntoView({ block: 'start' }); host.scrollTop = Math.max(0, host.scrollTop - 10); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
   };
+  // 📚 플레이 안 위키: [원본 봇 | 이 이야기 지금] 을 넘겨 보며 카드·티어·도감을 봐요 (보기 전용, 원본은 그대로)
+  let pwOpen = null;
+  const wikiPage = (o = {}) => {
+    if (pwOpen) return;
+    const orig = state.bot, playMU = masteryUses;
+    let mode = o.mode || 'play', tab = o.tab || 'card';
+    const views = { play: playViewBot(b, p), orig: structuredClone(b) };
+    const seg = h('div', { class: 'pw-seg' }), tabs = h('div', { class: 'pw-tabs' }), top = h('div', {}), body = h('div', { class: 'pw-body' });
+    const draw = () => {
+      state.bot = views[mode]; state.viewOnly = true;
+      masteryUses = mode === 'play' ? (who, skill) => mstUses(p.mem, who, skill) : null;
+      seg.replaceChildren(...[['orig', '📘 원본 봇'], ['play', `▶ 이 이야기 지금${p.mem.when ? ' · ' + dayOfLabel(p.mem.when) : ''}`]].map(([k, t]) => h('button', { class: k === mode ? 'on' : '', onclick: () => { mode = k; draw(); } }, t)));
+      tabs.replaceChildren(...[['card', '🗂 카드'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) => h('button', { class: 'chg-chip' + (k === tab ? ' on' : ''), onclick: () => { tab = k; draw(); } }, t)));
+      const lt = chgLatest(p.mem);
+      top.replaceChildren(tab !== 'card' ? '' : mode === 'play'
+        ? (lt.length ? h('div', { class: 'pw-box' }, h('div', { class: 'pw-box-h' }, h('b', { class: 'grow' }, `✨ 이 이야기에서 원본과 달라진 것 · ${lt.length}`), h('button', { class: 'pw-more', onclick: () => chgSheet() }, '🕰 다 보기')),
+            lt.slice(-5).reverse().map((c) => { const k = CHG_KIND[c.kind] || { icon: '•' }; return h('div', { class: 'pw-li' }, h('span', { class: 'pw-ic' }, k.icon), h('div', { class: 'grow' }, h('div', {}, c.kind === 'new' ? `새 ${String(c.what).replace(/^\S+\s/, '')} ` : `${c.who} `, c.kind === 'new' ? h('b', {}, c.who) : '', c.kind !== 'new' && c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.kind !== 'new' && c.from ? ' → ' : '', c.kind === 'new' ? '' : c.to), h('small', {}, [dayOfLabel(c.when), (CHG_KIND[c.kind] || {}).name].filter(Boolean).join(' · ')))); }))
+          : h('p', { class: 'hint' }, '아직 원본과 달라진 게 없어요. 이야기가 진행되면 몸·능력·등급·관계·소속이 바뀐 곳에 "바뀜" 표시가 붙어요.'))
+        : h('p', { class: 'hint' }, '📘 원본 봇 그대로예요. 이 이야기에서 바뀐 건 "▶ 이 이야기 지금"에서 봐요.'));
+      body.replaceChildren(tab === 'tier' ? tierView() : tab === 'items' ? itemsView() : cardView());
+    };
+    const pg = h('div', { class: 'pw-page' },
+      h('div', { class: 'pw-h' }, h('button', { class: 'btn ghost', onclick: () => close() }, '‹ 이야기로'), h('b', { class: 'grow' }, `📚 위키 · ${p.title}`)),
+      h('div', { class: 'pw-scroll' }, seg, tabs, top, body),
+      h('div', { class: 'pw-foot' }, h('button', { class: 'btn', onclick: () => chgSheet() }, '🕰 바뀐 것'), h('button', { class: 'btn primary', onclick: (e) => mergeToBot(p, e.currentTarget, '🧩 원본에 반영') }, '🧩 원본에 반영')));
+    const close = () => {
+      if (!pwOpen) return; pwOpen = null; pwRedraw = null; pwHooks = null;
+      if (state.bot === views.play || state.bot === views.orig) state.bot = orig;
+      state.viewOnly = false; masteryUses = playMU;
+      document.querySelectorAll('.sheet-bg').forEach((x) => x.remove());
+      pg.remove();
+    };
+    pwOpen = { close }; pwRedraw = draw; pwHooks = { chg: (who) => chgSheet({ who }) };
+    document.body.append(pg);
+    draw();
+  };
   // 🕰 이 이야기에서 바뀐 것: 몸·능력·등급·관계… 원본 봇과 달라진 것을 시간순으로 (원본에 반영할지는 🧩에서 골라요)
   const chgPickOf = (c) => ((p.merge || {}).pick || {})[chgKey(c)] || '';
   const CHG_PILL = { '': ['아직', 'p0'], yes: ['반영함', 'p1'], no: ['안 넣기', 'p2'], later: ['나중에', 'p0'] };
@@ -7263,6 +7357,7 @@ ${out.join('\n')}
     const c = sheet('☰ 더보기', h('div', { class: 'menu' },
       h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
       h('div', { class: 'menu-h' }, '기억·기록 보기'),
+      h('button', { onclick: () => { c(); wikiPage(); } }, h('b', {}, '📚 위키 (이 이야기 기준)'), h('small', {}, '인물·몬스터·세력·티어·도감을 이 이야기 지금 상태로 봐요. 원본과 다른 곳엔 바뀜 표시')),
       h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); posterSheet(); } }, h('b', {}, `🎞 장 포스터${(p.mem.posters || []).length ? ` (${p.mem.posters.length})` : ''}`), h('small', {}, '한 장이 끝날 때마다 명장면·제목·날짜로 만든 포스터를 모아 봐요')),
