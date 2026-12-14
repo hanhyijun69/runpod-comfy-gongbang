@@ -10,7 +10,7 @@
 #   AUTO_UPDATE         1 이면 켤 때마다 원본 저장소 최신 버전으로 업데이트 (기본 1)
 #   UPSTREAM_REPO       원본 저장소 (기본 https://github.com/lbh848/comfyui_hooking_server)
 #   UPSTREAM_BRANCH     기본 main
-#   IDLE_STOP_MINUTES   이 시간(분) 동안 접속·GPU 사용이 없으면 Pod 를 스스로 종료 (기본 60, 0=끄기)
+#   IDLE_STOP_MINUTES   이 시간(분) 동안 접속·GPU 사용이 없으면 Pod 를 스스로 종료 (기본 30, 0=끄기)
 #   WARM_CACHE          0 이면 켜질 때 파일 미리 읽기(예열)를 끔 (기본 1)
 #   PUBLIC_KEY          (런팟이 자동 설정) SSH 공개키 — 설정되어 있으면 sshd 를 켠다
 set -uo pipefail
@@ -26,7 +26,7 @@ UPSTREAM_REPO="${UPSTREAM_REPO:-https://github.com/lbh848/comfyui_hooking_server
 UPSTREAM_BRANCH="${UPSTREAM_BRANCH:-main}"
 AUTO_UPDATE="${AUTO_UPDATE:-1}"
 export PROXY_PORT="${PROXY_PORT:-8080}"
-export IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-60}"
+export IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-30}"
 
 mkdir -p "$TOOLS" "$LOG_DIR"
 exec > >(tee -a "$LOG_DIR/start-$(date +%Y%m%d).log") 2>&1

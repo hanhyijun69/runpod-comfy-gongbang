@@ -4,7 +4,7 @@
 #   - 폰/브라우저에서 화면을 연 지 얼마 안 됨 (중계 서버가 /tmp/gongbang_activity 를 갱신)
 #   - GPU 사용률이 10% 이상 (그림 생성, LoRA 학습 등)
 #   - SSH 접속이 열려 있음
-IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-60}"
+IDLE_STOP_MINUTES="${IDLE_STOP_MINUTES:-30}"
 ACTIVITY_FILE=/tmp/gongbang_activity
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 touch "$ACTIVITY_FILE"
