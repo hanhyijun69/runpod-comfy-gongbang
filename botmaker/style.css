@@ -1180,3 +1180,4 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .postthumb b { font-size: 14px; } .postthumb small { color: var(--mut, #888); font-size: 12px; }
 .postwrap { display: flex; justify-content: center; }
 .postbig { width: 100%; max-width: 420px; border-radius: 12px; border: 1px solid var(--line, #8884); display: block; }
+.wk-merge + .wk-merge { margin-top: 10px; }
