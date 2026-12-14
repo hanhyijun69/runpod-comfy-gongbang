@@ -66,10 +66,16 @@ export const LEVELS = [
   { n: '달인', at: 60, adj: 'dramatic, huge, powerful' },
   { n: '정점', at: 100, adj: 'overwhelming, massive, radiant, perfect control' },
 ];
-export const lvIdx = (it) => Math.min(LEVELS.length - 1, Math.max(0, Number(it && it.lv) || 0)); // 도감에 적어 둔 시작 숙련도
+// 도감에 적어 둔 시작 숙련도. 여럿이 함께 익힌 스킬(기본기 등)은 lvBy {이름: 단계}로 사람마다 따로 정해요
+const nmKey = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+export function lvIdx(it, owner) {
+  let v = it && it.lv;
+  if (owner != null && it && it.lvBy && typeof it.lvBy === 'object') { const k = Object.keys(it.lvBy).find((n) => nmKey(n) === nmKey(owner)); if (k != null) v = it.lvBy[k]; }
+  return Math.min(LEVELS.length - 1, Math.max(0, Number(v) || 0));
+}
 // 시작 숙련도 + 이야기에서 쌓은 횟수 → 지금 단계
-export function mastery(it, uses = 0) {
-  const total = LEVELS[lvIdx(it)].at + Math.max(0, uses | 0);
+export function mastery(it, uses = 0, owner) {
+  const total = LEVELS[lvIdx(it, owner)].at + Math.max(0, uses | 0);
   let i = 0;
   while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].at) i++;
   const cur = LEVELS[i], nx = LEVELS[i + 1];
