@@ -2575,7 +2575,8 @@ const BUZZ_RULE = `[세상 반응 카드]
 - 그 시기·장소·기술 수준에 맞는 매체와 말투로 써(현대가 아니면 방, 벽보, 소문, 전보, 길드 게시판 등으로 바꿔서 같은 형식에 담아). 사건 초기에는 혼란·헛소문·부정·음모론·늑장 발표가 섞이고, 시간이 흐르면 그 시대에 자리 잡은 말로 바뀌어. 이야기 속에 아직 없는 용어는 쓰지 마.
 - 세상은 본문의 비밀·속마음·목격자 없는 일을 몰라. 그런 장면이면 빗나간 추측, 단편적인 목격담, 또는 사건과 무관해 보이는 일상 글로 채워. 본문에 없는 새 사실을 확정해서 흘리지 마.
 - 웃긴 글, 화난 글, 무관심한 글, 서로 싸우는 댓글이 섞이면 더 진짜 같아.
-- 이 카드는 독자만 보는 것이고 등장인물은 볼 수 없어. 본문은 카드와 상관없이 평소대로 써.`;
+- 세계 정세도 이야기 날짜를 따라 굴러가: 서너 번에 한 번은 본문 장면과 별개로 다른 곳의 움직임(정부·기관 발표, 다른 지역의 비슷한 사건, 경제·사회·여론의 변화)을 [속보] 한 줄로 넣어. 앞서 나온 소식이 있으면 새로 지어내기보다 후속 보도·정정·여파로 이어 가. 설정과 어긋나지 않게, 본문의 큰 비밀을 앞질러 밝히지 마.
+- 카드 자체는 독자만 봐. 다만 카드에 실린 보도·소문은 그 세계에 실제로 퍼진 것이라 시간이 지나면 인물들도 들었을 수 있어. 본문은 카드와 상관없이 평소대로 써.`;
 const buzzOn = (b) => b.buzz === true;
 const charxOut = (b) => exportCharx(b, { embed: embedExtras(b) });
 
@@ -3162,6 +3163,10 @@ function memLore(mem, recall = '', extra = []) {
   if (mem.now.trim()) out.push({ name: '📌 지금 상황', always: true, order: 900, content: `[지금 상황 — 이야기 기록]\n${mem.now.trim()}` });
   const relNow = Object.values(mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14);
   if (relNow.length) out.push({ name: '💞 지금 관계', always: true, order: 850, content: `[인물 사이의 지금 관계 — 이야기에서 달라진 사이. 이 사이를 어기지 말고 이어 써]\n${relNow.map((r) => { const l = r.hist[r.hist.length - 1] || {}; return `- ${r.a} ↔ ${r.b}: ${r.label}${l.why ? ` (${l.why})` : ''}`; }).join('\n')}` });
+  const bonds = Object.values(mem.bonds || {}).filter((r) => r && (r.like || r.trust)).sort((x, y) => ((y.hist.at(-1) || {}).at || 0) - ((x.hist.at(-1) || {}).at || 0)).slice(0, 16);
+  if (bonds.length) out.push({ name: '💗 마음의 온도', always: true, order: 849, content: `[마음의 온도 — 한 사람이 다른 사람에게 품은 호감·신뢰(−100~100). 말투·거리감·눈길·행동·선택에 은근히 묻어나게 써. 숫자나 "호감도" 같은 말은 본문에 꺼내지 마]\n${bonds.map((r) => `- ${r.a} → ${r.b}: 호감 ${bondWord('like', r.like)}(${r.like}), 신뢰 ${bondWord('trust', r.trust)}(${r.trust})`).join('\n')}` });
+  const evGo = (mem.bondEv || []).filter((e) => e.state === 'go' && BOND_EV[e.kind]);
+  if (evGo.length) out.push({ name: '💞 관계 이벤트', always: true, order: 955, content: `[이번 답에서 열 관계 장면 — 쌓여 온 마음이 문턱을 넘었어. 지금 흐름·장소·인물 성격이 허락하는 선에서 아래 장면을 자연스럽게 열어(갑자기 끼워 넣지 말고, 계기를 만들어 이어지게). 상대의 반응·결과는 미리 정하지 말고, 상대가 {{user}}일 때는 {{user}}의 말·행동·속마음을 대신 쓰지 마]\n${evGo.map((e) => '- ' + BOND_EV[e.kind].cue(e.a, e.b)).join('\n')}` });
   const facts = (mem.facts || []).filter((f) => f && f.text);
   if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl = factPick(facts, 50).sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
     out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- ${factLine(f)}`).join('\n')}` }); }
@@ -3215,6 +3220,64 @@ const msgText = (m, b, user) => `${m.role === 'user' ? user : b.name || '봇'}: 
 // ⚠️ 경고가 뜬 채 다시 쓰지 않은 답 (p.warns: {at, kind, names, why, ok}). ok = 작가가 "의도한 장면"이라고 한 것
 const warnOpen = (p) => (p.warns || []).filter((w) => w && !w.ok);
 const warnSkip = (p) => new Set(warnOpen(p).map((w) => w.at));
+// 📰 속보 틱커: 답마다 붙은 세상 반응 카드에서 [속보]·[뉴스]·[게시판] 줄을 모아 이야기 날짜(D+n)별로 보여 줘요.
+// 따로 저장하지 않고 대화에서 바로 뽑아서, 지우기·되돌리기·갈림길과 늘 맞아요. 날짜는 기록할 때 적어 둔 시점(eventAt·eventWhen)으로 매겨요.
+function newsOf(mem, msgs) {
+  const da = []; { const ea = mem.eventAt || [], ew = mem.eventWhen || []; ea.forEach((at, i) => { const d = dayOf(ew[i]); if (d != null) da.push([at, d]); }); da.sort((x, y) => x[0] - y[0]); }
+  const out = []; let j = 0, day = null;
+  msgs.forEach((m, idx) => {
+    while (j < da.length && da[j][0] <= idx) day = da[j++][1];
+    if (m.role !== 'char' || !/<gb-buzz>/.test(m.data || '')) return;
+    const block = (String(m.data).match(BUZZ_RE) || []).join('\n').replace(/<\/?gb-buzz>/g, '');
+    for (const ln of block.split('\n')) {
+      const mm = ln.trim().match(/^\[(뉴스|속보|게시판)\]\s*(.+)$/); if (!mm) continue;
+      const f = mm[2].split('|').map((t) => t.trim());
+      const o = mm[1] === '뉴스' ? { src: f[0], title: f[2] || f[1] || '', lead: f[3] || '' } : mm[1] === '속보' ? { src: f.length > 1 ? f[0] : '', title: f.length > 1 ? f[1] : f[0] } : { src: f[0], title: f[1] || '', hot: f[2] || '' };
+      if (o.title) out.push({ idx, day, kind: mm[1], ...o });
+    }
+  });
+  return out;
+}
+const newsDay = (d) => (d == null ? '초반' : 'D+' + d);
+// 다음 장면에 넣을 "세간에 퍼진 소식" (최근 것 위주, 게시판은 조금만)
+function newsLore(mem, msgs) {
+  const all = newsOf(mem, msgs); if (!all.length) return [];
+  const hard = all.filter((x) => x.kind !== '게시판').slice(-8), board = all.filter((x) => x.kind === '게시판').slice(-2);
+  const pick = [...hard, ...board].sort((x, y) => x.idx - y.idx);
+  return [{ name: '📰 세간에 퍼진 소식', always: true, order: 840, content: `[세간에 퍼진 소식 — 이 세계에 이미 보도되거나 소문으로 퍼진 일(오래된 것부터). 시간이 지났다면 인물들도 들었을 수 있어. 장면이 맞을 때만 TV·휴대폰·라디오·벽보·수군거림·손님 잡담 같은 배경이나 대화 속 "소문·세간 반응"으로 자연스럽게 비춰(매번 넣지 말고, 보도는 보도일 뿐 사실과 다를 수 있어). 다음 세상 반응 카드는 이 흐름을 이어 받아 후속 보도·정정·여론 변화로 써]\n${pick.map((x) => `- ${newsDay(x.day)} [${x.kind}] ${x.src ? x.src + ': ' : ''}${x.title}${x.lead ? ' — ' + clip(x.lead, 60) : ''}`).join('\n')}` }];
+}
+// 💗 마음(호감·신뢰): 한 사람(a)이 다른 사람(b)에게 품은 마음을 −100~100으로 쌓아요. 기록할 때 조금씩 오르내리고, 문턱을 넘으면 관계 이벤트가 열려요.
+// mem.bonds["a>b"] = { a, b, like, trust, low, hist:[{at, when, dl, dt, l, t, why}] } · mem.bondEv = [{ id, kind, a, b, at, when, state:'new'|'go'|'used'|'skip' }]
+const BOND_WORD = { like: [[80, '사랑'], [55, '깊은 호감'], [25, '호감'], [-24, '보통'], [-54, '반감'], [-101, '증오']], trust: [[80, '목숨을 맡김'], [55, '굳은 믿음'], [25, '믿음'], [-24, '보통'], [-54, '의심'], [-101, '불신']] };
+const bondWord = (k, v) => (BOND_WORD[k].find(([t]) => v >= t) || [0, ''])[1];
+const jo = (w, a, b) => { const c = String(w || '').trim().slice(-1).charCodeAt(0); return w + (c >= 0xac00 && c <= 0xd7a3 ? ((c - 0xac00) % 28 ? a : b) : `${a}(${b})`); };
+const BOND_EV = {
+  confess: { icon: '💗', name: '고백', test: (o, n) => o.like < 60 && n.like >= 60, what: (a, b) => `${a}의 마음이 ${b}에게 고백하고 싶을 만큼 깊어졌어요`, cue: (a, b) => `${jo(a, '이', '가')} ${b}에게 마음을 털어놓는(고백하는) 장면, 또는 고백하려다 망설이는 순간` },
+  ally: { icon: '🤝', name: '동맹', test: (o, n) => o.trust < 60 && n.trust >= 60, what: (a, b) => `${jo(a, '이', '가')} ${jo(b, '을', '를')} 등을 맡길 만큼 믿게 됐어요`, cue: (a, b) => `${jo(a, '이', '가')} ${b}에게 손을 내밀어 동맹·약속·맹세를 청하거나, 둘이 서로 등을 맡기는 장면` },
+  break: { icon: '💔', name: '결별', test: (o, n) => o.like > -50 && n.like <= -50, what: (a, b) => `${a}의 마음이 ${b}에게서 완전히 돌아섰어요`, cue: (a, b) => `${jo(a, '이', '가')} ${b}에게 절교·결별을 말하거나 차갑게 등을 돌리는 장면` },
+  betray: { icon: '🗡', name: '배신', test: (o, n) => o.trust > -50 && n.trust <= -50, what: (a, b) => `${jo(a, '이', '가')} ${jo(b, '을', '를')} 더는 믿지 않아요`, cue: (a, b) => `${jo(a, '이', '가')} ${jo(b, '을', '를')} 정면으로 의심해 따지거나, 몰래 등을 돌릴(배신할) 마음을 굳히는 장면` },
+  reconcile: { icon: '🕊', name: '화해', test: (o, n, r) => (r.low || 0) <= -40 && o.like < 0 && n.like >= 0, what: (a, b) => `${jo(a, '이', '가')} ${b}에게 품었던 앙금이 풀려 가요`, cue: (a, b) => `${jo(a, '이', '가')} ${b}에게 먼저 사과하거나 화해의 손을 내미는 장면` },
+};
+function bondApply(mem, list, to, when, canon) {
+  mem.bonds ||= {}; mem.bondEv ||= [];
+  const moved = [];
+  for (const x of Array.isArray(list) ? list : []) {
+    const a = canon(x && x.a), bb = canon(x && x.b);
+    const cl = (v) => Math.max(-20, Math.min(20, Math.round(Number(v) || 0)));
+    const dl = cl(x && x.like), dt = cl(x && x.trust);
+    if (!a || !bb || a === bb || (!dl && !dt)) continue;
+    const r = (mem.bonds[a + '>' + bb] ||= { a, b: bb, like: 0, trust: 0, low: 0, hist: [] });
+    const o = { like: r.like, trust: r.trust };
+    r.like = Math.max(-100, Math.min(100, r.like + dl)); r.trust = Math.max(-100, Math.min(100, r.trust + dt)); r.low = Math.min(r.low || 0, r.like);
+    r.hist.push({ at: to, when: when || mem.when || '', dl, dt, l: r.like, t: r.trust, why: String((x && x.why) || '').trim().slice(0, 60) });
+    if (r.hist.length > 40) r.hist.splice(0, r.hist.length - 40);
+    moved.push({ a, b: bb, dl, dt });
+    for (const [k, ev] of Object.entries(BOND_EV)) if (ev.test(o, r, r)) mem.bondEv.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: k, a, b: bb, at: to, when: when || mem.when || '', state: 'new' });
+  }
+  if (mem.bondEv.length > 60) mem.bondEv.splice(0, mem.bondEv.length - 60);
+  return moved;
+}
+const bondSign = (v) => (v > 0 ? '+' + v : String(v));
 // 메시지 [from, to)를 기록해요 (참고용 앞 대화 4개 포함)
 async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   const mem = p.mem;
@@ -3237,6 +3300,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => low.includes(n.toLowerCase())).slice(0, 10); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써):\n${cs.map(([n, c]) => `- ${n}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}`).join('\n')}` : ''; })(),
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
+    Object.keys(mem.bonds || {}).length && (() => { const bs = Object.values(mem.bonds).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).slice(-16); return bs.length ? `마음의 온도(지금 값, −100~100 · a의 마음 → b · 이번 대화로 움직인 만큼만 bond에 변화량으로 적어):\n${bs.map((r) => `- ${r.a} → ${r.b}: 호감 ${r.like}(${bondWord('like', r.like)}), 신뢰 ${r.trust}(${bondWord('trust', r.trust)})`).join('\n')}` : ''; })(),
     (mem.facts || []).length && `확정된 사실(번호 · 이미 적힌 것이니 facts에 다시 적지 마. 이번 대화에서 끝났거나 뒤집힌 것은 factsDone에 번호로):\n${factPick(mem.facts, 60).sort((x, y) => mem.facts.indexOf(x) - mem.facts.indexOf(y)).map((f) => `${mem.facts.indexOf(f) + 1}. ${factLine(f)}`).join('\n')}`,
     (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadPick(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40).join('\n')}`,
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
@@ -3340,6 +3404,9 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
   }
   // 💞 관계 변화: 두 사람 사이가 달라졌을 때만 한 칸씩 쌓아요 (지금 관계 + 달라진 까닭 + 언제)
   mem.rels ||= {};
+  const canonP = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
+  // 💗 마음(호감·신뢰) 오르내림 + 문턱을 넘으면 관계 이벤트
+  p.bondMoved = [...(p.bondMoved || []), ...bondApply(mem, j.bond, to, when, canonP)];
   for (const r of Array.isArray(j.rels) ? j.rels : []) {
     const canon = (v) => { const n = String(v || '').trim(); if (!n) return ''; if (n === user || n === '{{user}}') return user; if (n === '{{char}}') return b.name || n; const lo = b.lore.find((l) => kindOf(l) === 'person' && (l.name === n || (l.keys || []).includes(n))); const wk = mem.wiki.find((y) => y.kind === 'person' && (y.name === n || (y.keys || []).includes(n))); return ((lo && lo.name) || (wk && wk.name) || n).slice(0, 40); };
     const [ra, rb] = [canon(r && r.a), canon(r && r.b)].sort();
@@ -3976,6 +4043,53 @@ async function playScreen(p, fresh) {
       recent.length ? line('근황: ' + recent.map(([nm, c]) => `${nm}(${[c.where, c.state].filter(Boolean).join(', ') || '?'})`).join(' · ')) : '',
       rels.length ? line('사이: ' + rels.map((r) => `${r.a}↔${r.b} ${r.label}`).join(' · ')) : ''));
   };
+  // ---------- 📰 속보 틱커 (맨 위 한 줄, 6초마다 넘어가요) · 💞 관계 이벤트 카드 ----------
+  const newsEl = h('button', { class: 'pp-news', hidden: true, title: '눌러서 세계 소식 모아 보기', onclick: () => newsSheet() });
+  let newsCache = { k: '', list: [] }, newsI = 0, newsTimer = 0;
+  const msgsSafe = () => { try { return E.messages(); } catch { return null; } }; // 답 쓰는 동안엔 엔진이 대화를 잠깐 떼어 둬서 못 읽을 때가 있어요
+  const newsList = () => { const ms = msgsSafe(); if (!ms) return newsCache.list; const lm = ms[ms.length - 1]; const k = `${ms.length}:${lm ? String(lm.data || '').length : 0}:${(p.mem.eventAt || []).length}`; if (k !== newsCache.k) newsCache = { k, list: newsOf(p.mem, ms) }; return newsCache.list; };
+  const chipCls = (x) => 'pn-chip' + (x.kind === '속보' ? ' pn-hot' : x.kind === '게시판' ? ' pn-board' : '');
+  const newsPaint = () => {
+    const list = buzzOn(b) ? newsList() : [];
+    if (!list.length) { newsEl.hidden = true; return; }
+    newsEl.hidden = false;
+    const recent = list.slice(-8).reverse();
+    newsI %= recent.length; const x = recent[newsI];
+    newsEl.replaceChildren(h('span', { class: chipCls(x) }, x.kind), h('span', { class: 'pn-day' }, newsDay(x.day)), h('span', { class: 'pn-text' }, (x.src ? x.src + ' · ' : '') + x.title), h('span', { class: 'pn-more' }, `소식 ${list.length} ›`));
+  };
+  const newsTick = () => { clearInterval(newsTimer); newsTimer = setInterval(() => { if (!newsEl.isConnected) return clearInterval(newsTimer); newsI++; newsPaint(); }, 6000); };
+  const newsSheet = () => {
+    const list = newsList();
+    const groups = new Map(); for (const x of [...list].reverse()) { const k = newsDay(x.day); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+    let c = () => {};
+    c = sheet('📰 세계 소식',
+      h('p', { class: 'hint' }, list.length ? '이야기 날짜별로 쌓인 속보·뉴스·게시판 소식이에요. 위가 최근이에요. 누르면 전문을 열어요. 최근 소식은 다음 장면에서도 소문·세간 반응으로 이어져요.' : '아직 쌓인 소식이 없어요. 답 아래에 붙는 📡 세상 반응 카드의 속보·뉴스·게시판이 여기에 날짜별로 모여요.'),
+      !buzzOn(b) ? h('p', { class: 'hint' }, '지금은 세상 반응이 꺼져 있어요. ☰ 더보기 → ⚙ 설정에서 켜면 다시 쌓여요.') : '',
+      [...groups].map(([d, xs]) => h('div', { class: 'pn-group' }, h('div', { class: 'pn-gday' }, d === '초반' ? '이야기 초반' : d),
+        xs.map((x) => h('button', { class: 'pn-row', onclick: () => { c(); openBuzz(x.idx, x.kind, x.title); } }, h('span', { class: chipCls(x) }, x.kind),
+          h('span', { class: 'grow' }, h('b', {}, x.title), h('small', {}, [x.src, x.lead && clip(x.lead, 70), x.hot].filter(Boolean).join(' · '))))))));
+  };
+  const bondEl = h('div', { class: 'pp-bond' });
+  const bondShow = () => {
+    const ms = msgsSafe(); if (!ms) return;
+    const n = ms.length;
+    const evs = (p.mem.bondEv || []).filter((e) => (e.state === 'new' || e.state === 'go') && BOND_EV[e.kind] && (e.state === 'go' || (e.at || 0) >= n - 40));
+    { const go = evs.filter((e) => e.state === 'go'), nw = evs.filter((e) => e.state === 'new').slice(-1); evs.length = 0; evs.push(...go, ...nw); } // 화면을 덜 가리게: 기다리는 것 + 새 카드 하나만
+    bondEl.replaceChildren(...evs.map((e) => { const ev = BOND_EV[e.kind]; if (e.state === 'go') return h('div', { class: 'pb-card pb-go ' + e.kind }, h('div', { class: 'pb-acts', style: { marginTop: 0 } }, h('span', { class: 'grow pb-wait' }, `${ev.icon} ⏳ 다음 답에서 열려요 · ${ev.name}: ${e.a} → ${e.b}`), h('button', { class: 'btn small', onclick: () => setEv(e, 'new') }, '취소')));
+      return h('div', { class: 'pb-card ' + e.kind },
+      h('div', { class: 'pb-top' }, h('span', { class: 'pb-ic' }, ev.icon), h('div', { class: 'grow' }, h('b', {}, `관계 이벤트 · ${ev.name}`), h('div', {}, ev.what(e.a, e.b)))),
+      e.state === 'go'
+        ? h('div', { class: 'pb-acts' }, h('span', { class: 'grow pb-wait' }, '⏳ 다음 답에서 이 장면이 열려요'), h('button', { class: 'btn small', onclick: () => setEv(e, 'new') }, '취소'))
+        : h('div', { class: 'pb-acts' }, h('button', { class: 'btn small primary', onclick: () => setEv(e, 'go') }, '▶ 다음 장면에서 열기'), h('button', { class: 'btn small', onclick: () => setEv(e, 'skip') }, '넘기기'), h('button', { class: 'btn small', onclick: () => relSheet(e.a) }, '💞 마음 보기'))); }));
+  };
+  const setEv = async (e, st) => { e.state = st; bondShow(); applyMem(); await playSave(p); if (st === 'go') toast(`${BOND_EV[e.kind].icon} 다음 답에서 열려요. 그냥 보내거나, 하고 싶은 말을 써서 보내세요`, 4500); };
+  const bondAfterRecord = () => {
+    const mode = p.opts.bondEv || 'ask';
+    for (const e of p.mem.bondEv || []) if (e.state === 'new' && !e.seen) { e.seen = 1; if (mode === 'auto') e.state = 'go'; else if (mode === 'off') e.state = 'skip'; }
+    const mv = (p.bondMoved || []).filter((x) => Math.abs(x.dl) >= 5 || Math.abs(x.dt) >= 5); p.bondMoved = [];
+    if (mv.length && p.opts.bondToast !== false) toast(mv.slice(0, 3).map((x) => `${x.a} → ${x.b}${x.dl ? ' 💗' + bondSign(x.dl) : ''}${x.dt ? ' 🤝' + bondSign(x.dt) : ''}`).join(' · '), 4500);
+    bondShow(); applyMem();
+  };
   const usageShort = () => { const u = p.usage; const n = u ? u.main + u.side + u.light : 0; return n ? `🔢 AI ${n}회` : ''; };
   const usageLines = () => { const u = p.usage || { main: 0, side: 0, light: 0, today: {} }; const t = u.today || {}; const row = (nm, k, tip) => h('div', { class: 'row', style: { gap: '8px', padding: '3px 0' } }, h('span', { class: 'grow' }, nm, h('span', { class: 'hint' }, ' ' + tip)), h('b', {}, `${u[k] || 0}회`), h('span', { class: 'hint' }, `오늘 ${t[k] || 0}`));
     return h('div', { style: { margin: '6px 0 10px', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--line, #8884)' } }, h('b', {}, '🔢 이 이야기에서 AI를 부른 횟수'),
@@ -3986,7 +4100,7 @@ async function playScreen(p, fresh) {
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
       p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
-    side();
+    side(); newsPaint(); bondShow();
   };
   // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
   const sideEl = h('aside', { class: 'pp-side' });
@@ -4195,6 +4309,7 @@ async function playScreen(p, fresh) {
         }
         await itemsToBot();
         agesAfterRecord();
+        bondAfterRecord();
         plog(`📖 기록 끝 · ${Math.round((Date.now() - rt0) / 1000)}초 · 인물·장소 ${p.mem.wiki.length} · 사건 ${p.mem.events.length}`);
       } catch (e) { plog('📖 기록 실패: ' + (e.message || e), 'error'); if (!e.stopped) toast('📖 기록을 못 했어요: ' + (e.message || e) + ' (다음에 다시 해요)', 6000); }
       finally { recording--; status(); if (mapOpen) mapOpen.refresh(); }
@@ -5090,7 +5205,8 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : ''))])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...(buzzOn(b) ? newsLore(p.mem, msgs) : [])])); }
+    const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
@@ -5103,6 +5219,7 @@ async function playScreen(p, fresh) {
     { const mm1 = E.messages(); const li = mm1.length - 1; // 다시 쓴 답은 앞의 답들과 함께 두고 ‹ › 로 고를 수 있어요
       if (p.alts && p.alts.at === li && mm1[li] && mm1[li].role === 'char' && !failed) { p.alts.list.push(String(mm1[li].data || '')); if (p.alts.list.length > 8) p.alts.list.shift(); p.alts.cur = p.alts.list.length - 1; }
       else if (p.alts && (p.alts.at !== li || !mm1[li] || mm1[li].role !== 'char')) { if (p.alts.at === li + 1 && p.alts.list.length && failed) { const s0 = E.snapshot(); s0.message.push(p.alts.keep); E.restore(s0); p.alts.cur = p.alts.list.length - 1; } else p.alts = null; } }
+    if (!failed) { const li2 = E.messages().length - 1; for (const e of goNow) if (e.state === 'go') { e.state = 'used'; e.usedAt = li2; } bondShow(); }
     applyMem(); // 이번 턴에만 넣은 옛 기억은 빼고 저장
     await persist();
     busyNow = false; send.disabled = false;
@@ -5225,6 +5342,8 @@ async function playScreen(p, fresh) {
     for (const [k, s] of Object.entries(mem.sites || {})) if ((s.first || s.at || 0) > n) delete mem.sites[k];
     for (const t of Object.values(mem.trail || {})) while (t.length && (t[t.length - 1].at || 0) > n) t.pop();
     for (const [k, r] of Object.entries(mem.rels || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l || !r.hist.some((x) => x.at > 0)) delete mem.rels[k]; else { r.label = l.label; r.at = l.at; } }
+    for (const [k, r] of Object.entries(mem.bonds || {})) { r.hist = (r.hist || []).filter((x) => (x.at || 0) <= n); const l = r.hist[r.hist.length - 1]; if (!l) delete mem.bonds[k]; else { r.like = l.l; r.trust = l.t; r.low = Math.min(0, ...r.hist.map((x) => x.l)); } }
+    if (mem.bondEv) mem.bondEv = mem.bondEv.filter((e) => (e.at || 0) <= n).map((e) => (e.state === 'used' && (e.usedAt || 0) >= n ? { ...e, state: 'new', usedAt: 0 } : e));
     for (const [k, io] of Object.entries(mem.itemOwn || {})) { io.log = (io.log || []).filter((x) => (x.at || 0) <= n); if (!io.log.length) delete mem.itemOwn[k]; }
     for (const [k, e] of Object.entries(mem.mastery || {})) { e.log = (e.log || []).filter((x) => (x.at || 0) <= n); if (!e.log.length) delete mem.mastery[k]; }
     mem.itemMoves = (mem.itemMoves || []).filter((x) => (x.at || 0) <= n);
@@ -5465,7 +5584,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-menu', title: '읽기 모양 (글자 크기·간격·말풍선)', style: { fontSize: '16px', fontWeight: '700' }, onclick: () => sheet('📖 읽기 모양', readControls(() => draw())) }, 'Aa'),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
-    skyEl, info, recapEl, host,
+    skyEl, info, newsEl, recapEl, bondEl, host,
     h('div', { class: 'pp-foot' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
@@ -5481,12 +5600,13 @@ async function playScreen(p, fresh) {
   document.body.append(page);
   document.body.classList.add('inplay');
   fxUpdate();
+  newsTick(); bondShow();
   let view = null; // 펼쳐 본 기사·게시글 화면
   const closeMe = (fromPop) => {
     if (!page.isConnected) return;
     page.remove(); if (view) { view.remove(); view = null; }
     if (mapOpen) mapOpen.close();
-    clearInterval(ticker);
+    clearInterval(ticker); clearInterval(newsTimer);
     if (!document.querySelector('.playpage')) document.body.classList.remove('inplay');
     playBack.leave(onPop, fromPop);
   };
@@ -5817,14 +5937,32 @@ async function playScreen(p, fresh) {
   // ---------- 💞 관계 변화: 두 사람 사이가 언제, 왜, 어떻게 달라졌는지 한눈에 ----------
   const relSheet = (who = '') => {
     const all = Object.values(p.mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0));
-    const people = [...new Set(all.flatMap((r) => [r.a, r.b]))];
+    const bondAll = Object.values(p.mem.bonds || {}).filter((r) => r && (r.like || r.trust)).sort((x, y) => ((y.hist.at(-1) || {}).at || 0) - ((x.hist.at(-1) || {}).at || 0));
+    const people = [...new Set([...bondAll, ...all].flatMap((r) => [r.a, r.b]))];
+    const bondList = who ? bondAll.filter((r) => r.a === who || r.b === who) : bondAll.slice(0, 12);
+    const bar = (k, v) => h('div', { class: 'pb-bar' }, h('span', { class: 'pb-lab' }, k === 'like' ? '💗 호감' : '🤝 신뢰'),
+      h('span', { class: 'pb-track' }, h('span', { class: 'pb-mid' }), h('span', { class: 'pb-fill ' + (v < 0 ? 'neg' : k), style: { left: (v < 0 ? 50 + v / 2 : 50) + '%', width: Math.abs(v) / 2 + '%' } })),
+      h('span', { class: 'pb-val' }, h('b', {}, bondWord(k, v)), ' ' + bondSign(v)));
+    const evPast = (p.mem.bondEv || []).filter((e) => BOND_EV[e.kind] && (!who || e.a === who || e.b === who)).slice(-8).reverse();
+    const modeSel = h('select', { style: { width: 'auto' }, onchange: async (e) => { p.opts.bondEv = e.target.value; await playSave(p); toast('바꿨어요'); } },
+      [['ask', '카드로 물어보고 열기'], ['auto', '물어보지 않고 저절로 열기'], ['off', '열지 않기 (수치만 쌓기)']].map(([v, t]) => h('option', { value: v, selected: (p.opts.bondEv || 'ask') === v }, t)));
+    const bondBox = h('div', { class: 'pb-box' },
+      h('h3', { style: { margin: '0 0 4px' } }, '💗 마음의 온도'),
+      h('p', { class: 'hint', style: { margin: '0 0 8px' } }, bondAll.length ? '한 사람이 상대에게 품은 호감·신뢰예요(화살표 방향). 대화·사건에 따라 기록할 때 조금씩 오르내리고, 문턱을 넘으면 고백·동맹·결별·배신·화해 장면이 열려요. Claude도 이 온도에 맞춰 말투와 행동을 써요.' : '아직 움직인 마음이 없어요. 두 번 주고받을 때마다 기록하면서 호감·신뢰가 쌓여요.'),
+      bondList.map((r) => { const l = r.hist.at(-1) || {}; return h('div', { class: 'pb-pair' }, h('div', { class: 'pb-who' }, h('b', {}, `${r.a} → ${r.b}`)), bar('like', r.like), bar('trust', r.trust),
+        l.why ? h('div', { class: 'hint', style: { margin: '2px 0 0' } }, `최근: ${l.why}${l.dl ? ` (💗${bondSign(l.dl)})` : ''}${l.dt ? ` (🤝${bondSign(l.dt)})` : ''}${l.when ? ' · ' + cw(l.when) : ''}`) : ''); }),
+      evPast.length ? h('details', { style: { marginTop: '8px' } }, h('summary', {}, `열린 관계 이벤트 ${evPast.length}개`), evPast.map((e) => h('div', { class: 'hint', style: { margin: '3px 0' } }, `${BOND_EV[e.kind].icon} ${BOND_EV[e.kind].name} · ${BOND_EV[e.kind].what(e.a, e.b)}${e.when ? ' · ' + cw(e.when) : ''} — ${{ new: '기다리는 중', go: '다음 답에서', used: '장면으로 열림', skip: '넘김' }[e.state] || ''}`))) : '',
+      h('label', { class: 'row', style: { alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } }, h('span', {}, '관계 이벤트'), modeSel),
+      h('label', { class: 'chk', style: { margin: '6px 0 0' } }, h('input', { type: 'checkbox', checked: p.opts.bondToast !== false, onchange: async (e) => { p.opts.bondToast = e.target.checked; await playSave(p); } }), ' 마음이 크게 움직이면 잠깐 알려 주기'));
     const list = who ? all.filter((r) => r.a === who || r.b === who) : all;
     const inBot = new Set(castOf(b));
     const can = all.filter((r) => inBot.has(r.a) && inBot.has(r.b) && !relsOf(b).some((o) => ((o.a === r.a && o.b === r.b) || (o.a === r.b && o.b === r.a)) && o.label === r.label));
     let c = () => {};
-    c = sheet('💞 관계 변화',
-      h('p', { class: 'hint' }, all.length ? '이야기가 진행되면서 달라진 사이예요. 위가 지금이고, 아래로 갈수록 예전이에요. Claude도 이 "지금 관계"를 알고 이어 써요.' : '아직 달라진 사이가 없어요. 이야기에서 두 사람 사이가 달라지면(처음 만남, 믿음, 다툼, 화해 같은 일) 여기에 알아서 쌓여요.'),
+    c = sheet('💞 관계·마음',
       people.length > 2 ? h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginBottom: '8px' } }, [['', '모두'], ...people.map((n) => [n, n])].map(([v, t]) => h('button', { class: 'btn small' + (who === v ? ' primary' : ''), onclick: () => { c(); relSheet(v); } }, t))) : '',
+      bondBox,
+      h('h3', { style: { margin: '14px 0 4px' } }, '🔁 관계 변화'),
+      h('p', { class: 'hint' }, all.length ? '이야기가 진행되면서 달라진 사이예요. 위가 지금이고, 아래로 갈수록 예전이에요. Claude도 이 "지금 관계"를 알고 이어 써요.' : '아직 달라진 사이가 없어요. 이야기에서 두 사람 사이가 달라지면(처음 만남, 믿음, 다툼, 화해 같은 일) 여기에 알아서 쌓여요.'),
       list.map((r) => h('div', { class: 'diff', 'data-rel': r.a + '|' + r.b },
         h('div', { class: 'row', style: { alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } }, h('b', {}, `${r.a} ↔ ${r.b}`), h('span', { style: { fontWeight: 700, whiteSpace: 'nowrap', padding: '1px 8px', borderRadius: '999px', background: 'var(--accent, #7c5cff)', color: '#fff', fontSize: '.85em' } }, r.label)),
         [...r.hist].reverse().map((x, i) => h('div', { class: 'hint', style: { margin: '4px 0 0', paddingLeft: '10px', borderLeft: '2px solid ' + (i ? 'var(--line, #8884)' : 'var(--accent, #7c5cff)') } },
@@ -6202,7 +6340,8 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
       h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
-      h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계 변화'), h('small', {}, '두 사람 사이가 언제, 왜, 어떻게 달라졌는지 봐요')),
+      h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계·마음'), h('small', {}, '호감·신뢰 온도, 고백·동맹 같은 관계 이벤트, 사이가 달라진 기록')),
+      h('button', { onclick: () => { c(); newsSheet(); } }, h('b', {}, '📰 세계 소식'), h('small', {}, '이야기 날짜별로 쌓인 속보·뉴스·게시판을 모아 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
       h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
       h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
