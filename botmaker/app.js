@@ -5105,13 +5105,22 @@ async function playScreen(p, fresh) {
     if (/\b(1girl|1boy|2girls|2boys|girl|boy|man|woman|child|people|2people|3people)\b/.test(t)) out.push('upside down, bent over, head down, headstand, ass focus, butt focus, legs focus, upskirt, panties, crotch focus, body part focus');
     return out.join(', ');
   };
-  const PERSON_TAG = /\b(soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
+  const PERSON_TAG = /\b(\d+(girls?|boys?|men|women|people|persons?|others?)|workers?|staff|employees?|rescuers?|soldiers?|crowd|people|persons?|man|men|woman|women|boys?|girls?|1other|figures?|villagers?|onlookers?|citizens?|students?|police|officers?|children|child|kids?|elderly|old man)\b/i;
   // 서술 문장 정리: 영어 문장만, 너무 길면 자르고, 뒤집힘·꺾임 같은 나쁜 자세 말은 걸러요 (실험 기능)
   const cleanProse = (t) => String(t || '').replace(/[\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((x) => x && /[A-Za-z]{3}/.test(x) && !/upside[- ]?down|bent over|head ?first|headstand/i.test(x)).slice(0, 5).join(' ').slice(0, 600);
   const repairShot = (sh, plainScene, cast) => {
     const hasOthers = Array.isArray(sh.others) && sh.others.length;
     const nm = String(sh.who || '').trim();
-    const thing = String(sh.subject || '') === 'thing';
+    let thing = String(sh.subject || '') === 'thing';
+    // 🐈 동물이 core의 주인공인데 중심 인물이 core 문장에 없으면(가까운 목록 인물이 끼어든 사고) 인물을 빼고 동물을 가운데에
+    const ANIMAL_KO = /(고양이|냥이|길냥|강아지|멍멍|까마귀|비둘기|앵무|토끼|여우|다람쥐)/;
+    const coreTxt = String(sh.core || '');
+    let animalCore = false;
+    if (ANIMAL_KO.test(coreTxt) && !hasOthers) {
+      const wc = cast.find((c) => c.name === nm);
+      const named = wc && [wc.name, ...(/^[가-힣]{3}$/.test(wc.name) ? [wc.name.slice(1)] : []), ...(wc.keys || [])].filter(Boolean).some((k) => coreTxt.includes(k));
+      if (!named) { animalCore = true; thing = true; sh.who = ''; sh.appearance = ''; sh.outfit = ''; sh.form = ''; sh.held = null; }
+    }
     // 인물이 핵심인데 who가 비었으면, 글에 먼저 나오는 목록 인물을 중심으로
     if (!nm && !thing && !hasOthers) {
       const hits = cast.map((c) => ({ c, i: Math.min(...[c.name, ...(/^[가-힣]{3}$/.test(c.name) ? [c.name.slice(1)] : []), ...(c.keys || [])].filter(Boolean).map((k) => { const at = plainScene.toLowerCase().indexOf(String(k).toLowerCase()); return at < 0 ? 1e9 : at; })) })).filter((y) => y.i < 1e9).sort((a, b2) => a.i - b2.i);
@@ -5123,7 +5132,8 @@ async function playScreen(p, fresh) {
       sh.scene = String(sh.scene || '').split(',').map((t) => t.trim()).filter(Boolean).filter(keep).join(', ');
       sh.focus = String(sh.focus || '').split(',').map((t) => t.trim()).filter(Boolean).filter(keep).join(', ');
       sh.scene = 'no humans, ' + sh.scene.replace(/\b(solo|1girl|1boy|2boys|2girls)\b,?\s*/g, '');
-      sh.negative = [sh.negative, '1girl, 1boy, person, face, solo focus, 6+boys'].filter(Boolean).join(', ');
+      sh.negative = [sh.negative, animalCore ? '1girl, 1boy, person, human, solo focus, 6+boys, girl in cage, person in cage' : '1girl, 1boy, person, face, solo focus, 6+boys'].filter(Boolean).join(', ');
+      if (animalCore && !/animal focus/.test(sh.scene)) sh.scene = 'animal focus, ' + sh.scene;
       sh.noHumans = true;
     }
     // 발밑·바닥이 핵심인데 상체·가까이 구도면 발밑이 잘려요 → 전신·위에서 내려다보기로 바꿔요
