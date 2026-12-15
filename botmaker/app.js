@@ -4762,6 +4762,20 @@ const AUTO_TAIL = /\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/;
 const loreBody = (l) => String((l && l.content) || '').replace(AUTO_TAIL, '').trim();
 const loreSig = (l) => sigStr(JSON.stringify([l.name, l.keys, loreBody(l), l.enabled, l.constant, l.order])); // [관계·자동] 같은 자동 칸은 빼고 지문을 내요
 const loreSigFull = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.enabled, l.constant, l.order])); // 1단계 때 만든 예전 지문과도 맞춰 봐요
+// 원본에서 (이야기 시작 뒤) 이미 있던 카드를 고친 것 → 이야기 봇으로 가져올 후보. 이야기 봇에서도 고쳤으면 conflict
+function introEdits(sb, ob, seen) {
+  const base = (sb.story && sb.story.base) || {}; const out = [];
+  for (const o of ob.lore) {
+    if (groupIdOf(o) || !String(o.name || '').trim() || !Object.prototype.hasOwnProperty.call(base, o.id)) continue;
+    const sig = loreSig(o);
+    if (base[o.id] === sig || base[o.id] === loreSigFull(o)) continue; // 원본은 그대로
+    if (seen && seen[o.id] === sig) continue; // 이미 물어봤어요
+    const l = sb.lore.find((x) => x.id === o.id); if (!l) continue;
+    if (loreBody(l) === loreBody(o)) continue; // 이미 같아요
+    out.push({ o, l, conflict: base[o.id] !== loreSig(l) && base[o.id] !== loreSigFull(l) });
+  }
+  return out;
+}
 // 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 보낼 후보 (원본이 이야기 시작 뒤 같은 카드를 또 고쳤으면 conflict)
 function handRows(sb, ob) {
   const st = sb && sb.story; if (!st || !ob) return [];
@@ -5182,11 +5196,25 @@ async function playScreen(p, fresh) {
     const fresh0 = introLoreList(ob).filter((l) => !seen.has(l.id));
     const news = fresh0.filter((l) => !known.has(normName(l.name)));
     if (fresh0.length !== news.length) { p.loreSeen = [...seen, ...fresh0.filter((l) => !news.includes(l)).map((l) => l.id)]; persist(); } // 이미 이야기에 나온 이름은 조용히 '안다'로
-    if (!news.length) { introEl.replaceChildren(); return; }
     const toStory = !!b.story && ob !== b; // 📖 이야기 봇이면 고른 카드를 이야기 봇에 실제로 복사해요 (안 고른 건 이 이야기엔 없는 걸로)
+    const edits = toStory ? introEdits(b, ob, p.editSeen) : []; // 원본에서 이미 있던 카드를 고친 것
+    if (!news.length && !edits.length) { introEl.replaceChildren(); return; }
+    const epicks = new Map(edits.map((e) => [e.o.id, !e.conflict]));
     const picks = new Map(news.map((l) => [l.id, toStory || ['person', 'monster'].includes(kindOf(l))]));
     const done = async (bring) => {
       const ch = news.filter((l) => bring && picks.get(l.id));
+      if (edits.length) { // ✏️ 원본에서 고친 카드: 고른 건 이야기 봇 카드에 덮고, 안 고른 건 이번 고침은 다시 안 물어요
+        let nEd = 0; p.editSeen ||= {};
+        for (const { o, l } of edits) {
+          p.editSeen[o.id] = loreSig(o);
+          if (!(bring && epicks.get(o.id))) continue;
+          const tail = (String(l.content).match(AUTO_TAIL) || [''])[0];
+          l.content = loreBody(o) + tail; l.keys = [...(o.keys || [])]; l.enabled = o.enabled; l.constant = o.constant; l.order = o.order;
+          for (const k of ['gongbang_look', 'gongbang_stages', 'da_kind']) if (extOf(o)[k] !== undefined) extOf(l)[k] = structuredClone(extOf(o)[k]);
+          b.story.base[o.id] = loreSig(o); nEd++;
+        }
+        if (nEd) { touch(); await saveNow(); if (!busyNow) { try { await reload(); } catch (e) { console.warn('엔진 다시 올리기', e); } } plog(`✏️ 원본에서 고친 카드 ${nEd}개를 이야기 봇에 반영`); toast(`✏️ 카드 ${nEd}개를 이야기에 반영했어요`, 4000); }
+      }
       if (toStory && ch.length) {
         let nCard = 0, nImg = 0;
         for (const l of ch) {
@@ -5202,10 +5230,14 @@ async function playScreen(p, fresh) {
       if (ch.length) { plog(`🆕 이 이야기에 들일 것: ${ch.map((l) => l.name).join(', ')}`); toast(`🆕 ${ch.length}개를 이야기에 들여보낼게요. 흐름에 맞을 때 나와요`, 5000); }
     };
     introEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
-      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `🆕 원본 봇에 새로 생긴 것 ${news.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
-      h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
+      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, news.length ? `🆕 원본 봇에 새로 생긴 것 ${news.length}개` : `✏️ 원본 봇에서 고쳐진 카드 ${edits.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
+      !news.length ? '' : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
       news.slice(0, 12).map((l) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: picks.get(l.id), onchange: (e) => picks.set(l.id, e.target.checked) }), h('span', {}, h('b', {}, `${introKind(l)} ${l.name}`), h('small', { style: { display: 'block', opacity: 0.75 } }, introBrief(l))))),
       news.length > 12 ? h('div', { class: 'hint' }, `…그리고 ${news.length - 12}개 더 (알고만 있어요)`) : '',
+      edits.length ? h('div', { style: { marginTop: '6px' } },
+        news.length ? h('b', {}, `✏️ 원본에서 고쳐진 카드 ${edits.length}개`) : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, '체크한 카드는 이야기 봇의 같은 카드에 덮어써요 (자동 칸은 그대로).'),
+        edits.slice(0, 12).map((e) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: epicks.get(e.o.id), onchange: (ev) => epicks.set(e.o.id, ev.target.checked) }),
+          h('span', {}, h('b', {}, `${introKind(e.o)} ${e.o.name}`), e.conflict ? h('small', { style: { display: 'block', color: '#ffb38a' } }, '⚠ 이야기에서도 이 카드를 고쳤어요 · 체크하면 원본 글로 덮어요') : '', h('small', { style: { display: 'block', opacity: 0.75 } }, clip(loreBody(e.o).replace(/\s+/g, ' '), 80)))))) : '',
       h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn small primary', onclick: () => done(true) }, '고른 것 이야기에 들이기'), h('button', { class: 'btn small', onclick: () => done(false) }, '알고만 있기'))));
   };
   // 들여보낸 인물이 답에 나오면(또는 40개 메시지가 지나면) 목록에서 빼요
