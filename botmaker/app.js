@@ -4305,6 +4305,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
 .m.flash .body{outline:2px solid #8f7bff;transition:outline-color .6s} .m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
+.chfold{display:block;width:100%;text-align:left;font:inherit;color:inherit;border:1px solid #34344a;background:#1c1c27;border-radius:12px;padding:9px 12px;margin:0 0 8px;cursor:pointer} .chfold .t{display:flex;gap:6px;align-items:center;font-weight:700;font-size:14px} .chfold .t em{margin-left:auto;font-style:normal;font-size:11.5px;color:#7f79a8;font-weight:400;white-space:nowrap} .chfold p{margin:3px 0 0;font-size:12.5px;color:#a9a3c9;line-height:1.5} .chdiv{display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:12.5px;color:#a9a3c9;cursor:default} .chdiv:before,.chdiv:after{content:'';flex:1;height:1px;background:#34344a} .chdiv b{color:#e8e8f0;font-size:13.5px} .chdiv button{border:0;background:none;color:#8d8aa5;font:inherit;font-size:11.5px;cursor:pointer;padding:0} .fcard{margin:8px 0 12px;padding:10px;border:1px solid #4a4380;background:linear-gradient(135deg,#232040,#1b1b2c);border-radius:14px;display:flex;gap:10px;position:relative} .fcard.term{border-color:#3d6b5a;background:linear-gradient(135deg,#1c3a30,#1b2a26)} .fcard .f{width:52px;height:52px;border-radius:12px;background:#3a3566;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden} .fcard.term .f{background:#2f5a4a} .fcard .f img{width:100%;height:100%;object-fit:cover} .fcard b{font-size:14px} .fcard small{display:block;color:#a9a3c9;font-size:12px} .fcard p{margin:3px 0 0 !important;font-size:12.5px !important;line-height:1.5 !important;color:#d9d6ea !important} .fcard .tg{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:99px;background:#4a4380;color:#fff;margin-right:4px} .fcard.term .tg{background:#2f7a5e} .fcard .x{position:absolute;top:4px;right:6px;border:0;background:none;color:#8d8aa5;font-size:15px;cursor:pointer;padding:2px 6px}
 .illhint{font-size:11.5px;color:#7f79a8;text-align:center;margin-top:2px}
 @media (min-width:900px){.illstrip>*{flex-basis:44%}}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
@@ -4330,7 +4331,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1 };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1 };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], stSpeed: ['느리게', '보통', '빠르게'], stLen: ['짧게', '보통', '길게'], stDesc: ['적게', '보통', '많게'], stEvent: ['잔잔하게', '보통', '자주'], stTalk: ['적게', '보통', '많게'],
 };
@@ -4654,7 +4655,7 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(nameSeg(), h('h3', { style: { margin: '4px 0 2px' } }, '📖 이야기 진행'), h('p', { class: 'hint', style: { margin: '0 0 4px' } }, '바꾸면 다음 답부터 그렇게 써요.'), seg('stSpeed', '전개'), seg('stLen', '분량'), seg('stDesc', '묘사'), seg('stEvent', '사건'), seg('stTalk', '대사'), h('h3', { style: { margin: '14px 0 2px' } }, '🔤 글 모양'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
@@ -5344,6 +5345,109 @@ async function playScreen(p, fresh) {
       root.querySelectorAll('img.ill[data-ill]').forEach((im) => illFar.observe(im));
     } catch { root.querySelectorAll('img.ill[data-ill]').forEach((im) => { im.dataset.on = '1'; illFill(im); }); }
   };
+  // ── 📕 지난 장 접기 · 장 이동 · 줄거리 ── (장 구분은 '장 끝 포스터' 기록의 대화 번호를 그대로 써요)
+  const chOpen = []; let plan = null;
+  const chapPlan = (len) => {
+    if (readOf().fxFold === false) return null;
+    const out = []; let prev = -1;
+    for (const po of (p.mem.posters || []).filter((x) => Number.isInteger(x.to)).sort((a, c) => a.n - c.n)) { if (po.to <= prev || po.to >= len - 6) continue; out.push({ n: po.n, po, from: prev + 1, to: po.to }); prev = po.to; }
+    return out.length ? { list: out, cur: prev + 1 } : null;
+  };
+  const chapTitle = (po) => String(po.title || `${po.n}장`);
+  const chapLine = (po) => po.line || String(((p.mem.chapters || []).find((c) => parseInt(c.title, 10) === po.n) || {}).text || '').split(/(?<=[.!?。])\s/)[0].slice(0, 70);
+  const chapTurns = (c) => Math.max(1, Math.round((c.to - c.from + 1) / 2));
+  const chapDays = (po) => (po.d0 != null ? `D+${po.d0}${po.d1 != null && po.d1 !== po.d0 ? '~' + po.d1 : ''}` : '');
+  // 처음 나온 인물·말 카드: 이름이 처음 글에 나온 답 번호를 p.firstAt에 한 번만 적어 둬요
+  const firstNames = () => {
+    const out = new Map(); const skip = new Set([b.name, user].filter(Boolean));
+    const add = (name, keys, kind, desc, term) => { const ks = [...new Set([name, ...(keys || [])].map((x) => String(x || '').trim()).filter((x) => x.length >= 3 || x === name && x.length >= 2))].map((x) => x.toLowerCase()); if (name && !skip.has(name) && ks.length && !out.has(name)) out.set(name, { name, ks, kind, desc, term }); };
+    for (const l of b.lore) { if (groupIdOf(l) || !l.name) continue; const k = kindOf(l); const ln = plain(l.content || '').split(/\n/).map((x) => x.trim()).find((x) => x && !/^[\[<#]/.test(x)) || ''; add(l.name, l.keys, KINDS[k] || '설정', clip(ln, 72), k !== 'person'); }
+    for (const w of (p.mem.wiki || [])) add(w.name, w.keys, w.kind === 'person' ? '인물' : '용어', clip(String(w.text || '').split(/\n/).find((x) => x.trim()) || '', 72), w.kind !== 'person');
+    return [...out.values()];
+  };
+  const firstScan = () => {
+    const msgs = E.messages(), n = msgs.length;
+    if (!p.firstAt || (p.firstTo || 0) > n) { p.firstAt = {}; p.firstTo = 0; }
+    if (p.firstTo >= n) return;
+    const names = firstNames();
+    const seen = (nm) => Object.prototype.hasOwnProperty.call(p.firstAt, nm);
+    if (!p.firstTo) { const g = String(greeting() || '').replace(/<[^>]+>/g, ' ').toLowerCase(); for (const x of names) if (x.ks.some((k) => g.includes(k))) p.firstAt[x.name] = -1; }
+    for (let i = p.firstTo; i < n; i++) {
+      const m = msgs[i]; if (m.role !== 'char') continue;
+      const t = String(m.data || '').replace(BUZZ_RE, ' ').replace(/<[^>]+>/g, ' ').toLowerCase();
+      for (const x of names) if (!seen(x.name) && x.ks.some((k) => t.includes(k))) p.firstAt[x.name] = i;
+    }
+    p.firstTo = n;
+  };
+  const firstCards = (idx) => {
+    if (readOf().fxFirst === false || idx < 0 || !p.firstAt) return null;
+    const hit = Object.entries(p.firstAt).filter(([nm, at]) => at === idx && !(p.cardOff || {})[nm]).map(([nm]) => nm);
+    if (!hit.length) return null;
+    const info = new Map(firstNames().map((x) => [x.name, x]));
+    const list = hit.map((nm) => info.get(nm)).filter((x) => x && x.desc).sort((a, c) => (a.term ? 1 : 0) - (c.term ? 1 : 0)).slice(0, 3);
+    if (!list.length) return null;
+    return h('div', { class: 'fcards' }, list.map((x) => {
+      let fu = ''; if (!x.term) { try { fu = faceOf(x.name); } catch (_) {} }
+      const el = h('div', { class: 'fcard' + (x.term ? ' term' : '') },
+        h('div', { class: 'f' }, fu ? h('img', { src: fu, alt: '' }) : x.term ? '📖' : '👤'),
+        h('div', {}, h('span', { class: 'tg' }, x.term ? '처음 나온 말' : '처음 등장'), h('b', {}, x.name), h('small', {}, x.kind), h('p', {}, x.desc)),
+        h('button', { class: 'x', title: '닫기', onclick: () => { (p.cardOff ||= {})[x.name] = 1; el.remove(); playSave(p).catch(() => {}); } }, '✕'));
+      return el;
+    }));
+  };
+  const chapBar = h('button', { class: 'pp-chapbar', hidden: true, onclick: () => chapSheet() });
+  const chapPrev = h('button', { onclick: () => chapGo(-1) }), chapNext = h('button', { onclick: () => chapGo(1) });
+  const chapNav = h('div', { class: 'pp-chapnav', hidden: true }, chapPrev, h('button', { class: 'c', onclick: () => chapSheet() }, '📖 줄거리·목차'), chapNext);
+  const chapOrder = () => plan ? [...plan.list.map((c) => String(c.n)), 'cur'] : [];
+  const chapView = () => { // 지금 화면 위쪽에 걸친 장
+    const ord = chapOrder(); if (!ord.length) return -1;
+    const top = host.getBoundingClientRect().top + 30; let at = 0;
+    root.querySelectorAll('[data-chap]').forEach((el) => { if (el.getBoundingClientRect().top <= top) at = Math.max(at, ord.indexOf(el.dataset.chap)); });
+    return at;
+  };
+  const chapName = (k) => k === 'cur' ? `${plan.list[plan.list.length - 1].n + 1}장` : `${k}장`;
+  let chapAt = -1;
+  const chapUi = () => {
+    if (!plan) { chapBar.hidden = true; chapNav.hidden = true; return; }
+    const ord = chapOrder(); const v = Math.max(0, Math.min(ord.length - 1, chapView())); chapAt = v;
+    const k = ord[v]; const c = plan.list.find((x) => String(x.n) === k);
+    chapBar.hidden = false; chapNav.hidden = false;
+    chapBar.replaceChildren(h('span', {}, '📖 ' + (c ? chapTitle(c.po) : `${chapName(k)} · 지금`)), h('em', {}, '줄거리 ▸'));
+    chapPrev.textContent = v > 0 ? `◀ ${chapName(ord[v - 1])}` : '◀ 처음'; chapPrev.disabled = v <= 0;
+    chapNext.textContent = v < ord.length - 1 ? `${chapName(ord[v + 1])} ▶` : '지금 ▶'; chapNext.disabled = v >= ord.length - 1;
+  };
+  let chapRaf = 0;
+  host.addEventListener('scroll', () => { if (chapRaf) return; chapRaf = requestAnimationFrame(() => { chapRaf = 0; try { chapUi(); } catch (_) {} }); }, { passive: true });
+  const chapScroll = (k) => { const el = root.querySelector(`[data-chap="${k}"]`); if (el) host.scrollTop += el.getBoundingClientRect().top - host.getBoundingClientRect().top - 4; };
+  const openChap = async (n, only) => { // 접힌 장 펼치기 (펼친 옛 장은 최대 3개만 둬서 가볍게)
+    if (only) chOpen.length = 0;
+    if (!chOpen.includes(n)) chOpen.push(n);
+    while (chOpen.length > 3) chOpen.shift();
+    await draw(); chapScroll(n); chapUi();
+  };
+  const chapGo = async (d) => {
+    const ord = chapOrder(); const v = chapView() + d; if (v < 0 || v >= ord.length) return;
+    const k = ord[v];
+    if (k === 'cur') { chOpen.length = 0; await draw(); chapScroll('cur'); chapUi(); return; }
+    await openChap(Number(k), true);
+  };
+  const chapSheet = () => {
+    const now = String((p.mem && p.mem.now) || '').trim();
+    const posters = (p.mem.posters || []).slice().sort((a, c) => a.n - c.n);
+    const rows = posters.map((po) => {
+      const c = plan && plan.list.find((x) => x.n === po.n);
+      return h('div', { class: 'cs-row', onclick: () => { close(); if (c) openChap(c.n, true); else if (po.bestAt != null) jumpTo(po.bestAt); } },
+        h('div', { class: 'cs-t' }, h('b', {}, chapTitle(po)), h('em', {}, [chapDays(po), c ? `${chapTurns(c)}턴` : ''].filter(Boolean).join(' · '))),
+        h('p', {}, chapLine(po) || '(요약 없음)'));
+    });
+    const lastN = posters.length ? posters[posters.length - 1].n : 0;
+    const curRow = h('div', { class: 'cs-row on', onclick: () => { close(); chOpen.length = 0; draw().then(() => { chapScroll('cur'); chapUi(); }); } },
+      h('div', { class: 'cs-t' }, h('b', {}, `${lastN + 1}장 · 지금 ●`), h('em', {}, '진행 중')), h('p', {}, '아직 쓰고 있는 장이에요. 사건이 20건쯤 쌓이면 한 장이 끝나요.'));
+    const close = sheet('📖 지난 줄거리',
+      h('div', { class: 'cs-now' }, h('b', {}, '지금 상황'), h('div', {}, now ? clip(now, 260) : '(아직 기록 전이에요)')),
+      rows.length ? h('div', {}, rows, plan ? curRow : null) : h('p', { class: 'hint' }, '아직 끝난 장이 없어요. 사건이 20건쯤 쌓이면 첫 장이 끝나고 여기에 줄거리가 생겨요.'),
+      h('p', { class: 'hint', style: { marginTop: '8px' } }, '장을 누르면 그 장이 펼쳐져요. 제목·요약은 🎞 장 포스터에서 고칠 수 있어요.'));
+  };
   const draw = async (pending) => {
     crumb('draw', { imgs: root.querySelectorAll('img').length, nodes: root.querySelectorAll('*').length });
     const msgs = E.messages();
@@ -5399,14 +5503,35 @@ async function playScreen(p, fresh) {
       { const ns = (p.notes || []).filter((x) => x.at - 1 === idx); if (ns.length) rest.push(...ns.map((x) => h('div', { class: 'warnbar ok' }, h('small', {}, `✓ 이 이야기에 저장됨: ${x.saved.join(', ')}`), h('small', { style: { display: 'block', opacity: 0.75 } }, `"${clip(x.text, 80)}"`)))); }
       { const pvs = (p.povs || []).filter((v) => v.at === idx); if (pvs.length && !pending) rest.push(h('div', { class: 'povs' }, pvs.map((v) => h('button', { class: 'gsw', title: '이 장면을 이 인물의 눈으로', onclick: () => povView(v) }, `👁 ${v.who}의 시점`)))); }
       placeIll(body, done);
+      { const fc = !pending ? firstCards(idx) : null; if (fc) rest.unshift(fc); }
       const cue = role === 'user' && idx >= 0 && /^\s*🎬/.test(String((msgs[idx] || {}).data || ''));
       if (cue) who.firstChild.textContent = '🎬 작가 개입';
       return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') + (cue ? ' cue' : ''), 'data-idx': String(idx) }, who, body, rest);
     };
+    try { firstScan(); } catch (e) { console.warn('첫등장 검사 실패', e); }
+    plan = chapPlan(msgs.length);
+    if (plan) {
+      for (const c of plan.list) {
+        const isOpen = chOpen.includes(c.n);
+        if (!isOpen) {
+          parts.push(h('button', { class: 'chfold', 'data-chap': String(c.n), onclick: () => openChap(c.n) }, h('div', { class: 't' }, `📕 ${chapTitle(c.po)}`, h('em', {}, `${chapTurns(c)}턴 · 펼치기 ▾`)), h('p', {}, chapLine(c.po))));
+          continue;
+        }
+        parts.push(h('div', { class: 'chdiv', 'data-chap': String(c.n) }, h('b', {}, chapTitle(c.po)), h('button', { onclick: () => { chOpen.splice(chOpen.indexOf(c.n), 1); draw(); } }, '접기 ▴')));
+        if (c.from === 0 && greeting()) parts.push(await block(-1, 'char'));
+        for (let i = c.from; i <= c.to && i < msgs.length; i++) parts.push(await block(i, msgs[i].role));
+      }
+      const lastN = plan.list[plan.list.length - 1].n;
+      const cs = Math.max(plan.cur, msgs.length - shown);
+      parts.push(h('div', { class: 'chdiv', 'data-chap': 'cur' }, h('b', {}, `${lastN + 1}장 · 지금`)));
+      if (cs > plan.cur) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이 장의 앞부분 더 보기 (${cs - plan.cur}개 더 있어요)`));
+      for (let i = cs; i < msgs.length; i++) parts.push(await block(i, msgs[i].role));
+    } else {
     const start = Math.max(0, msgs.length - shown);
     if (start > 0) parts.push(h('button', { class: 'gsw', style: { margin: '0 auto 10px', display: 'block', padding: '4px 12px' }, onclick: () => { shown += 30; draw(); } }, `↑ 이전 대화 더 보기 (${start}개 더 있어요)`));
     else if (greeting()) parts.push(await block(-1, 'char'));
     for (let i = start; i < msgs.length; i++) parts.push(await block(i, msgs[i].role));
+    }
     pendEl = null;
     if (pending) {
       pendEl = h('span', {}, pendInfo ? `${pendInfo.stage} · 0초` : '쓰는 중…');
@@ -5436,6 +5561,7 @@ async function playScreen(p, fresh) {
     for (const im of root.querySelectorAll('img')) if (!im.complete) im.addEventListener('load', () => { if (follow ? stuck : Date.now() - t0 < 4000) place(); }, { once: true });
     illSeeded = true; illWatch();
     try { fxUpdate(); } catch (e) { console.warn('연출 실패', e); }
+    try { chapUi(); } catch (e) { console.warn('장 표시 실패', e); }
   };
   // 아직 기록 안 한 확정된 대화를 기록해요 (뒤에서, 다음 답을 기다리게 하지 않음)
   // msgs는 부를 때 바로 떠 둬요 (답 쓰는 동안 엔진이 앞 대화를 잠깐 떼어 두기 때문)
@@ -6879,7 +7005,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-menu', title: '이야기 진행(전개·분량·묘사)과 읽기 모양', style: { fontSize: '16px', fontWeight: '700' }, onclick: () => sheet('📖 이야기 진행 · 읽기 모양', readControls(() => draw())) }, 'Aa'),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
-    skyEl, info, newsEl, recapEl, introEl, bondEl, host,
+    skyEl, info, chapBar, newsEl, recapEl, introEl, bondEl, host, chapNav,
     h('div', { class: 'pp-foot' + (footFold() ? ' folded' : '') },
     h('button', { class: 'pp-fold', title: '아래 입력창 접기·펴기', onclick: (e) => { const f = e.currentTarget.parentNode; const on = !f.classList.contains('folded'); f.classList.toggle('folded', on); try { localStorage.setItem('gb.footFold', on ? '1' : '0'); } catch (_) {} } }, h('span', { class: 'pp-fold-t' })),
     h('div', { class: 'pp-foot-in' },
@@ -7043,7 +7169,8 @@ async function playScreen(p, fresh) {
   // 그 대화가 있는 자리로 가요 (오래된 대화면 거기까지 펼쳐서)
   const jumpTo = async (idx) => {
     const n = E.messages().length; idx = Math.max(0, Math.min(n - 1, idx));
-    if (n - idx + 2 > shown) shown = n - idx + 6;
+    { const pl = chapPlan(n); const ch = pl && pl.list.find((c) => idx >= c.from && idx <= c.to); if (ch) { if (!chOpen.includes(ch.n)) chOpen.push(ch.n); while (chOpen.length > 3) chOpen.shift(); } else if (pl && n - idx + 2 > shown) shown = n - idx + 6; }
+    if (!chapPlan(n) && n - idx + 2 > shown) shown = n - idx + 6;
     await draw();
     const el = root.querySelector(`.m[data-idx="${idx}"]`);
     if (el) { el.scrollIntoView({ block: 'start' }); host.scrollTop = Math.max(0, host.scrollTop - 10); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
