@@ -76,7 +76,9 @@ const $app = document.getElementById('app');
 let toastTimer;
 // AI 연결이 안 돼서 난 오류에는 [연결하러 가기] 버튼을 붙여요 (글만 있으면 어디로 가야 할지 막막해서)
 const AI_CONN_ERR = /AI 연결을 먼저|서비스 계정 JSON|구독 연결 프로그램|구독 연결 오류|내 PC의 구독 연결|모델 이름을 적어|Claude Code\) 연결에서만/;
+const POD_OFF_ERR = /공방에 닿지 않아요|공방이 아직 켜지는 중|공방이 꺼져/;
 function toast(msg, ms = 2500, action, kind) {
+  if (!action && !kind && POD_OFF_ERR.test(String(msg))) { action = ['⚡ 공방 켜기', () => podPower()]; ms = Math.max(ms, 9000); }
   if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
   t.className = kind === 'ach' ? 'ach' : '';
@@ -565,6 +567,17 @@ const GENRES = [
 ];
 let homeGenre = '';
 // ----- ❓ 처음 쓰는 사람용 가이드: 첫 실행에 한 번 뜨고, 홈 ❓ · 봇 ⋯ · 플레이 ☰ 에서 다시 열어요 -----
+// 홈 "시작 3걸음": AI 연결 → 봇 만들기 → 플레이. 다 되면 사라져요
+function startSteps(nBots) {
+  const aiOk = !!(state.settings.sa || state.settings.provider === 'sub');
+  if (aiOk && nBots) return '';
+  const row = (ok, text, btn) => h('div', { class: 'ss-row' + (ok ? ' ok' : '') }, h('span', {}, ok ? '✔' : '○'), h('span', { class: 'grow' }, text), btn || '');
+  return h('div', { class: 'start-steps' }, h('b', {}, '🚀 시작 3걸음'),
+    row(aiOk, 'AI 연결 (내 Claude 구독 또는 Vertex)', aiOk ? '' : h('button', { class: 'btn small', onclick: () => settingsSheet() }, '⚙ 연결하러 가기')),
+    row(!!nBots, '봇 만들기 (위 칸에 적고 ✨ AI로 만들기)'),
+    row(false, '봇을 열고 ▶ 플레이 눌러 이야기 시작'));
+}
+
 function guideSheet() {
   const row = (ic, t, d) => h('div', { class: 'gd-row' }, h('span', { class: 'gd-ic' }, ic), h('div', {}, h('b', {}, t), h('small', {}, d)));
   const close = sheet('❓ 처음이세요? 한눈에 보기',
@@ -642,7 +655,7 @@ async function home() {
           h('button', { class: 'btn', onclick: async () => { const b = newBot(); await db.putBot(b); openBot(b.id); } }, '빈 봇'),
           h('button', { class: 'btn', onclick: doImport }, '파일 가져오기'),
           h('button', { class: 'btn', onclick: startFromTemplate }, '📋 템플릿')),
-        !state.settings.sa && state.settings.provider !== 'sub' && h('p', { class: 'hint' }, 'AI를 쓰려면 ⚙︎ 설정에서 내 구독(PC 또는 폰 Termux 연결)을 고르거나 Vertex AI JSON을 넣으세요.'),
+        startSteps(bots.length),
       ),
       h('div', { class: 'row sec-h' }, h('b', { class: 'grow' }, '내 작품'), h('input', { type: 'search', class: 'mini', placeholder: '찾기', value: homeFilter, oninput: (e) => { homeFilter = e.target.value; draw(); } })),
       list,
@@ -1771,7 +1784,7 @@ function greetingSheet(i) {
     h('div', { class: 'row', style: { marginTop: '8px' } },
       h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet('다른 첫 메시지', () => b.alternate_greetings[i], (v) => { b.alternate_greetings[i] = v; touch(); redraw(); }); } }, '✨ 다듬기'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 첫 메시지를 지울까요?')) { b.alternate_greetings.splice(i, 1); touch(); close(); } } }, '지우기')));
+      h('button', { class: 'btn small danger', onclick: () => { const gone = b.alternate_greetings.splice(i, 1)[0]; touch(); close(); toast('첫 메시지를 지웠어요', 8000, ['↶ 되돌리기', () => { b.alternate_greetings.splice(Math.min(i, b.alternate_greetings.length), 0, gone); touch(); redraw(); }]); } }, '지우기')));
   onClose(redraw);
 }
 
@@ -8383,7 +8396,7 @@ function memSheet(p, ctx) {
           h('input', { value: (w.keys || []).join(', '), placeholder: '키(쉼표로)', class: 'grow', onchange: async (e) => { w.keys = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); await save(); } }),
           h('select', { onchange: async (e) => { w.policy = e.target.value; await save(); draw(); } }, [['auto', '나올 때'], ['always', '항상'], ['off', '끔']].map(([v, t]) => { const o = h('option', { value: v }, t); if ((w.policy || 'auto') === v) o.selected = true; return o; })),
           h('button', { class: 'btn small', onclick: async () => { w.locked = !w.locked; await save(); draw(); } }, w.locked ? '🔓 풀기' : '🔒 잠그기'),
-          h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${w.name}" 문서를 지울까요?`)) return; m.wiki.splice(m.wiki.indexOf(w), 1); await save(); draw(); } }, '지우기')),
+          h('button', { class: 'btn small danger', onclick: async () => { const at = m.wiki.indexOf(w); if (at < 0) return; m.wiki.splice(at, 1); await save(); draw(); toast(`"${w.name}" 문서를 지웠어요`, 8000, ['↶ 되돌리기', async () => { m.wiki.splice(Math.min(at, m.wiki.length), 0, w); await save(); draw(); }]); } }, '지우기')),
         area(w.text, 6, (v) => { w.text = v; }))) : h('p', { class: 'hint' }, '아직 없어요. 이야기를 진행하면 생겨요.'),
       h('h3', {}, `🧍 인물의 지금 모습 (${Object.keys(m.looks || {}).length})`), h('p', { class: 'hint' }, '이야기에서 바뀐 겉모습이에요. 글에도, 삽화에도 반영돼요. 몸의 변화(잘린 팔·기계 눈·흉터 등)는 계속 남고, 옷과 일시 상태(피·흙)는 이야기가 바뀌면 바뀌어요.'),
       Object.keys(m.looks || {}).length ? Object.entries(m.looks).map(([name, lk]) => h('details', { class: 'diff' },
@@ -9808,7 +9821,7 @@ function itemSheet(b, it, after) {
       owner.value = to.trim(); drawHist();
     } }, isSkill(cur) ? '🔁 계승하기' : '🔁 주인 바꾸기'),
     h('div', { class: 'row', style: { marginTop: '10px' } },
-      it && h('button', { class: 'btn small danger', onclick: () => { if (!confirm('도감에서 지울까요?')) return; t.list.splice(t.list.indexOf(it), 1); syncItemLore(b); touch(); close(); after(); } }, '지우기'),
+      it && h('button', { class: 'btn small danger', onclick: () => { const at = t.list.indexOf(it); if (at < 0) return; t.list.splice(at, 1); syncItemLore(b); touch(); close(); after(); toast('도감에서 지웠어요', 8000, ['↶ 되돌리기', () => { t.list.splice(Math.min(at, t.list.length), 0, it); syncItemLore(b); touch(); after(); }]); } }, '지우기'),
       h('div', { class: 'grow' }),
       h('button', { class: 'btn primary', onclick: () => {
         if (!name.value.trim()) return toast('이름을 적어 주세요');

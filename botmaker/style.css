@@ -1283,3 +1283,7 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .empty-big .eb-steps { width: 100%; text-align: left; margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--line); display: grid; gap: 6px; font-size: 14px; }
 .empty-big .eb-steps .ok { color: #2c9a5b; }
 .probe-i { flex: none; }
+
+.start-steps { background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; display: grid; gap: 6px; }
+.start-steps .ss-row { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.start-steps .ss-row.ok { color: #2c9a5b; }
