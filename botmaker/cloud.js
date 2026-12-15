@@ -38,6 +38,8 @@ const blobOf = (b64, type) => {
 
 // 봇 안의 Blob 을 {__blob:키} 로 바꿔 JSON 으로 만들어요. 그림은 그림 id 를 키로 써요.
 function split(bot) {
+  // 📖 이야기 봇이 원본에서 빌려 쓰는 그림(sharedFrom)은 올리지 않아요 (원본 봇 쪽에 이미 있어요)
+  if (bot && bot.story && Array.isArray(bot.images) && bot.images.some((im) => im && im.sharedFrom && im.blob)) bot = { ...bot, images: bot.images.map((im) => { if (!(im && im.sharedFrom && im.blob)) return im; const { blob, ...rest } = im; return rest; }) };
   const blobs = new Map();
   const walk = (v, path) => {
     if (v instanceof Blob) {
@@ -201,7 +203,7 @@ export async function sync(s, db, { onBefore, onProgress } = {}) {
       const fresh = new Set((g.blobs || []).filter((x) => { const mb = have.get(x.key); return mb && mb.size !== x.size && sentOld[x.key] === mb.size + ':' + mb.type; }).map((x) => x.key));
       const bot = await join(s, r.id, g.data, have, fresh);
       bot.updated = r.updated;
-      if (heal && hasEmptyBlob(bot) && (bot.images || []).filter((im) => !im.blob.size).length >= (l.images || []).filter((im) => !im.blob.size).length) continue; // 아직도 못 받았으면 그대로
+      if (heal && hasEmptyBlob(bot) && (bot.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length >= (l.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length) continue; // 아직도 못 받았으면 그대로
       if (l && onBefore && !heal) await onBefore(l, r);
       await db.putBot(bot);
       // 방금 받은 그림은 클라우드에 이미 있으니 다시 올리지 않게 적어 둬요
