@@ -3857,6 +3857,27 @@ function mergeApply(b, p, rows, stageNames, src) {
   let n = 0;
   for (const { c, mode } of rows) {
     const lk = (mem.looks || {})[c.who] || {};
+    if (c.kind === 'hand' && c.handSub === 'rel') {
+      const rs = relsOf(b); const r = rs.find((o) => relKey(o) === [c.ra, c.rb].sort().join('↔'));
+      undo.push({ t: 'rel', a: c.ra, b: c.rb, before: r ? r.label : null, after: c.to });
+      if (r) r.label = c.to; else rs.push({ a: c.ra, b: c.rb, label: c.to }); n++; continue;
+    }
+    if (c.kind === 'hand' && c.handSub === 'tier') {
+      const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === c.crit); if (!cr) continue;
+      const before = ((cr.items || {})[c.tw] || {}).tier || '';
+      cr.items[c.tw] = { ...(cr.items[c.tw] || {}), tier: c.to };
+      undo.push({ t: 'tier', crit: c.crit, who: c.tw, before, after: c.to }); n++; continue;
+    }
+    if (c.kind === 'hand' && c.handSub === 'item') {
+      const sit = src && itemsOf(src).list.find((x) => x.id === c.itemId); if (!sit) continue;
+      let it = t.list.find((x) => x.id === sit.id) || t.list.find((x) => normName(x.name) === normName(sit.name));
+      const gradeOk = (g) => t.grades.some((x) => x.name === g);
+      if (!it) { const ni = structuredClone(sit); if (!gradeOk(ni.grade)) ni.grade = t.grades[0].name; t.list.push(ni); undo.push({ t: 'itemAdd', id: ni.id }); n++; continue; }
+      const before = JSON.stringify(it); const keepId = it.id; const grade = gradeOk(sit.grade) ? sit.grade : it.grade;
+      for (const k of Object.keys(it)) delete it[k];
+      Object.assign(it, structuredClone(sit), { id: keepId, grade });
+      undo.push({ t: 'itemSet', id: keepId, before, after: JSON.stringify(it) }); n++; continue;
+    }
     if (c.kind === 'hand') { // 📖 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 (원본의 자동 칸은 그대로)
       const sl = src && src.lore.find((x) => x.id === c.handId); if (!sl) continue;
       const bodyS = loreBody(sl);
@@ -3933,6 +3954,7 @@ function mergeUndo(b, entry) {
     else if (u.t === 'lore') { const l = b.lore.find((x) => x.id === u.id); if (!l) continue; if (snapOf(l) !== u.after) { skip++; continue; } const o = JSON.parse(u.before); l.content = o.content; l.keys = o.keys; if (o.stages) extOf(l).gongbang_stages = o.stages; else delete extOf(l).gongbang_stages; if (o.look) extOf(l).gongbang_look = o.look; else delete extOf(l).gongbang_look; ok++; }
     else if (u.t === 'tier') { const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === u.crit); const v = cr && (cr.items || {})[u.who]; if (!v || v.tier !== u.after) { skip++; continue; } if (u.before) v.tier = u.before; else delete cr.items[u.who]; ok++; }
     else if (u.t === 'rel') { const rs = relsOf(b); const i = rs.findIndex((o) => (o.a === u.a && o.b === u.b) || (o.a === u.b && o.b === u.a)); if (i < 0 || rs[i].label !== u.after) { skip++; continue; } if (u.before == null) rs.splice(i, 1); else rs[i].label = u.before; ok++; }
+    else if (u.t === 'itemSet') { const it = t.list.find((o) => o.id === u.id); if (!it || JSON.stringify(it) !== u.after) { skip++; continue; } for (const k of Object.keys(it)) delete it[k]; Object.assign(it, JSON.parse(u.before)); ok++; }
     else if (u.t === 'itemAdd') { const i = t.list.findIndex((o) => o.id === u.id); if (i >= 0) { t.list.splice(i, 1); ok++; } }
     else if (u.t === 'item') { const it = t.list.find((o) => o.id === u.id); if (!it || JSON.stringify(it[u.k] ?? null) !== JSON.stringify(u.after ?? null)) { skip++; continue; } if (u.before == null) delete it[u.k]; else it[u.k] = u.before; ok++; }
   }
@@ -4792,7 +4814,41 @@ function handRows(sb, ob) {
     const conflict = !!o && sub === 'edit' && base[l.id] !== loreSig(o) && base[l.id] !== loreSigFull(o);
     out.push({ id: `hand:${l.id}:${sigStr(loreBody(l))}`, kind: 'hand', who: l.name, what: sub === 'new' ? '직접 만듦' : '직접 고침', from: '', to: clip(loreBody(l).replace(/\s+/g, ' '), 60), when: '', handId: l.id, handConflict: conflict, handNow: o ? clip(loreBody(o).replace(/\s+/g, ' '), 60) : '' });
   }
+  return out.concat(handRowsX(sb, ob));
+}
+// 이야기 봇에서 직접 고친 관계·도감(물건·스킬)·티어 → 원본에 보낼 후보 (시작 모습 story.baseX 와 비교)
+function handRowsX(sb, ob) {
+  const bx = sb.story && sb.story.baseX; if (!bx) return [];
+  const out = []; const mk = (o) => ({ kind: 'hand', when: '', handConflict: false, handNow: '', ...o });
+  for (const r of relsOf(sb)) {
+    const k = relKey(r); if (bx.rels[k] === r.label) continue;
+    const o = relsOf(ob).find((x) => relKey(x) === k); if (o && o.label === r.label) continue;
+    out.push(mk({ id: `hand:rel:${k}:${sigStr(r.label)}`, who: '💞 관계', what: `${r.a} ↔ ${r.b}`, from: bx.rels[k] || '', to: r.label, handSub: 'rel', ra: r.a, rb: r.b, handConflict: !!o && bx.rels[k] !== undefined && o.label !== bx.rels[k], handNow: o ? o.label : '' }));
+  }
+  const ot = itemsOf(ob).list;
+  for (const it of itemsOf(sb).list) {
+    const sg = itemSig(it); if (bx.items[it.id] === sg) continue;
+    const o = ot.find((x) => x.id === it.id) || ot.find((x) => normName(x.name) === normName(it.name));
+    if (o && itemSig(o) === sg) continue;
+    out.push(mk({ id: `hand:item:${it.id}:${sg}`, who: '📦 도감', what: `${it.type || '물건'} 「${it.name}」 ${o ? '직접 고침' : '직접 만듦'}`, from: '', to: clip([it.owner, it.effect || it.desc].filter(Boolean).join(' · '), 60) || it.grade || '', handSub: 'item', itemId: it.id, handConflict: !!o && bx.items[it.id] !== undefined && itemSig(o) !== bx.items[it.id], handNow: o ? clip([o.owner, o.effect || o.desc].filter(Boolean).join(' · '), 60) : '' }));
+  }
+  try {
+    if (sb.tiers) for (const c of tierCrits(tiersOf(sb))) for (const [who, v] of Object.entries(c.items || {})) {
+      const key = `${tierShort(c)}|${who}`; if (!v || !v.tier || bx.tiers[key] === v.tier) continue;
+      const oc = ob.tiers && tierCrits(tiersOf(ob)).find((x) => tierShort(x) === tierShort(c)); const ov = oc && ((oc.items || {})[who] || {}).tier;
+      if (!oc || ov === v.tier) continue;
+      out.push(mk({ id: `hand:tier:${key}:${v.tier}`, who: '🏆 티어', what: `${who} · ${tierShort(c)}`, from: bx.tiers[key] || '', to: v.tier, handSub: 'tier', crit: tierShort(c), tw: who, handConflict: ov !== undefined && bx.tiers[key] !== undefined && ov !== bx.tiers[key], handNow: ov || '' }));
+    }
+  } catch (e) { console.warn('티어 비교', e); }
   return out;
+}
+// 관계·도감·티어의 "시작 모습" (이야기 봇에서 직접 고친 것을 알아내려고 지문만 적어 둬요)
+const relKey = (r) => [r.a, r.b].sort().join('↔');
+const itemSig = (it) => sigStr(JSON.stringify([it.name, it.type, it.grade, it.owner, it.effect, it.desc, it.origin, it.lvBy || null]));
+function xSnapshot(b) {
+  const tiers = {};
+  try { if (b.tiers) for (const c of tierCrits(tiersOf(b))) for (const [who, v] of Object.entries(c.items || {})) if (v && v.tier) tiers[`${tierShort(c)}|${who}`] = v.tier; } catch {}
+  return { rels: Object.fromEntries(relsOf(b).map((r) => [relKey(r), r.label])), items: Object.fromEntries(itemsOf(b).list.map((it) => [it.id, itemSig(it)])), tiers };
 }
 function makeStoryBot(src, title, extra) {
   const c = structuredClone(src);
@@ -4801,6 +4857,7 @@ function makeStoryBot(src, title, extra) {
   c.images = c.images.map((im) => ({ ...im, sharedFrom: im.sharedFrom || src.id })); // 이미 빌려 온 그림은 그 주인을 그대로, 내 그림은 이 봇을 가리켜요
   c.story = { of: root, title, created: Date.now(), playId: null, base: {}, baseUpdated: src.updated || 0, ...(extra || {}) };
   c.story.base = src.story && src.story.base ? { ...src.story.base } : Object.fromEntries(src.lore.map((l) => [l.id, loreSig(l)]));
+  c.story.baseX = src.story && src.story.baseX ? structuredClone(src.story.baseX) : xSnapshot(src);
   return c;
 }
 const storiesOf = async (origId) => (await db.listBots()).filter((x) => x.story && x.story.of === origId).sort((a, c) => (c.updated || 0) - (a.updated || 0));
@@ -7403,6 +7460,7 @@ async function playScreen(p, fresh) {
     if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
     const ms = mergeState(p);
     const picked = (c) => { const x = ms.pick[chgKey(c)]; return x && x.id === c.id ? x.v : ''; };
+    if (sbot.story && !sbot.story.baseX) { sbot.story.baseX = xSnapshot(b); touch(); } // 예전에 만든 이야기 봇은 지금 원본을 시작 모습으로 봐요
     const all = chgLatest(p.mem).concat(sbot.story ? handRows(sbot, b) : []);
     const open = all.filter((c) => !picked(c)), no = all.filter((c) => picked(c) === 'no');
     // 같은 칸이 '시작 값 → … → 지금' 여러 번 바뀌었으면 처음 값을 보여 줘요
