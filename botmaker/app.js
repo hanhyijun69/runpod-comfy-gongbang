@@ -3369,6 +3369,20 @@ const ST_DEAD_RE = /사망|죽음|숨졌|숨짐|전사|순직|즉사|시신/;
 const MISSING_RE = /실종|행방\s*불명|행불|연락\s*두절|소식이?\s*끊|생사\s*불명|행방을\s*모름/;
 const AWAY_RE = /조사\s*(?:를\s*)?받|참고인|피의자|취조|심문|진술|연행|체포|구금|구속|수감|구치소|유치장|교도소|감옥|입원|병원|병실|응급실|중환자실|수술\s*(?:을\s*)?받|치료\s*(?:를\s*)?받|치료\s*중|격리|요양|대피|피신|피난|출장|파견|이송|호송|후송|입대|붙잡혀|잡혀\s*감|끌려\s*감|끌려갔/;
 const UNKNOWN_WHERE = /^\s*(?:\?|모름|불명|알\s*수\s*없음|행방\s*불명|어딘가|미상|-)?\s*$/;
+// ✏️ 작가가 👥 인물 근황에서 처지를 직접 고칠 때 (사망·실종 사실도 같이 맞춰요)
+function castSetStatus(mem, name, v, note = '') {
+  const c = ((mem.cast ||= {})[name] ||= { where: '', doing: '', state: '', at: mem.recordedTo || 0, when: mem.when || '' });
+  const before = { where: c.where, doing: c.doing, state: c.state, when: c.when, at: c.at };
+  const strip = (t) => String(t || '').replace(ST_DEAD_RE, '').replace(MISSING_RE, '').replace(/^[\s,·/]+|[\s,·/]+$/g, '');
+  if (v === 'dead') c.state = '사망';
+  else if (v === 'missing') { c.state = '실종'; c.where = '?'; }
+  else if (v === 'away') { c.state = strip(c.state); if (!AWAY_RE.test(`${c.doing} ${c.state}`)) c.doing = (note || '잠시 자리를 비움 (조사·입원 등)').slice(0, 80); }
+  else { c.state = strip(c.state); if (AWAY_RE.test(c.doing || '') || /^\?$/.test(c.where || '')) { c.doing = (note || '돌아옴').slice(0, 80); if (/^\?$/.test(c.where || '')) c.where = ''; } }
+  if (note && v !== 'away' && v !== 'here') c.doing = note.slice(0, 80);
+  c.hist = castHistPush(before, c);
+  if (v === 'here' || v === 'away') for (const f of (mem.facts || []).filter((f) => f.kind === 'death' && !f.done && (f.who || []).includes(name))) Object.assign(f, { kind: 'change', text: `${f.text} → ${note || (v === 'away' ? '살아 있음(자리 비움)' : '돌아옴')}`.slice(0, 120) });
+  if (v === 'dead' && !(mem.facts || []).some((f) => f.kind === 'death' && (f.who || []).includes(name) && !f.done)) (mem.facts ||= []).push({ id: crypto.randomUUID(), kind: 'death', text: `${name} 사망${note ? ' — ' + note : ''} (작가가 고침)`.slice(0, 120), who: [name], at: mem.recordedTo || 0, when: mem.when || '', src: 'user' });
+}
 function castStatus(c) {
   if (!c) return 'here';
   const st = String(c.state || '');
@@ -4107,6 +4121,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const old = mem.cast[name] || null;
     const prevWhere = (old || {}).where || '';
     mem.cast[name] = { where: line(c.where), doing: line(c.doing), state: line(c.state), mood: String(c.mood || '').trim().slice(0, 40), depth: line(c.depth) || ((old || {}).depth || ''), voice: String(c.voice || '').trim().slice(0, 90) || ((old || {}).voice || ''), at: to, when: when || mem.when || '', hist: [] };
+    { const cn = mem.cast[name]; if (castStatus(cn) === 'away' && MISSING_RE.test(cn.state)) cn.state = cn.state.replace(MISSING_RE, '').replace(/^[\s,·/]+|[\s,·/]+$/g, ''); } // "해경 조사받으러 감 · 실종"처럼 잘못 적힌 실종은 지워요 (있는 곳을 아니까)
     mem.cast[name].hist = castHistPush(old, mem.cast[name]);
     // 🗺 지나온 길: 있는 곳이 바뀌면 한 칸씩 쌓아요
     const nowWhere = mem.cast[name].where;
@@ -8011,10 +8026,13 @@ async function playScreen(p, fresh) {
             if (lk.age && lk.age.img) ageBlob(lk.age.img).then((blob) => { if (!blob || !el.isConnected) return; const im = h('img', { src: URL.createObjectURL(blob), alt: n }); el.replaceWith(im); });
             return el;
           })(),
-            h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '',
+            h('div', { class: 'grow' }, h('b', {}, n), (c.depth || tierName) ? h('span', { class: 'cast-depth' }, c.depth || tierName) : '', castStatus(c) !== 'here' ? h('span', { class: 'cast-depth' }, { away: '🚪 자리 비움', missing: '❓ 실종', dead: '⚰️ 사망' }[castStatus(c)]) : '',
               h('div', { class: 'cast-seen' }, ago < 0 ? '아직 근황이 안 적혔어요' : `마지막 등장: ${c.when ? cw(c.when) + ' · ' : ''}${ago <= 1 ? '방금' : ago + '턴 전'}`))),
-          c.where ? h('div', { class: 'cast-row' }, h('span', {}, '📍 있는 곳'), h('span', {}, c.where, ' ', h('button', { class: 'btn small', style: { padding: '1px 8px', marginLeft: '4px' }, onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(n); } }, '🗺 지도'))) : '', row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
+          c.where ? h('div', { class: 'cast-row' }, h('span', {}, '📍 있는 곳'), h('span', {}, c.where === '?' ? '모름' : c.where, ' ', c.where === '?' ? '' : h('button', { class: 'btn small', style: { padding: '1px 8px', marginLeft: '4px' }, onclick: () => { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); mapPage(n); } }, '🗺 지도'))) : '', row('🎯 하는 일', c.doing), row('🩹 상태', c.state, 'hurt'),
           row('🎂 나이 (달력)', (() => { const cc = K.calOf(b); if (!cc) return ''; const l = (b.lore || []).find((x) => x && x.name === n); const a = l && K.ageNow(cc, plain(l.content || ''), K.parseWhen(m.when).day || 0); return a ? (a.age < 0 ? `아직 태어나기 전 (${a.born}년생)` : `만 ${a.age}세 가량 · ${a.born}년생`) : ''; })()),
+          row('🧭 지나온 길', (c.hist || []).length ? (c.hist || []).slice(-4).map((h0) => `${h0.when ? cw(h0.when) + ' ' : ''}${[h0.where, h0.doing].filter((x) => x && x !== '?').join('·') || h0.state || '?'}`).join(' → ') + ' → 지금' : ''),
+          c.at ? h('div', { class: 'cast-row' }, h('span', {}, '✏️ 처지'), h('span', {}, h('select', { onchange: async (e) => { const v = e.target.value; const note = v === 'here' || v === 'away' ? (prompt('한마디 (비워도 돼요). 예) 조사 마치고 풀려남', '') || '') : ''; castSetStatus(m, n, v, note.trim()); applyMem(); await persist(); toast('✏️ 고쳤어요. 다음 답부터 이걸 따라요'); paint(); } },
+            [['here', '평소 (여기 있음)'], ['away', '자리 비움 (조사·입원 등)'], ['missing', '실종 (행방 모름)'], ['dead', '사망']].map(([v, t]) => h('option', { value: v, selected: castStatus(c) === v }, t))))) : '',
           row('🌱 시기', lk.age && lk.age.ko && `${lk.age.label ? `[${lk.age.label}] ` : ''}${lk.age.ko}`),
           row('⚡ 변신·전투', lk.form && lk.form.ko), row('👕 옷차림', lk.outfit && lk.outfit.ko && `${lk.outfit.name ? `[${lk.outfit.name}] ` : ''}${lk.outfit.ko}`),
           row('🦾 몸의 변화', lk.perm && lk.perm.ko), row('💧 지금 모습', lk.temp && lk.temp.ko),
