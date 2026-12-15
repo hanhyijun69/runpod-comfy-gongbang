@@ -1244,3 +1244,21 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .botcard.storycard { margin-left: 18px; border-left: 3px solid var(--accent); }
 .story-pill { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; vertical-align: middle; }
 .story-of { display: block; font-weight: 400; color: var(--dim); font-size: 11.5px; line-height: 1.2; }
+
+/* 📕 지난 장 접기 · 장 이동 · 줄거리 */
+.pp-chapbar { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-bottom: 1px solid #2e2e3a; background: #17171d; color: #e8e8f0; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; cursor: pointer; text-align: left; overflow: hidden; }
+.pp-chapbar[hidden], .pp-chapnav[hidden] { display: none; }
+.pp-chapbar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-chapbar em { margin-left: auto; font-style: normal; font-weight: 400; color: #7f79a8; font-size: 12px; flex: none; }
+.pp-chapnav { flex: none; display: flex; gap: 6px; padding: 5px 10px; background: #17171d; border-top: 1px solid #2e2e3a; }
+.pp-chapnav button { flex: 1; border: 1px solid #3a3a48; background: #262631; color: #dcd9ee; border-radius: 10px; padding: 8px 4px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.pp-chapnav button.c { flex: 2; font-weight: 700; }
+.pp-chapnav button:disabled { opacity: .35; cursor: default; }
+.cs-now { background: var(--bg2, #7c5cff22); border: 1px solid var(--line, #8884); border-radius: 12px; padding: 9px 12px; margin-bottom: 10px; font-size: 13.5px; line-height: 1.55; }
+.cs-now b { display: block; margin-bottom: 2px; }
+.cs-row { border-bottom: 1px solid var(--line, #8883); padding: 9px 4px; cursor: pointer; }
+.cs-row.on { background: var(--bg2, #7c5cff22); border-radius: 10px; padding: 9px 8px; }
+.cs-t { display: flex; gap: 6px; font-size: 14px; }
+.cs-t em { margin-left: auto; font-style: normal; font-size: 12px; opacity: .6; white-space: nowrap; }
+.cs-row p { margin: 2px 0 0; font-size: 13px; opacity: .75; line-height: 1.5; }
+@media (min-width: 900px) { .pp-chapbar { font-size: 14px; padding: 7px 22px; } .pp-chapnav { padding: 6px 22px; } }
