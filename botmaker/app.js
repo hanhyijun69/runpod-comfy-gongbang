@@ -4765,11 +4765,13 @@ async function playScreen(p, fresh) {
     const sents = String(text).split(/(?<=[.!?…。])\s+|\n+/);
     for (const n of names) {
       const ks = nameKeys(n);
-      const hit = ks.some((k) => text.includes(k));
+      // 이름 일부(성 뗀 이름)는 "소리가 났다" 같은 일반 낱말에도 걸려서, 앞이 한글이 아닐 때만 쳐요. 처음 등장은 전체 이름이 나와야 해요
+      const keyIn = (t, k) => { if (k === n) return t.includes(k); for (let i = t.indexOf(k); i >= 0; i = t.indexOf(k, i + 1)) if (!/[가-힣]/.test(t[i - 1] || ' ')) return true; return false; };
+      const hit = ks.some((k) => keyIn(text, k));
       if (!hit) continue;
-      if (!seen.has(n)) { seen.add(n); if (!backfill && n !== b.name) found.push({ n, kind: 'first', keys: ks }); continue; }
+      if (!seen.has(n)) { if (!text.includes(n)) continue; seen.add(n); if (!backfill && n !== b.name) found.push({ n, kind: 'first', keys: ks }); continue; }
       if (!backfill && AWAKE.test(text)) {
-        const near = sents.some((st) => AWAKE.test(st) && ks.some((k) => st.includes(k)));
+        const near = sents.some((st) => AWAKE.test(st) && ks.some((k) => keyIn(st, k)));
         p.cutAt ||= {};
         if (near && !(p.cutAt[n] != null && idx - p.cutAt[n] < 8)) { p.cutAt[n] = idx; found.push({ n, kind: 'awake', keys: ks, awake: true }); }
       }
@@ -4792,7 +4794,7 @@ async function playScreen(p, fresh) {
     const found = cutScan(idx, text, false);
     if (readOf().fxCut === false) return;
     // 읽는 자리에 닿았을 때 떠요 (답이 오자마자 뜨면 글을 읽기도 전에 미리 보여서 별로예요)
-    for (const c of found.slice(0, 2)) readWhen(idx, (t) => c.keys.some((k) => t.includes(k)) && (!c.awake || AWAKE.test(t)), () => { cutQ.push(c); cutShow(); });
+    for (const c of found.slice(0, 2)) readWhen(idx, (t) => c.keys.some((k) => k === c.n ? t.includes(k) : [...t.matchAll(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].some((m) => !/[가-힣]/.test(t[m.index - 1] || ' '))) && (!c.awake || AWAKE.test(t)), () => { cutQ.push(c); cutShow(); });
   };
   // 👀 읽는 자리 기다리기: 그 구절이 화면 안에 들어와 잠깐 머물러야 연출이 떠요 (스크롤·읽는 속도에 맞춤. 요소가 아니라 위치만 보니 다시 그려도 안 끊겨요)
   const readQ = []; let readTm = 0;
@@ -4830,7 +4832,7 @@ async function playScreen(p, fresh) {
     try {
       const norm = (x) => String(x || '').replace(/[\s·\-_'"「」『』]/g, '');
       const T = norm(text);
-      const cands = itemsOf(b).list.filter((it) => isSkill(it) && it.name && norm(it.name).length >= 2 && T.includes(norm(it.name)) && !(p.fxSkillAt[it.id] != null && idx - p.fxSkillAt[it.id] < 4));
+      const cands = itemsOf(b).list.filter((it) => isSkill(it) && it.name && norm(it.name).length >= 2 && T.includes(norm(it.name)) && !(p.fxSkillAt[it.id] != null && idx - p.fxSkillAt[it.id] < 4) && skillCastIn(text, it));
       cands.sort((x, y) => norm(y.name).length - norm(x.name).length);
       skill = cands[0] || null;
     } catch (e) { console.warn('능력 찾기 실패', e); }
@@ -8900,6 +8902,34 @@ const typeIcon = (ty) => (ITEM_TYPES.find((x) => x[0] === ty) || ITEM_TYPES[0])[
 const splitNames = (s) => String(s || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
 const itemType = (it) => it.type || '아이템';
 const isSkill = (it) => itemType(it) === '스킬';
+// 🎯 글 속 낱말이 정말 그 스킬을 "쓴" 장면인지: 이름이 [ ]「」『』《》로 묶였거나, 이름 가까이에 쓰는 동사(발동·시전·펼치…)가 있어야 해요.
+// 이름이 2글자 이하이거나 평범한 말("문지방을 넘는다", "멈춰")이면 그 스킬 주인(이름·열쇠말)이 같은 문장이나 바로 앞 문장에도 나와야 해요. 대사 속 낱말만으로는 안 쳐요.
+const CAST_VERB = /발동|시전|사용(?:했|한|하)|펼쳤|펼친|펼치|펼쳐|발휘|구사|전개|해방|꺼내|일으켰|뻗었|내질렀|터뜨렸|풀어냈|걸었다|걸어냈|휘둘렀|쏘아|쏘았|날렸|날려/;
+function skillCastIn(text, it, owners) {
+  const nn = (x) => String(x || '').replace(/[\s·\-_'"「」『』\[\]《》<>]/g, '');
+  const names = [it.name, ...(it.alias || [])].filter((x) => nn(x).length >= 2);
+  const own = owners || splitNames(it.owner);
+  const sents = String(text).split(/(?<=[.!?…。])\s+|\n+/);
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (let i = 0; i < sents.length; i++) {
+    const st = sents[i];
+    for (const nm of names) {
+      const base = String(nm).trim(); if (!base) continue;
+      const loose = new RegExp(base.split(/[\s·\-_]+/).map(esc).join('[\\s·\\-_]*'));
+      const m = loose.exec(st); if (!m) continue;
+      const wrapped = /[\[「『《<]\s*$/.test(st.slice(0, m.index)) && /^\s*[\]」』》>]/.test(st.slice(m.index + m[0].length));
+      const near = st.slice(Math.max(0, m.index - 14), m.index + m[0].length + 18);
+      const verb = CAST_VERB.test(near);
+      if (!wrapped && !verb) continue;
+      const short = nn(base).length <= 2;
+      if (!short && wrapped) return true; // 이름이 분명히 묶여 있으면 주인 확인 없이도 OK
+      const ctx = (sents[i - 1] || '') + ' ' + st;
+      if (!own.length) return wrapped || verb;
+      if (own.some((o) => o && (ctx.includes(o) || (o.length === 3 && ctx.includes(o.slice(1)))))) return true;
+    }
+  }
+  return false;
+}
 // 🎓 숙련도: ▶ 플레이 안에서는 그 이야기에서 쌓인 횟수(masteryUses)를, 밖에서는 도감에 적은 시작 숙련도만 써요
 let masteryUses = null; // (인물, 스킬 이름) → 횟수
 const skillMst = (it, owner) => SK.mastery(it, masteryUses ? masteryUses(owner, it.name) : 0, owner);
