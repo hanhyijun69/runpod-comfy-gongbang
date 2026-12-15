@@ -5078,9 +5078,19 @@ async function playScreen(p, fresh) {
     const news = fresh0.filter((l) => !known.has(normName(l.name)));
     if (fresh0.length !== news.length) { p.loreSeen = [...seen, ...fresh0.filter((l) => !news.includes(l)).map((l) => l.id)]; persist(); } // 이미 이야기에 나온 이름은 조용히 '안다'로
     if (!news.length) { introEl.replaceChildren(); return; }
-    const picks = new Map(news.map((l) => [l.id, ['person', 'monster'].includes(kindOf(l))]));
+    const toStory = !!b.story && ob !== b; // 📖 이야기 봇이면 고른 카드를 이야기 봇에 실제로 복사해요 (안 고른 건 이 이야기엔 없는 걸로)
+    const picks = new Map(news.map((l) => [l.id, toStory || ['person', 'monster'].includes(kindOf(l))]));
     const done = async (bring) => {
       const ch = news.filter((l) => bring && picks.get(l.id));
+      if (toStory && ch.length) {
+        let nCard = 0, nImg = 0;
+        for (const l of ch) {
+          if (b.lore.some((x) => x.id === l.id)) continue;
+          b.lore.push(structuredClone(l)); b.story.base[l.id] = loreSig(l); nCard++;
+          for (const im of ob.images || []) if (im.who === l.name && !b.images.some((x) => x.id === im.id)) { b.images.push({ ...im, sharedFrom: ob.id }); nImg++; } // 그림은 복사 없이 원본 것을 가리켜요
+        }
+        if (nCard) { touch(); await saveNow(); if (!busyNow) { try { await reload(); } catch (e) { console.warn('엔진 다시 올리기', e); } } plog(`🆕 원본에서 카드 ${nCard}개를 이야기 봇에 복사${nImg ? ` (그림 ${nImg}장)` : ''}`); }
+      }
       p.mem.intro = [...(p.mem.intro || []).filter((x) => !x.done), ...ch.map((l) => ({ id: l.id, name: l.name, kind: introKind(l).split(' ')[1], brief: introBrief(l), keys: [...new Set([l.name, ...(l.keys || [])])].filter((k) => String(k).length >= 2).slice(0, 6), at: E.messages().length }))].slice(-12);
       p.loreSeen = [...new Set([...(p.loreSeen || []), ...news.map((l) => l.id)])];
       introEl.replaceChildren(); applyMem(); await persist();
@@ -5088,7 +5098,7 @@ async function playScreen(p, fresh) {
     };
     introEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
       h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `🆕 원본 봇에 새로 생긴 것 ${news.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
-      h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
+      h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
       news.slice(0, 12).map((l) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: picks.get(l.id), onchange: (e) => picks.set(l.id, e.target.checked) }), h('span', {}, h('b', {}, `${introKind(l)} ${l.name}`), h('small', { style: { display: 'block', opacity: 0.75 } }, introBrief(l))))),
       news.length > 12 ? h('div', { class: 'hint' }, `…그리고 ${news.length - 12}개 더 (알고만 있어요)`) : '',
       h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn small primary', onclick: () => done(true) }, '고른 것 이야기에 들이기'), h('button', { class: 'btn small', onclick: () => done(false) }, '알고만 있기'))));
