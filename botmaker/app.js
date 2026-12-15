@@ -8216,33 +8216,41 @@ ${out.join('\n')}
   };
   const moreSheet = () => {
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
-    const c = sheet('☰ 더보기', h('div', { class: 'menu' },
-      h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
-      h('div', { class: 'menu-h' }, '기억·기록 보기'),
-      h('button', { onclick: () => { c(); wikiPage(); } }, h('b', {}, '📚 위키 (이 이야기 기준)'), h('small', {}, '인물·몬스터·세력·티어·도감을 이 이야기 지금 상태로 봐요. 원본과 다른 곳엔 바뀜 표시')),
-      h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
-      h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
-      h('button', { onclick: () => { c(); posterSheet(); } }, h('b', {}, `🎞 장 포스터${(p.mem.posters || []).length ? ` (${p.mem.posters.length})` : ''}`), h('small', {}, '한 장이 끝날 때마다 명장면·제목·날짜로 만든 포스터를 모아 봐요')),
-      h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
-      h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
-      h('button', { onclick: () => { c(); memCleanSheet(); } }, h('b', {}, '🧹 기억 정리'), h('small', {}, '같은 내용이 여러 번 쌓인 기록·낡은 경고를 지워요. 되돌리기 가능, AI 비용 없음')),
-      h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계·마음'), h('small', {}, '호감·신뢰 온도, 고백·동맹 같은 관계 이벤트, 사이가 달라진 기록')),
-      h('button', { onclick: () => { c(); newsSheet(); } }, h('b', {}, '📰 세계 소식'), h('small', {}, '이야기 날짜별로 쌓인 속보·뉴스·게시판을 모아 봐요')),
-      h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
-      h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
-      h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
-      h('button', { onclick: () => { c(); chgSheet(); } }, h('b', {}, `🕰 바뀐 것${(p.mem.chg || []).length ? ` (${p.mem.chg.length})` : ''}`), h('small', {}, '몸·능력·등급·관계·소속처럼 원본 봇과 달라진 것을 날짜순으로 봐요')),
-      h('div', { class: 'menu-h' }, '이야기 만지기'),
-      h('button', { onclick: () => { c(); recap(true); host.scrollTop = 0; } }, h('b', {}, '📅 지난 이야기'), h('small', {}, '지금까지 줄거리·최근 일·인물 근황 요약을 맨 위에 띄워요')),
-      h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
-      h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
-      h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
-      h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
-      h('div', { class: 'menu-h' }, '내보내기·설정'),
-      h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
-      h('button', { onclick: () => { c(); mergeSheet(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '이 이야기에서 바뀐 몸·능력·등급·관계·새 인물을 항목마다 골라 원본에 넣어요. 되돌리기도 돼요')),
-      h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
-      h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트'))));
+    const c = sheet('☰ 더보기', menuGrouped([
+      ['', [
+        h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
+        h('button', { onclick: () => { c(); wikiPage(); } }, h('b', {}, '📚 위키 (이 이야기 기준)'), h('small', {}, '인물·몬스터·세력·티어·도감을 이 이야기 지금 상태로 봐요. 원본과 다른 곳엔 바뀜 표시')),
+        h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
+        h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
+        h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
+        h('button', { onclick: () => { c(); recap(true); host.scrollTop = 0; } }, h('b', {}, '📅 지난 이야기'), h('small', {}, '지금까지 줄거리·최근 일·인물 근황 요약을 맨 위에 띄워요')),
+        h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
+        h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트')),
+      ]],
+      ['🧠 기억 관리 (점검·정리·바뀐 것)', [
+        h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
+        h('button', { onclick: () => { c(); memCleanSheet(); } }, h('b', {}, '🧹 기억 정리'), h('small', {}, '같은 내용이 여러 번 쌓인 기록·낡은 경고를 지워요. 되돌리기 가능, AI 비용 없음')),
+        h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계·마음'), h('small', {}, '호감·신뢰 온도, 고백·동맹 같은 관계 이벤트, 사이가 달라진 기록')),
+        h('button', { onclick: () => { c(); chgSheet(); } }, h('b', {}, `🕰 바뀐 것${(p.mem.chg || []).length ? ` (${p.mem.chg.length})` : ''}`), h('small', {}, '몸·능력·등급·관계·소속처럼 원본 봇과 달라진 것을 날짜순으로 봐요')),
+      ], true],
+      ['🌍 세계 더 보기 (포스터·소식·지도·도감)', [
+        h('button', { onclick: () => { c(); posterSheet(); } }, h('b', {}, `🎞 장 포스터${(p.mem.posters || []).length ? ` (${p.mem.posters.length})` : ''}`), h('small', {}, '한 장이 끝날 때마다 명장면·제목·날짜로 만든 포스터를 모아 봐요')),
+        h('button', { onclick: () => { c(); newsSheet(); } }, h('b', {}, '📰 세계 소식'), h('small', {}, '이야기 날짜별로 쌓인 속보·뉴스·게시판을 모아 봐요')),
+        h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
+        h('button', { onclick: () => { c(); freshSheet(); } }, h('b', {}, `✨ 새로 생김${freshCount() ? ` (${freshCount()})` : ''}`), h('small', {}, '이야기 중 새로 나온 인물·괴물·장소·장비를 보고 ✅ 확정해요. 메인 봇은 그대로예요')),
+        h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
+      ], true],
+      ['🎭 재미 더하기 (개입·시점·대결)', [
+        h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
+        h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
+        h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
+      ], true],
+      ['📤 내보내기·원본 반영', [
+        h('button', { onclick: () => { c(); bookSheet(); } }, h('b', {}, '📕 책으로 내보내기'), h('small', {}, '이야기와 삽화를 책처럼 읽는 파일 하나로 묶어요')),
+        h('button', { onclick: () => { c(); mergeSheet(); } }, h('b', {}, '🧩 원본 봇에 반영하기'), h('small', {}, '이 이야기에서 바뀐 몸·능력·등급·관계·새 인물을 항목마다 골라 원본에 넣어요. 되돌리기도 돼요')),
+        h('button', { onclick: () => { c(); exportSheet(); } }, h('b', {}, '📲 포켓리스로 가져가기'), h('small', {}, '봇 파일과 지금까지의 대화를 내보내요')),
+      ], true],
+    ]));
   };
   // 봇 파일을 엔진에 (다시) 올려요. 봇 쪽 설정(📰 세상 반응 등)을 바꾼 뒤에도 불러요.
   const reload = async () => {
