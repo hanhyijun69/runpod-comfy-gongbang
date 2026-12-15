@@ -585,7 +585,9 @@ function guideSheet() {
   db.setKv('guideSeen', 1).catch(() => {});
 }
 
+const closeHiddenPlay = () => document.querySelectorAll('.playpage').forEach((x) => { if (x.style.display === 'none') { if (x.__close) x.__close(); else x.remove(); } });
 async function home() {
+  closeHiddenPlay();
   await saveNow();
   state.bot = null;
   state.nav++;
@@ -672,6 +674,7 @@ async function doImport() {
 
 // ---------- 작업판 ----------
 async function openBot(id) {
+  if (!(state.bot && state.bot.id === id)) closeHiddenPlay();
   state.nav++;
   const bot = await db.getBot(id);
   if (!bot) return home();
@@ -692,7 +695,7 @@ function renderBot() {
   const body = h('div', { class: 'board' });
   const drawBody = () => body.replaceChildren(state.view === 'map' ? worldMapTab() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : cardView());
   const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
-  const seg = h('div', { class: 'seg' }, [['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { state.view = k; renderBot(); } }, t)));
+  const seg = h('div', { class: 'seg' }, (b.story ? [['chat', '💬 채팅']] : []).concat([['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감']]).map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { if (k === 'chat') return showPlay(); state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
     h('header', { class: 'top' },
@@ -702,7 +705,7 @@ function renderBot() {
         : h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
       h('button', { class: 'btn ghost save', onclick: saveOut, 'aria-label': '저장', title: '저장하기 (파일로 내보내기)' }, '💾', h('span', { class: 'lbl' }, ' 저장')),
       h('button', { class: 'btn ghost', onclick: () => testChat(), 'aria-label': '시험 대화', title: '시험 대화 (AI와 대화해 보기)' }, '💬', h('span', { class: 'lbl' }, ' 시험')),
-      h('button', { class: 'btn ghost play', onclick: () => (b.story ? playStory() : playHome()) }, b.story ? '▶ 이어하기' : '▶ 플레이'),
+      h('button', { class: 'btn ghost play', onclick: () => (b.story ? showPlay() : playHome()) }, b.story ? '▶ 이어하기' : '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기', title: '더 보기' }, '⋯'),
     ),
     h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items'].includes(state.view) && probe),
@@ -4719,6 +4722,8 @@ async function storyHandOver(id) {
     if (cloud.configured(state.settings)) cloud.push(state.settings, db, y).catch((e) => console.warn('이야기 봇 올리기', e));
   }
 }
+// 숨겨 둔 채팅 화면이 있으면 그대로 다시 보여 주고, 없으면 이야기를 열어요
+function showPlay() { const pg = document.querySelector('.playpage'); if (pg && pg.__show) pg.__show(); else playStory(); }
 // 열려 있는 이야기 봇의 이야기(플레이)를 이어서 열어요
 async function playStory() {
   const b = state.bot;
@@ -7022,6 +7027,22 @@ async function playScreen(p, fresh) {
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
+  // 📖 이야기 봇: 채팅 화면 위에 [💬 채팅 | 🗂 카드 | 🗺 지도 | 🏆 티어 | 📦 도감] 줄. 카드 쪽을 누르면 채팅 화면은 지우지 않고 숨겨 두고(엔진·기억 그대로) 아래 봇 화면을 보여 줘요
+  if (b.story) {
+    let hostScroll = 0;
+    const loreKey = () => { try { return sigStr(JSON.stringify([b.lore, b.description, b.scenario, b.personality, b.first_mes])); } catch { return ''; } };
+    let loadKey = loreKey();
+    page.__close = () => closeMe();
+    page.__hide = () => { hostScroll = host.scrollTop; page.style.display = 'none'; document.body.classList.remove('inplay'); };
+    page.__show = async () => {
+      page.style.display = ''; document.body.classList.add('inplay'); host.scrollTop = hostScroll;
+      const k = loreKey(); // 카드를 고치고 왔으면 엔진에 다시 올려서 AI가 바뀐 설정을 알게 해요
+      if (k !== loadKey && !busyNow) { loadKey = k; try { await reload(); host.scrollTop = hostScroll; toast('📖 고친 카드를 이야기에 반영했어요', 3000); } catch (e) { console.warn('카드 반영', e); } }
+    };
+    const tabs = h('div', { class: 'pp-tabs' }, [['chat', '💬 채팅'], ['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감']].map(([k, t]) =>
+      h('button', { class: 'pp-tab' + (k === 'chat' ? ' on' : ''), onclick: () => { if (k === 'chat') return; page.__hide(); state.view = k; renderBot(); } }, t)));
+    page.querySelector('.pp-head').after(tabs);
+  }
   // 연출(하늘 줄·날씨·속보·관계 카드)이 이상한 기록 때문에 멈춰도 플레이 화면 자체는 끝까지 열려야 해요 (뒤로 가기·누르기 연결이 이 아래에 있어요)
   for (const [nm, f] of [['하늘·분위기', fxUpdate], ['속보 줄', newsTick], ['관계 카드', bondShow]]) { try { f(); } catch (e) { console.warn('연출 실패: ' + nm, e); } }
   let view = null; // 펼쳐 본 기사·게시글 화면
