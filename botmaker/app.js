@@ -7247,6 +7247,7 @@ async function playScreen(p, fresh) {
     if (view) { view.remove(); view = null; return true; }
     const sheets = [...document.querySelectorAll('.sheet-bg')];
     if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
+    if (page.style.display === 'none' && page.__show) { page.__show(); return true; } // 📖 카드·지도 탭을 보다가 뒤로 가기 = 💬 채팅으로 돌아가요
     if (mapOpen) { mapOpen.close(); return true; }
     closeMe(true); return false;
   };
