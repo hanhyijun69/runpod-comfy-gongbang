@@ -81,8 +81,8 @@ function toast(msg, ms = 2500, action, kind) {
   if (!action && !kind && POD_OFF_ERR.test(String(msg))) { action = ['⚡ 공방 켜기', () => podPower()]; ms = Math.max(ms, 9000); }
   if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
-  t.className = kind === 'ach' ? 'ach' : '';
-  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [msg]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
+  t.className = kind === 'ach' ? 'ach' : action ? 'has-act' : '';
+  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [h('span', { class: 't-msg' }, msg)]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -3871,6 +3871,27 @@ function mergeApply(b, p, rows, stageNames, src) {
   let n = 0;
   for (const { c, mode } of rows) {
     const lk = (mem.looks || {})[c.who] || {};
+    if (c.kind === 'hand' && c.handSub === 'rel') {
+      const rs = relsOf(b); const r = rs.find((o) => relKey(o) === [c.ra, c.rb].sort().join('↔'));
+      undo.push({ t: 'rel', a: c.ra, b: c.rb, before: r ? r.label : null, after: c.to });
+      if (r) r.label = c.to; else rs.push({ a: c.ra, b: c.rb, label: c.to }); n++; continue;
+    }
+    if (c.kind === 'hand' && c.handSub === 'tier') {
+      const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === c.crit); if (!cr) continue;
+      const before = ((cr.items || {})[c.tw] || {}).tier || '';
+      cr.items[c.tw] = { ...(cr.items[c.tw] || {}), tier: c.to };
+      undo.push({ t: 'tier', crit: c.crit, who: c.tw, before, after: c.to }); n++; continue;
+    }
+    if (c.kind === 'hand' && c.handSub === 'item') {
+      const sit = src && itemsOf(src).list.find((x) => x.id === c.itemId); if (!sit) continue;
+      let it = t.list.find((x) => x.id === sit.id) || t.list.find((x) => normName(x.name) === normName(sit.name));
+      const gradeOk = (g) => t.grades.some((x) => x.name === g);
+      if (!it) { const ni = structuredClone(sit); if (!gradeOk(ni.grade)) ni.grade = t.grades[0].name; t.list.push(ni); undo.push({ t: 'itemAdd', id: ni.id }); n++; continue; }
+      const before = JSON.stringify(it); const keepId = it.id; const grade = gradeOk(sit.grade) ? sit.grade : it.grade;
+      for (const k of Object.keys(it)) delete it[k];
+      Object.assign(it, structuredClone(sit), { id: keepId, grade });
+      undo.push({ t: 'itemSet', id: keepId, before, after: JSON.stringify(it) }); n++; continue;
+    }
     if (c.kind === 'hand') { // 📖 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 (원본의 자동 칸은 그대로)
       const sl = src && src.lore.find((x) => x.id === c.handId); if (!sl) continue;
       const bodyS = loreBody(sl);
@@ -3947,6 +3968,7 @@ function mergeUndo(b, entry) {
     else if (u.t === 'lore') { const l = b.lore.find((x) => x.id === u.id); if (!l) continue; if (snapOf(l) !== u.after) { skip++; continue; } const o = JSON.parse(u.before); l.content = o.content; l.keys = o.keys; if (o.stages) extOf(l).gongbang_stages = o.stages; else delete extOf(l).gongbang_stages; if (o.look) extOf(l).gongbang_look = o.look; else delete extOf(l).gongbang_look; ok++; }
     else if (u.t === 'tier') { const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === u.crit); const v = cr && (cr.items || {})[u.who]; if (!v || v.tier !== u.after) { skip++; continue; } if (u.before) v.tier = u.before; else delete cr.items[u.who]; ok++; }
     else if (u.t === 'rel') { const rs = relsOf(b); const i = rs.findIndex((o) => (o.a === u.a && o.b === u.b) || (o.a === u.b && o.b === u.a)); if (i < 0 || rs[i].label !== u.after) { skip++; continue; } if (u.before == null) rs.splice(i, 1); else rs[i].label = u.before; ok++; }
+    else if (u.t === 'itemSet') { const it = t.list.find((o) => o.id === u.id); if (!it || JSON.stringify(it) !== u.after) { skip++; continue; } for (const k of Object.keys(it)) delete it[k]; Object.assign(it, JSON.parse(u.before)); ok++; }
     else if (u.t === 'itemAdd') { const i = t.list.findIndex((o) => o.id === u.id); if (i >= 0) { t.list.splice(i, 1); ok++; } }
     else if (u.t === 'item') { const it = t.list.find((o) => o.id === u.id); if (!it || JSON.stringify(it[u.k] ?? null) !== JSON.stringify(u.after ?? null)) { skip++; continue; } if (u.before == null) delete it[u.k]; else it[u.k] = u.before; ok++; }
   }
@@ -4777,6 +4799,20 @@ const AUTO_TAIL = /\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/;
 const loreBody = (l) => String((l && l.content) || '').replace(AUTO_TAIL, '').trim();
 const loreSig = (l) => sigStr(JSON.stringify([l.name, l.keys, loreBody(l), l.enabled, l.constant, l.order])); // [관계·자동] 같은 자동 칸은 빼고 지문을 내요
 const loreSigFull = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.enabled, l.constant, l.order])); // 1단계 때 만든 예전 지문과도 맞춰 봐요
+// 원본에서 (이야기 시작 뒤) 이미 있던 카드를 고친 것 → 이야기 봇으로 가져올 후보. 이야기 봇에서도 고쳤으면 conflict
+function introEdits(sb, ob, seen) {
+  const base = (sb.story && sb.story.base) || {}; const out = [];
+  for (const o of ob.lore) {
+    if (groupIdOf(o) || !String(o.name || '').trim() || !Object.prototype.hasOwnProperty.call(base, o.id)) continue;
+    const sig = loreSig(o);
+    if (base[o.id] === sig || base[o.id] === loreSigFull(o)) continue; // 원본은 그대로
+    if (seen && seen[o.id] === sig) continue; // 이미 물어봤어요
+    const l = sb.lore.find((x) => x.id === o.id); if (!l) continue;
+    if (loreBody(l) === loreBody(o)) continue; // 이미 같아요
+    out.push({ o, l, conflict: base[o.id] !== loreSig(l) && base[o.id] !== loreSigFull(l) });
+  }
+  return out;
+}
 // 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 보낼 후보 (원본이 이야기 시작 뒤 같은 카드를 또 고쳤으면 conflict)
 function handRows(sb, ob) {
   const st = sb && sb.story; if (!st || !ob) return [];
@@ -4793,7 +4829,41 @@ function handRows(sb, ob) {
     const conflict = !!o && sub === 'edit' && base[l.id] !== loreSig(o) && base[l.id] !== loreSigFull(o);
     out.push({ id: `hand:${l.id}:${sigStr(loreBody(l))}`, kind: 'hand', who: l.name, what: sub === 'new' ? '직접 만듦' : '직접 고침', from: '', to: clip(loreBody(l).replace(/\s+/g, ' '), 60), when: '', handId: l.id, handConflict: conflict, handNow: o ? clip(loreBody(o).replace(/\s+/g, ' '), 60) : '' });
   }
+  return out.concat(handRowsX(sb, ob));
+}
+// 이야기 봇에서 직접 고친 관계·도감(물건·스킬)·티어 → 원본에 보낼 후보 (시작 모습 story.baseX 와 비교)
+function handRowsX(sb, ob) {
+  const bx = sb.story && sb.story.baseX; if (!bx) return [];
+  const out = []; const mk = (o) => ({ kind: 'hand', when: '', handConflict: false, handNow: '', ...o });
+  for (const r of relsOf(sb)) {
+    const k = relKey(r); if (bx.rels[k] === r.label) continue;
+    const o = relsOf(ob).find((x) => relKey(x) === k); if (o && o.label === r.label) continue;
+    out.push(mk({ id: `hand:rel:${k}:${sigStr(r.label)}`, who: '💞 관계', what: `${r.a} ↔ ${r.b}`, from: bx.rels[k] || '', to: r.label, handSub: 'rel', ra: r.a, rb: r.b, handConflict: !!o && bx.rels[k] !== undefined && o.label !== bx.rels[k], handNow: o ? o.label : '' }));
+  }
+  const ot = itemsOf(ob).list;
+  for (const it of itemsOf(sb).list) {
+    const sg = itemSig(it); if (bx.items[it.id] === sg) continue;
+    const o = ot.find((x) => x.id === it.id) || ot.find((x) => normName(x.name) === normName(it.name));
+    if (o && itemSig(o) === sg) continue;
+    out.push(mk({ id: `hand:item:${it.id}:${sg}`, who: '📦 도감', what: `${it.type || '물건'} 「${it.name}」 ${o ? '직접 고침' : '직접 만듦'}`, from: '', to: clip([it.owner, it.effect || it.desc].filter(Boolean).join(' · '), 60) || it.grade || '', handSub: 'item', itemId: it.id, handConflict: !!o && bx.items[it.id] !== undefined && itemSig(o) !== bx.items[it.id], handNow: o ? clip([o.owner, o.effect || o.desc].filter(Boolean).join(' · '), 60) : '' }));
+  }
+  try {
+    if (sb.tiers) for (const c of tierCrits(tiersOf(sb))) for (const [who, v] of Object.entries(c.items || {})) {
+      const key = `${tierShort(c)}|${who}`; if (!v || !v.tier || bx.tiers[key] === v.tier) continue;
+      const oc = ob.tiers && tierCrits(tiersOf(ob)).find((x) => tierShort(x) === tierShort(c)); const ov = oc && ((oc.items || {})[who] || {}).tier;
+      if (!oc || ov === v.tier) continue;
+      out.push(mk({ id: `hand:tier:${key}:${v.tier}`, who: '🏆 티어', what: `${who} · ${tierShort(c)}`, from: bx.tiers[key] || '', to: v.tier, handSub: 'tier', crit: tierShort(c), tw: who, handConflict: ov !== undefined && bx.tiers[key] !== undefined && ov !== bx.tiers[key], handNow: ov || '' }));
+    }
+  } catch (e) { console.warn('티어 비교', e); }
   return out;
+}
+// 관계·도감·티어의 "시작 모습" (이야기 봇에서 직접 고친 것을 알아내려고 지문만 적어 둬요)
+const relKey = (r) => [r.a, r.b].sort().join('↔');
+const itemSig = (it) => sigStr(JSON.stringify([it.name, it.type, it.grade, it.owner, it.effect, it.desc, it.origin, it.lvBy || null]));
+function xSnapshot(b) {
+  const tiers = {};
+  try { if (b.tiers) for (const c of tierCrits(tiersOf(b))) for (const [who, v] of Object.entries(c.items || {})) if (v && v.tier) tiers[`${tierShort(c)}|${who}`] = v.tier; } catch {}
+  return { rels: Object.fromEntries(relsOf(b).map((r) => [relKey(r), r.label])), items: Object.fromEntries(itemsOf(b).list.map((it) => [it.id, itemSig(it)])), tiers };
 }
 function makeStoryBot(src, title, extra) {
   const c = structuredClone(src);
@@ -4802,6 +4872,7 @@ function makeStoryBot(src, title, extra) {
   c.images = c.images.map((im) => ({ ...im, sharedFrom: im.sharedFrom || src.id })); // 이미 빌려 온 그림은 그 주인을 그대로, 내 그림은 이 봇을 가리켜요
   c.story = { of: root, title, created: Date.now(), playId: null, base: {}, baseUpdated: src.updated || 0, ...(extra || {}) };
   c.story.base = src.story && src.story.base ? { ...src.story.base } : Object.fromEntries(src.lore.map((l) => [l.id, loreSig(l)]));
+  c.story.baseX = src.story && src.story.baseX ? structuredClone(src.story.baseX) : xSnapshot(src);
   return c;
 }
 const storiesOf = async (origId) => (await db.listBots()).filter((x) => x.story && x.story.of === origId).sort((a, c) => (c.updated || 0) - (a.updated || 0));
@@ -4816,6 +4887,21 @@ async function storyHandOver(id) {
 }
 // 숨겨 둔 채팅 화면이 있으면 그대로 다시 보여 주고, 없으면 이야기를 열어요
 function showPlay() { const pg = document.querySelector('.playpage'); if (pg && pg.__show) pg.__show(); else playStory(); }
+// 📖 예전 방식 이야기를 이야기 봇으로 옮겨요: 원본 복사본(이야기 봇)을 만들고 이야기(대화·기억·삽화)는 그대로 그 봇에 붙여요.
+// 옮기기 전에 원본의 🕘 버전과 이야기 사본(이 기기 'playbak:<id>')을 남겨요. 위키의 바뀐 것은 지금처럼 이야기 기억(mem)에서 겹쳐 보여요.
+async function playToStory(p, orig) {
+  await addVersion(orig, `📖 "${p.title}" 이야기 봇으로 옮기기 전`).catch((e) => console.warn(e));
+  await db.setKv('playbak:' + p.id, JSON.parse(JSON.stringify(p)));
+  const oldBot = p.botId;
+  const sb = makeStoryBot(orig, p.title, { migrated: Date.now() });
+  sb.story.playId = p.id;
+  p.origId = orig.id; p.loreSeen = Object.keys(sb.story.base); // 지금까지 원본에 있던 카드는 "새로 생긴 것"으로 묻지 않아요
+  await db.putBot(sb); cloudPushSoon(sb.id);
+  await db.setKv(playsKey(oldBot), (await playList(oldBot)).filter((x) => x.id !== p.id));
+  p.botId = sb.id;
+  await playSave(p);
+  return sb;
+}
 // 열려 있는 이야기 봇의 이야기(플레이)를 이어서 열어요
 async function playStory() {
   const b = state.bot;
@@ -4933,6 +5019,7 @@ async function playHome() {
       h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, '📖 ' + topStory.sb.story.title), h('div', { class: 'pr-meta' }, `메시지 ${topStory.turns}개 · ${playAgo(topStory.at)}`)) : null,
     list.length && !topStory ? h('button', { class: 'playresume', onclick: async () => { let p; try { p = await playLoad(list[0]); } catch (e) { return toast(e.message || String(e), 6000); } if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
       h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, list[0].title), topSnip ? h('div', { class: 'pr-scene' }, topSnip) : null, h('div', { class: 'pr-meta' }, `메시지 ${list[0].turns}개 · ${playAgo(list[0].updated)}`)) : null,
+    !list.length && !topStory && h('p', { class: 'hint' }, '이야기는 Claude와 번갈아 글을 쓰며 만드는 긴 대화예요. 처음이면 아래 "+ 새 이야기"를 누르세요. 시작하면 글을 안 써도 "이어가기"만 눌러 볼 수 있어요.'),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
         close(); await playNew();
@@ -4959,6 +5046,12 @@ async function playHome() {
     list.length ? h('div', {}, h('h4', { class: 'playh' }, '예전 방식 이야기'), list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
         h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${playAgo(x.updated)}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
+      h('button', { class: 'btn small ai', title: '이 이야기를 원본을 복사한 이야기 봇으로 옮겨요', onclick: async (e) => {
+        if (!confirm(`"${x.title}"을 📖 이야기 봇으로 옮길까요?\n\n대화·기억·삽화는 그대로예요. 원본 봇은 안 바뀌고, 옮기기 전 버전은 🕘 버전 기록과 이 기기의 백업으로 남겨요.`)) return;
+        const btn = e.currentTarget; btn.disabled = true;
+        try { const p = await playLoad(x); if (!p) throw new Error('이 이야기를 못 찾았어요'); const sb = await playToStory(p, b); close(); await openBot(sb.id); toast('📖 이야기 봇으로 옮겼어요. 위 탭에서 카드·지도·티어·도감도 볼 수 있어요', 6000); await playStory(); }
+        catch (er) { btn.disabled = false; toast('못 옮겼어요: ' + (er.message || er), 7000); }
+      } }, '📖 옮기기'),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
@@ -5175,11 +5268,25 @@ async function playScreen(p, fresh) {
     const fresh0 = introLoreList(ob).filter((l) => !seen.has(l.id));
     const news = fresh0.filter((l) => !known.has(normName(l.name)));
     if (fresh0.length !== news.length) { p.loreSeen = [...seen, ...fresh0.filter((l) => !news.includes(l)).map((l) => l.id)]; persist(); } // 이미 이야기에 나온 이름은 조용히 '안다'로
-    if (!news.length) { introEl.replaceChildren(); return; }
     const toStory = !!b.story && ob !== b; // 📖 이야기 봇이면 고른 카드를 이야기 봇에 실제로 복사해요 (안 고른 건 이 이야기엔 없는 걸로)
+    const edits = toStory ? introEdits(b, ob, p.editSeen) : []; // 원본에서 이미 있던 카드를 고친 것
+    if (!news.length && !edits.length) { introEl.replaceChildren(); return; }
+    const epicks = new Map(edits.map((e) => [e.o.id, !e.conflict]));
     const picks = new Map(news.map((l) => [l.id, toStory || ['person', 'monster'].includes(kindOf(l))]));
     const done = async (bring) => {
       const ch = news.filter((l) => bring && picks.get(l.id));
+      if (edits.length) { // ✏️ 원본에서 고친 카드: 고른 건 이야기 봇 카드에 덮고, 안 고른 건 이번 고침은 다시 안 물어요
+        let nEd = 0; p.editSeen ||= {};
+        for (const { o, l } of edits) {
+          p.editSeen[o.id] = loreSig(o);
+          if (!(bring && epicks.get(o.id))) continue;
+          const tail = (String(l.content).match(AUTO_TAIL) || [''])[0];
+          l.content = loreBody(o) + tail; l.keys = [...(o.keys || [])]; l.enabled = o.enabled; l.constant = o.constant; l.order = o.order;
+          for (const k of ['gongbang_look', 'gongbang_stages', 'da_kind']) if (extOf(o)[k] !== undefined) extOf(l)[k] = structuredClone(extOf(o)[k]);
+          b.story.base[o.id] = loreSig(o); nEd++;
+        }
+        if (nEd) { touch(); await saveNow(); if (!busyNow) { try { await reload(); } catch (e) { console.warn('엔진 다시 올리기', e); } } plog(`✏️ 원본에서 고친 카드 ${nEd}개를 이야기 봇에 반영`); toast(`✏️ 카드 ${nEd}개를 이야기에 반영했어요`, 4000); }
+      }
       if (toStory && ch.length) {
         let nCard = 0, nImg = 0;
         for (const l of ch) {
@@ -5195,10 +5302,14 @@ async function playScreen(p, fresh) {
       if (ch.length) { plog(`🆕 이 이야기에 들일 것: ${ch.map((l) => l.name).join(', ')}`); toast(`🆕 ${ch.length}개를 이야기에 들여보낼게요. 흐름에 맞을 때 나와요`, 5000); }
     };
     introEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
-      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `🆕 원본 봇에 새로 생긴 것 ${news.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
-      h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
+      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, news.length ? `🆕 원본 봇에 새로 생긴 것 ${news.length}개` : `✏️ 원본 봇에서 고쳐진 카드 ${edits.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
+      !news.length ? '' : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
       news.slice(0, 12).map((l) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: picks.get(l.id), onchange: (e) => picks.set(l.id, e.target.checked) }), h('span', {}, h('b', {}, `${introKind(l)} ${l.name}`), h('small', { style: { display: 'block', opacity: 0.75 } }, introBrief(l))))),
       news.length > 12 ? h('div', { class: 'hint' }, `…그리고 ${news.length - 12}개 더 (알고만 있어요)`) : '',
+      edits.length ? h('div', { style: { marginTop: '6px' } },
+        news.length ? h('b', {}, `✏️ 원본에서 고쳐진 카드 ${edits.length}개`) : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, '체크한 카드는 이야기 봇의 같은 카드에 덮어써요 (자동 칸은 그대로).'),
+        edits.slice(0, 12).map((e) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: epicks.get(e.o.id), onchange: (ev) => epicks.set(e.o.id, ev.target.checked) }),
+          h('span', {}, h('b', {}, `${introKind(e.o)} ${e.o.name}`), e.conflict ? h('small', { style: { display: 'block', color: '#ffb38a' } }, '⚠ 이야기에서도 이 카드를 고쳤어요 · 체크하면 원본 글로 덮어요') : '', h('small', { style: { display: 'block', opacity: 0.75 } }, clip(loreBody(e.o).replace(/\s+/g, ' '), 80)))))) : '',
       h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn small primary', onclick: () => done(true) }, '고른 것 이야기에 들이기'), h('button', { class: 'btn small', onclick: () => done(false) }, '알고만 있기'))));
   };
   // 들여보낸 인물이 답에 나오면(또는 40개 메시지가 지나면) 목록에서 빼요
@@ -5281,7 +5392,7 @@ async function playScreen(p, fresh) {
     const m = p.mem;
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
-      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
+      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 Claude가 기억을 적기 시작해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
     side(); newsPaint(); bondShow();
   };
   // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
@@ -7151,6 +7262,7 @@ async function playScreen(p, fresh) {
     if (view) { view.remove(); view = null; return true; }
     const sheets = [...document.querySelectorAll('.sheet-bg')];
     if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
+    if (page.style.display === 'none' && page.__show) { page.__show(); return true; } // 📖 카드·지도 탭을 보다가 뒤로 가기 = 💬 채팅으로 돌아가요
     if (mapOpen) { mapOpen.close(); return true; }
     closeMe(true); return false;
   };
@@ -7364,6 +7476,7 @@ async function playScreen(p, fresh) {
     if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
     const ms = mergeState(p);
     const picked = (c) => { const x = ms.pick[chgKey(c)]; return x && x.id === c.id ? x.v : ''; };
+    if (sbot.story && !sbot.story.baseX) { sbot.story.baseX = xSnapshot(b); touch(); } // 예전에 만든 이야기 봇은 지금 원본을 시작 모습으로 봐요
     const all = chgLatest(p.mem).concat(sbot.story ? handRows(sbot, b) : []);
     const open = all.filter((c) => !picked(c)), no = all.filter((c) => picked(c) === 'no');
     // 같은 칸이 '시작 값 → … → 지금' 여러 번 바뀌었으면 처음 값을 보여 줘요
@@ -8314,6 +8427,7 @@ ${out.join('\n')}
         toast('🎨 이 기기의 공방 주소를 폰·다른 PC에서도 쓸까요?', 15000, ['네, 같이 쓰기', async () => { st.podSync = true; await podPush(); toast('이제 다른 기기에서도 공방이 연결돼요'); }]);
       }
     });
+    try { if (!localStorage.getItem('gbPlayTip')) { localStorage.setItem('gbPlayTip', '1'); toast('💡 아래 칸에 말하거나 그냥 [이어가기]를 눌러 보세요. 기억·지도·연표는 ☰ 더보기에 있어요', 14000, ['❓ 가이드', () => guideSheet()]); } } catch {}
     if (b.buzz === undefined) { b.buzz = true; touch(); await saveNow(); } // ▶ 플레이를 처음 여는 봇은 📰 세상 반응을 켜 둬요
     await reload();
     if (fresh) await persist();
