@@ -1275,3 +1275,11 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .pp-tabs { display: flex; gap: 6px; padding: 6px 8px; background: #1d1d26; border-bottom: 1px solid #2e2e3a; overflow-x: auto; flex: none; }
 .pp-tab { flex: none; border: 0; border-radius: 999px; padding: 5px 12px; background: #2a2a38; color: #b9b6cc; font-size: 13px; white-space: nowrap; }
 .pp-tab.on { background: var(--accent); color: #fff; font-weight: 700; }
+
+/* 빈 칸 안내 */
+.empty-big { text-align: center; background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 16px; padding: 22px 16px; display: grid; gap: 10px; justify-items: center; }
+.empty-big .eb-ic { font-size: 38px; }
+.empty-big .btn.big { width: 100%; padding: 13px; font-size: 16px; }
+.empty-big .eb-steps { width: 100%; text-align: left; margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--line); display: grid; gap: 6px; font-size: 14px; }
+.empty-big .eb-steps .ok { color: #2c9a5b; }
+.probe-i { flex: none; }
