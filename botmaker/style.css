@@ -1333,3 +1333,9 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
   .wk-table th { width: 4.6em; }
 }
 .wk-status, .wk-rd { overflow: hidden; }
+
+/* 🔄 이야기 봇 화면: 원본에서 바뀐 것이 있을 때 보이는 줄 */
+.orig-strip { display: flex; align-items: center; gap: 6px; flex: 1 0 100%; margin: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid #7c5cff88; background: #7c5cff26; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.orig-strip[hidden] { display: none; }
+.orig-strip small { opacity: .75; margin-left: auto; white-space: nowrap; }
+.orig-strip b { white-space: nowrap; }
