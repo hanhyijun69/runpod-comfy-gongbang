@@ -77,7 +77,16 @@ let toastTimer;
 // AI 연결이 안 돼서 난 오류에는 [연결하러 가기] 버튼을 붙여요 (글만 있으면 어디로 가야 할지 막막해서)
 const AI_CONN_ERR = /AI 연결을 먼저|서비스 계정 JSON|구독 연결 프로그램|구독 연결 오류|내 PC의 구독 연결|모델 이름을 적어|Claude Code\) 연결에서만/;
 const POD_OFF_ERR = /공방에 닿지 않아요|공방이 아직 켜지는 중|공방이 꺼져/;
+// 브라우저가 내는 영어 오류에 쉬운 말 한 줄을 붙여요 (무슨 일인지, 뭘 하면 되는지)
+const ERR_HINTS = [
+  [/Failed to fetch|NetworkError|Load failed|ERR_INTERNET|ERR_NETWORK|network error/i, '인터넷이 끊겼거나 서버에 닿지 못했어요. 잠시 뒤 다시 해 보세요'],
+  [/QuotaExceeded|quota.*exceed|storage.*full/i, '이 기기의 저장 공간이 모자라요. 안 쓰는 이야기·그림을 지우거나 🧹 정리를 해 보세요'],
+  [/Unexpected token|Unexpected end of JSON|is not valid JSON/i, 'AI 답이 약속한 모양이 아니었어요. 한 번 더 해 보면 대개 돼요'],
+  [/timed? ?out|timeout/i, '너무 오래 걸려서 끊겼어요. 잠시 뒤 다시 해 보세요'],
+];
+const errHint = (msg) => { if (typeof msg !== 'string' || /[가-힣]{2,}.*[.요]\s*\)?$/.test(msg) && !/[A-Za-z]{4,}/.test(msg)) return msg; for (const [re, tip] of ERR_HINTS) if (re.test(msg) && !msg.includes(tip)) return `${msg} · ${tip}`; return msg; };
 function toast(msg, ms = 2500, action, kind) {
+  { const m2 = errHint(msg); if (m2 !== msg) { msg = m2; ms = Math.max(ms, 6000); } }
   if (!action && !kind && POD_OFF_ERR.test(String(msg))) { action = ['⚡ 공방 켜기', () => podPower()]; ms = Math.max(ms, 9000); }
   if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
@@ -3863,7 +3872,7 @@ function playChgBox(l, onAll) {
   const pl = l && extOf(l).__play; if (!pl || !pl.list.length) return '';
   return h('div', { class: 'pw-box' }, h('div', { class: 'pw-box-h' }, h('b', { class: 'grow' }, `✨ 이 이야기에서 달라진 것 · ${pl.list.length}`), onAll && h('button', { class: 'pw-more', onclick: onAll }, '🕰 다 보기')),
     pl.list.slice(-8).reverse().map((c) => { const k = CHG_KIND[c.kind] || { icon: '•' }; return h('div', { class: 'pw-li' }, h('span', { class: 'pw-ic' }, k.icon),
-      h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? c.what + ' ' : ''), c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
+      h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? h('b', {}, c.what) : ''), c.what && c.kind !== 'body' && c.kind !== 'gone' && c.kind !== 'rel' ? (c.from ? ' ' : ' · ') : '', c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
 }
 // 🧩 원본에 반영: 바뀐 것을 항목마다 골라 원본 봇에 넣어요. 몸·시기·새 능력은 기본이 "⏳ 새 시기로 추가"(원본의 '지금'은 그대로)
 // p.merge = { pick: { chgKey: { v:'yes'|'no', id: 고른 때의 chg id } }, log: [{ id, t, label, n, undo:[…], undone }] }
@@ -4451,8 +4460,8 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
 .m.flash .body{outline:2px solid #8f7bff;transition:outline-color .6s} .m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
-.chfold{display:block;width:100%;text-align:left;font:inherit;color:inherit;border:1px solid #34344a;background:#1c1c27;border-radius:12px;padding:9px 12px;margin:0 0 8px;cursor:pointer} .chfold .t{display:flex;gap:6px;align-items:center;font-weight:700;font-size:14px} .chfold .t em{margin-left:auto;font-style:normal;font-size:11.5px;color:#7f79a8;font-weight:400;white-space:nowrap} .chfold p{margin:3px 0 0;font-size:12.5px;color:#a9a3c9;line-height:1.5} .chdiv{display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:12.5px;color:#a9a3c9;cursor:default} .chdiv:before,.chdiv:after{content:'';flex:1;height:1px;background:#34344a} .chdiv b{color:#e8e8f0;font-size:13.5px} .chdiv button{border:0;background:none;color:#8d8aa5;font:inherit;font-size:11.5px;cursor:pointer;padding:0} .fcard{margin:8px 0 12px;padding:10px;border:1px solid #4a4380;background:linear-gradient(135deg,#232040,#1b1b2c);border-radius:14px;display:flex;gap:10px;position:relative} .fcard.term{border-color:#3d6b5a;background:linear-gradient(135deg,#1c3a30,#1b2a26)} .fcard .f{width:52px;height:52px;border-radius:12px;background:#3a3566;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden} .fcard.term .f{background:#2f5a4a} .fcard .f img{width:100%;height:100%;object-fit:cover} .fcard b{font-size:14px} .fcard small{display:block;color:#a9a3c9;font-size:12px} .fcard p{margin:3px 0 0 !important;font-size:12.5px !important;line-height:1.5 !important;color:#d9d6ea !important} .fcard .tg{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:99px;background:#4a4380;color:#fff;margin-right:4px} .fcard.term .tg{background:#2f7a5e} .fcard .x{position:absolute;top:4px;right:6px;border:0;background:none;color:#8d8aa5;font-size:15px;cursor:pointer;padding:2px 6px}
-.illhint{font-size:11.5px;color:#7f79a8;text-align:center;margin-top:2px}
+.chfold{display:block;width:100%;text-align:left;font:inherit;color:inherit;border:1px solid #34344a;background:#1c1c27;border-radius:12px;padding:9px 12px;margin:0 0 8px;cursor:pointer} .chfold .t{display:flex;gap:6px;align-items:center;font-weight:700;font-size:14px} .chfold .t em{margin-left:auto;font-style:normal;font-size:11.5px;color:#a29cc6;font-weight:400;white-space:nowrap} .chfold p{margin:3px 0 0;font-size:12.5px;color:#a9a3c9;line-height:1.5} .chdiv{display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:12.5px;color:#a9a3c9;cursor:default} .chdiv:before,.chdiv:after{content:'';flex:1;height:1px;background:#34344a} .chdiv b{color:#e8e8f0;font-size:13.5px} .chdiv button{border:0;background:none;color:#8d8aa5;font:inherit;font-size:11.5px;cursor:pointer;padding:0} .fcard{margin:8px 0 12px;padding:10px;border:1px solid #4a4380;background:linear-gradient(135deg,#232040,#1b1b2c);border-radius:14px;display:flex;gap:10px;position:relative} .fcard.term{border-color:#3d6b5a;background:linear-gradient(135deg,#1c3a30,#1b2a26)} .fcard .f{width:52px;height:52px;border-radius:12px;background:#3a3566;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden} .fcard.term .f{background:#2f5a4a} .fcard .f img{width:100%;height:100%;object-fit:cover} .fcard b{font-size:14px} .fcard small{display:block;color:#a9a3c9;font-size:12px} .fcard p{margin:3px 0 0 !important;font-size:12.5px !important;line-height:1.5 !important;color:#d9d6ea !important} .fcard .tg{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:99px;background:#4a4380;color:#fff;margin-right:4px} .fcard.term .tg{background:#2f7a5e} .fcard .x{position:absolute;top:4px;right:6px;border:0;background:none;color:#8d8aa5;font-size:15px;cursor:pointer;padding:2px 6px}
+.illhint{font-size:11.5px;color:#a29cc6;text-align:center;margin-top:2px}
 @media (min-width:900px){.illstrip>*{flex-basis:44%}}
 .illwait{line-height:1.5} .illwait.err{border-color:#7a2a2f;color:#ffb3ad} .illrow{display:flex;align-items:center;gap:8px;color:#e8e8f0} .illcap{margin-top:4px;font-size:12px;color:#8d8aa5}
 .illsteps{display:flex;gap:4px;margin-top:8px} .illsteps span{flex:1;text-align:center;font-size:11px;padding:3px 0;border-radius:6px;background:#23232d;color:#6f6c86;border:1px solid #34343f}
@@ -5702,7 +5711,9 @@ async function playScreen(p, fresh) {
       rows.length ? h('div', {}, rows, plan ? curRow : null) : h('p', { class: 'hint' }, '아직 끝난 장이 없어요. 사건이 20건쯤 쌓이면 첫 장이 끝나고 여기에 줄거리가 생겨요.'),
       h('p', { class: 'hint', style: { marginTop: '8px' } }, '장을 누르면 그 장이 펼쳐져요. 제목·요약은 🎞 장 포스터에서 고칠 수 있어요.'));
   };
+  let engineUp = false; // 엔진에 이야기가 올라온 뒤에만 그려요 (열자마자 멈춘 삽화를 이어 받을 때 먼저 그리려다 오류가 났어요)
   const draw = async (pending) => {
+    if (!engineUp) return;
     crumb('draw', { imgs: root.querySelectorAll('img').length, nodes: root.querySelectorAll('*').length });
     const msgs = E.messages();
     const st = styleOf(b);
@@ -5904,7 +5915,15 @@ async function playScreen(p, fresh) {
   // 장면 그림에서 한 사람의 기준 외형 (메인 봇 인물 · 주인공 · 플레이 도감 인물)
   const lookOfWho = (who) => (who && who.dex ? { appearance: who.dex.appearance || '', outfits: [{ name: '평소', tags: who.dex.outfit || '' }] } : who && who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {}));
   const dexImg = async (who) => { const d = who && who.dex; const id = d && (d.face || d.body); if (!id) return null; const blob = await ageBlob(id); return blob ? { id, blob } : null; };
-  const inBotLore = (names) => names.filter((k) => k && String(k).trim().length >= 2).some((k) => dn(k) === dn(b.name) || b.lore.some((l) => !groupIdOf(l) && l.name && (dn(l.name) === dn(k) || (l.keys || []).some((kk) => dn(kk) === dn(k)))));
+  // 봇 로어의 이름·키를 한 번 모아 두고 찾아요 (답마다 기억 속 항목 × 로어 × 키를 전부 견주느라 폰에서 1초 넘게 멈칫했어요). 0.5초 지나면 다시 모아요
+  let loreNames = null, loreNamesAt = 0;
+  const botLoreNames = () => {
+    if (loreNames && Date.now() - loreNamesAt < 500) return loreNames;
+    loreNames = new Set([dn(b.name)]);
+    for (const l of b.lore) if (!groupIdOf(l) && l.name) { loreNames.add(dn(l.name)); for (const kk of l.keys || []) loreNames.add(dn(kk)); }
+    loreNamesAt = Date.now(); return loreNames;
+  };
+  const inBotLore = (names) => { const S = botLoreNames(); return names.some((k) => k && String(k).trim().length >= 2 && S.has(dn(k))); };
   const freshList = () => {
     const out = [];
     for (const w of p.mem.wiki) {
@@ -8477,7 +8496,7 @@ ${out.join('\n')}
     });
     try { if (!localStorage.getItem('gbPlayTip')) { localStorage.setItem('gbPlayTip', '1'); toast('💡 아래 칸에 말하거나 그냥 [이어가기]를 눌러 보세요. 기억·지도·연표는 ☰ 더보기에 있어요', 14000, ['❓ 가이드', () => guideSheet()]); } } catch {}
     if (b.buzz === undefined) { b.buzz = true; touch(); await saveNow(); } // ▶ 플레이를 처음 여는 봇은 📰 세상 반응을 켜 둬요
-    await reload();
+    await reload(); engineUp = true;
     if (fresh) await persist();
     await draw(); status();
     recap();
