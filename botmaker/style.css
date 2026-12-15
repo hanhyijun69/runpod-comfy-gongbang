@@ -123,6 +123,13 @@ main.home { padding: 14px; max-width: 760px; margin: 0 auto; }
 .menu button small { color: var(--dim); }
 .menu .menu-h { font-size: 13px; font-weight: 700; color: var(--dim); margin: 10px 2px 0; }
 .menu .menu-h:first-child { margin-top: 0; }
+.menu .menu-q { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.menu .menu-g { display: grid; gap: 6px; }
+.menu .menu-d > summary { cursor: pointer; font-weight: 700; color: var(--accent, #6a55d8); padding: 10px 2px; list-style: none; }
+.menu .menu-d > summary::after { content: ' ▾'; }
+.menu .menu-d[open] > summary::after { content: ' ▴'; }
+.menu .menu-d > summary::-webkit-details-marker { display: none; }
+.menu [hidden] { display: none !important; }
 .menu button.danger b { color: var(--danger); }
 .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line2); }
 .swatch.on { box-shadow: 0 0 0 2px var(--text); }
@@ -497,7 +504,9 @@ button.cue-x { border: 1px solid #8885; background: transparent; color: inherit;
 .tlabel { padding: 4px; text-align: center; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.15; }
 /* 폰: 머리줄 버튼은 그림만 (봇 이름이 보이게), 탭 6개는 한 줄에 다 */
 @media (max-width: 520px) {
-  header.top .lbl { display: none; }
+  /* 머리줄 버튼: 그림 아래 작은 글씨로 무슨 버튼인지 보이게 */
+  header.top .btn.ghost.save, header.top .btn.ghost[aria-label='시험 대화'] { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 4px 6px; }
+  header.top .lbl { font-size: 10px; margin-top: 1px; }
   header.top .btn.ghost { padding: 6px 7px; }
   .bname { font-size: 15px; }
   .subbar .seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }

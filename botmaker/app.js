@@ -2396,39 +2396,77 @@ function moreMenu() {
     try { await saveNow(); download(await fn(b), safeName(b.name) + ext); }
     catch (e) { toast(e.message, 5000); }
   };
-  const close = sheet('더 보기',
-    h('div', { class: 'menu' },
-      h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
-      h('button', { onclick: () => { close(); naiProfiles(); } }, h('b', {}, '🖼 NAI 프로필(상반신) 한 번에 뽑기'), h('small', {}, '대표 그림이 없는 인물만 · 얼굴 시드를 정해서 고정하고 한 장씩 그려요')),
-      h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
-      h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
-      h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
-      h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
-      h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
-      h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
-      h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
-      h('button', { onclick: () => { close(); autoTestSheet(); } }, h('b', {}, '🤖 자동 시험'), h('small', {}, 'AI가 유저 역할로 여러 턴 대화해 보고 무너진 곳 찾기')),
-      h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
-      h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
-      h('button', { onclick: () => { close(); moduleBundleSheet(); } }, h('b', {}, '📦 묶음 모듈로 내보내기'), h('small', {}, '도감·티어·세력·상태판을 리스 모듈 파일 하나로')),
-      h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
-      h('button', { onclick: () => { close(); activitySheet(); } }, h('b', {}, '🧾 AI 작업 기록'), h('small', {}, 'AI에게 언제 뭘 보냈고, 답이 왔는지·끊겼는지·실패했는지')),
-      h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
-      h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
-      h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
-      h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림·도감과 안 맞는 그림 찾고 다시 그리기')),
-      h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
-      h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
-      h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
-      h('button', { onclick: run(charxOut, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
-      h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
-      h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
-      b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
-      h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
-      h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => { const { sharedFrom, ...r } = im; return { ...r, id: crypto.randomUUID() }; }); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
-      h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
-    ));
+  const close = sheet('더 보기', menuGrouped([
+      ['', [
+        h('button', { onclick: () => { close(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
+        h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
+        h('button', { onclick: () => { close(); autoTestSheet(); } }, h('b', {}, '🤖 자동 시험'), h('small', {}, 'AI가 유저 역할로 여러 턴 대화해 보고 무너진 곳 찾기')),
+        h('button', { onclick: () => { close(); polishSheet(); } }, h('b', {}, '✨ 봇 전체 다듬기'), h('small', {}, '설정·첫 메시지·로어북 문장과 어긋난 설정 한 번에')),
+        h('button', { onclick: () => { close(); relationSheet(); } }, h('b', {}, '🕸 인물 관계도'), h('small', {}, `관계 ${(b.relations || []).length}개 · 빈 관계 AI로 채우기`)),
+        h('button', { onclick: () => { close(); versionsSheet(); } }, h('b', {}, '🕘 버전 기록'), h('small', {}, '💾 저장할 때마다 남은 이전 버전으로 되돌리기')),
+        h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
+        h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => { const { sharedFrom, ...r } = im; return { ...r, id: crypto.randomUUID() }; }); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
+      ]],
+      ['📤 내보내기', [
+        h('button', { onclick: run(charxOut, '.charx') }, h('b', {}, 'charx로 내보내기'), h('small', {}, '리스·포켓리스·더스크 스튜디오에서 그대로 열려요 (추천)')),
+        h('button', { onclick: run(exportPng, '.png') }, h('b', {}, 'PNG로 내보내기'), h('small', {}, '대표 그림 안에 봇을 넣어요')),
+        h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
+        b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
+      ]],
+      ['🎨 그림·시기 (공방·NAI)', [
+        h('button', { onclick: () => { close(); naiProfiles(); } }, h('b', {}, '🖼 NAI 프로필(상반신) 한 번에 뽑기'), h('small', {}, '대표 그림이 없는 인물만 · 얼굴 시드를 정해서 고정하고 한 장씩 그려요')),
+        h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
+        h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
+        h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
+        h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
+        h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
+        h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
+      ], true],
+      ['🔍 점검·기록', [
+        h('button', { onclick: () => { close(); activitySheet(); } }, h('b', {}, '🧾 AI 작업 기록'), h('small', {}, 'AI에게 언제 뭘 보냈고, 답이 왔는지·끊겼는지·실패했는지')),
+        h('button', { onclick: () => { close(); tokenSheet(); } }, h('b', {}, '🧮 토큰 계산기'), h('small', {}, `매번 들어가는 양 약 ${(() => { const r = tokenReport(b); return (r.baseTok + r.alwaysTok).toLocaleString(); })()}토큰 · 무거운 로어북 줄이기`)),
+        h('button', { onclick: () => { close(); loreCheckSheet(); } }, h('b', {}, '🔍 로어북 점검'), h('small', {}, '안 켜지는 항목·겹치는 키워드·빠진 설정 찾기')),
+        h('button', { onclick: () => { close(); assetCheckSheet(); } }, h('b', {}, '🧪 에셋 자동 검사'), h('small', {}, '빠진 그림·어긋난 그림·도감과 안 맞는 그림 찾고 다시 그리기')),
+      ], true],
+      ['📦 모듈·템플릿 (고급)', [
+        h('button', { onclick: () => { close(); moduleBundleSheet(); } }, h('b', {}, '📦 묶음 모듈로 내보내기'), h('small', {}, '도감·티어·세력·상태판을 리스 모듈 파일 하나로')),
+        h('button', { onclick: () => { close(); moduleInSheet(); } }, h('b', {}, '📦 리스 모듈 가져오기'), h('small', {}, '티어표·아이템 도감·다른 모듈의 로어북을 이 봇에')),
+        h('button', { onclick: () => { close(); saveTemplateSheet(); } }, h('b', {}, '📋 템플릿으로 저장'), h('small', {}, '이 봇이나 로어북 묶음을 틀로 남기기')),
+        h('button', { onclick: () => { close(); insertTemplate(); } }, h('b', {}, '📋 템플릿 넣기'), h('small', {}, '저장한 틀의 로어북을 이 봇에 붙이기')),
+      ], true],
+      ['⚙ 설정', [
+        h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
+        h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
+      ]],
+      ['', [
+        h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      ]],
+    ]));
+}
+
+// ⋯·☰ 메뉴 공통: 찾기칸 + 묶음(접기 가능). 묶음 = [제목, 버튼들, 접어 둘지]
+function menuGrouped(groups) {
+  const wrap = h('div', { class: 'menu' });
+  const q = h('input', { type: 'search', class: 'menu-q', placeholder: '🔍 메뉴 찾기 (예: 내보내기, 그림, 기억)' });
+  const parts = groups.map(([title, btns, fold]) => {
+    const list = btns.filter(Boolean);
+    const box = h('div', { class: 'menu-g' }, ...list);
+    const det = title ? h('details', { class: 'menu-d' }, h('summary', {}, title + ` (${list.length})`), box) : box;
+    if (title && !fold) det.open = true;
+    return { det, list, fold };
+  });
+  const apply = () => {
+    const t = q.value.trim().toLowerCase();
+    for (const p of parts) {
+      let n = 0;
+      for (const b of p.list) { const hit = !t || (b.textContent || '').toLowerCase().includes(t); b.hidden = !hit; if (hit) n++; }
+      p.det.hidden = !n;
+      if (p.det.tagName === 'DETAILS' && t) p.det.open = true;
+    }
+  };
+  q.oninput = apply;
+  wrap.append(q, ...parts.map((p) => p.det));
+  return wrap;
 }
 
 // ---------- AI ----------
