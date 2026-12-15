@@ -1263,3 +1263,6 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .cs-t em { margin-left: auto; font-style: normal; font-size: 12px; opacity: .6; white-space: nowrap; }
 .cs-row p { margin: 2px 0 0; font-size: 13px; opacity: .75; line-height: 1.5; }
 @media (min-width: 900px) { .pp-chapbar { font-size: 14px; padding: 7px 22px; } .pp-chapnav { padding: 6px 22px; } }
+.pp-tabs { display: flex; gap: 6px; padding: 6px 8px; background: #1d1d26; border-bottom: 1px solid #2e2e3a; overflow-x: auto; flex: none; }
+.pp-tab { flex: none; border: 0; border-radius: 999px; padding: 5px 12px; background: #2a2a38; color: #b9b6cc; font-size: 13px; white-space: nowrap; }
+.pp-tab.on { background: var(--accent); color: #fff; font-weight: 700; }
