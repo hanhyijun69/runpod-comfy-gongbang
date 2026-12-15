@@ -2674,7 +2674,18 @@ function testChatSimple() {
 // 없으면(내 컴퓨터에서 안 묶었을 때) 예전 간이 시험으로.
 let risuMod = null;
 async function risuEngine() {
-  if (!risuMod) risuMod = import('./risu/risu-engine.js').then((m) => m.engine).catch((e) => { risuMod = null; throw e; });
+  if (!risuMod) {
+    // 🛡 열어 둔 옛 화면이 새로 올라온 엔진 파일을 섞어 쓰지 않게: 새 버전이 나왔으면 엔진을 부르기 전에 한 번 새로 열어요
+    try {
+      const v = APP_VERSION.startsWith('__') ? '' : await newestVersion();
+      if (v && v !== APP_VERSION && sessionStorage.getItem('gbReloadedFor') !== v) { sessionStorage.setItem('gbReloadedFor', v); reloadTo(v); return new Promise(() => {}); }
+    } catch {}
+    risuMod = import('./risu/risu-engine.js').then((m) => m.engine).catch((e) => {
+      risuMod = null;
+      try { toast('새 버전이 올라오는 중이라 엔진을 못 불렀어요. 1~2분 뒤 새로고침해 주세요 🔄'); } catch {}
+      throw e;
+    });
+  }
   return risuMod;
 }
 // 리스가 만든 요청(OpenAI 형식) → 앱 AI 형식 {system, turns}
@@ -4719,10 +4730,11 @@ async function playScreen(p, fresh) {
   const todayStr = () => new Date().toLocaleDateString('sv-SE');
   p.usage ||= { main: 0, side: 0, light: 0, day: todayStr(), today: { main: 0, side: 0, light: 0 } };
   let usageTimer = 0;
-  ai.setOnCall((role) => {
+  ai.setOnCall((role, feat) => {
     if (!host.isConnected) return;
-    const u = p.usage; const r = ['main', 'side', 'light'].includes(role) ? role : 'main';
-    if (u.day !== todayStr()) { u.day = todayStr(); u.today = { main: 0, side: 0, light: 0 }; }
+    const u = p.usage;
+    u.by ||= {}; u.byToday ||= {}; if (feat) { u.by[feat] = (u.by[feat] || 0) + 1; u.byToday[feat] = (u.byToday[feat] || 0) + 1; } const r = ['main', 'side', 'light'].includes(role) ? role : 'main';
+    if (u.day !== todayStr()) { u.day = todayStr(); u.today = { main: 0, side: 0, light: 0 }; u.byToday = {}; }
     u[r]++; u.today[r]++;
     clearTimeout(usageTimer); usageTimer = setTimeout(() => { playSave(p); status(); }, 4000);
   });
@@ -4949,6 +4961,8 @@ async function playScreen(p, fresh) {
     return h('div', { style: { margin: '6px 0 10px', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--line, #8884)' } }, h('b', {}, '🔢 이 이야기에서 AI를 부른 횟수'),
       row('✍️ 본 이야기', 'main', '답 쓰기·초안'), row('🧰 보조', 'side', '기억 기록·삽화 장면·세상 반응'), row('⚡ 가벼움', 'light', '짧은 보조'),
       emb.isOn(state.settings) && (() => { const st = emb.statsOf(state.settings); return h('div', { class: 'row', style: { gap: '8px', padding: '3px 0' } }, h('span', { class: 'grow' }, '🧠 뜻 검색(보야지)', h('span', { class: 'hint' }, ' 옛 기억 찾기 · 모든 이야기 합계')), h('b', {}, `${st.calls || 0}회`), h('span', { class: 'hint' }, `오늘 ${st.today || 0} · 약 $${emb.costOf(st).toFixed(4)}`)); })(),
+      u.by && Object.keys(u.by).length ? h('div', { style: { margin: '6px 0 0' } }, h('b', { class: 'hint' }, '기능별 (많이 부른 순)'),
+        ...Object.entries(u.by).sort((a, b) => b[1] - a[1]).map(([k, n]) => h('div', { class: 'row', style: { gap: '8px', padding: '2px 0' } }, h('span', { class: 'grow' }, k), h('b', {}, `${n}회`), h('span', { class: 'hint' }, `오늘 ${(u.byToday || {})[k] || 0}`)))) : '',
       h('p', { class: 'hint', style: { margin: '4px 0 0' } }, '이 기기에서 센 횟수예요(구독 사용량의 대략적인 가늠용).')); };
   const status = () => {
     const m = p.mem;
@@ -5316,7 +5330,26 @@ async function playScreen(p, fresh) {
     const n = freshCount();
     if (n > (p.dex.seenN || 0) && p.opts.autoItems !== false) toast(`✨ 새로 생긴 것이 ${n}개 있어요`, 6000, ['보기', () => freshSheet()], 'ach');
     if (p.dex.seenN !== n) { p.dex.seenN = n; playSave(p).catch(() => {}); }
+    autoFaces();
     if (typeof status === 'function' && host.isConnected) status();
+  };
+  // 🖼 새 인물 대표 얼굴 자동 그리기 (NAI 봇만 · 얼굴 한 장씩, 한 이야기에 최대 autoFaceMax 장 → Anlas 아껴요). 전신은 ✨ 확정할 때 그려요
+  const autoFaces = () => {
+    try {
+      if (!isNaiBot(b) || p.opts.autoFace === false || !imgReady(b) || !nai.hasToken(state.settings)) return;
+      const cap = Number(p.opts.autoFaceMax ?? 8); p.dex.autoFaceN ||= 0;
+      for (const e of freshList()) {
+        if (p.dex.autoFaceN >= cap) break;
+        if (e.kind !== 'person' || e.st !== 'new' || dexBusy.has(e.name)) continue;
+        const d = p.dex.look[e.name]; if (d && (d.face || d.autoTried)) continue;
+        // 이름만 겨우 나온 인물은 건너뛰어요 (위키 글이 어느 정도 쌓인 뒤)
+        if (String(e.text || '').length < 60) continue;
+        p.dex.autoFaceN++;
+        (p.dex.look[e.name] ||= { name: e.name, kind: e.kind, keys: e.keys || [], text: e.text || '', state: 'ai' }).autoTried = 1;
+        playSave(p).catch(() => {});
+        dexMake(e, undefined, true);
+      }
+    } catch (er) { console.warn('자동 얼굴 실패', er); }
   };
   let dexRefresh = null;
   const dexBusy = new Set();
@@ -5333,7 +5366,7 @@ async function playScreen(p, fresh) {
     }
   };
   // 확정한 인물·괴물의 기준 외형(AI가 태그로 정리) + 얼굴·전신 그림 한 장씩
-  const dexMake = async (e, again) => {
+  const dexMake = async (e, again, faceOnly) => {
     const name = e.name;
     if (dexBusy.has(name)) return;
     dexBusy.add(name);
@@ -5363,6 +5396,7 @@ async function playScreen(p, fresh) {
         d.face = await save(await dexScene({ style: artStyleOf(b, 'portrait'), character: name, appearance: d.appearance, outfitTags: d.outfit || 'casual clothes', prompt: 'upper body, looking at viewer, (face visible:1.2), simple background, white background', size: 'portrait', seed: d.seed, meta: { bot: b.name, play: p.title, dex: name } }));
         await playSave(p); ping();
       }
+      if (faceOnly) { d.state = 'ready'; d.err = ''; plog(`🖼 새 인물 ${name}의 대표 얼굴 그림을 자동으로 그렸어요`); return; }
       if (!d.body || again === 'img') {
         d.state = 'draw'; d.err = ''; ping();
         d.body = await save(await dexScene({ style: artStyleOf(b, 'portrait'), character: name, appearance: d.appearance, outfitTags: person ? (d.outfit || 'casual clothes') : '', prompt: person ? 'full body, standing, looking at viewer, (face visible:1.1), simple background, white background' : 'full body, no humans, monster, simple background, white background', size: 'portrait', seed: d.seed, meta: { bot: b.name, play: p.title, dex: name } }));
@@ -6169,7 +6203,7 @@ async function playScreen(p, fresh) {
     plog(text ? '✍️ 보냄. 답 쓰기 시작' : '✍️ 답 다시 쓰기 시작'); status();
     // 지금까지 대화는 확정 → 뒤에서 기록 시작 (이번 답은 앞 기록을 쓰고, 방금 대화는 원문으로 들어가요)
     // 사용량을 아끼려고 확정된 대화가 4개(두 번 주고받음) 쌓일 때마다 한 번에 기록해요
-    if (text && E.messages().length - p.mem.recordedTo >= 4) recordUpTo(E.messages().length);
+    if (text && E.messages().length - p.mem.recordedTo >= Math.min(12, Math.max(4, Number(p.opts.recordGap) || 4))) recordUpTo(E.messages().length);
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
@@ -6528,6 +6562,8 @@ async function playScreen(p, fresh) {
     if (state.settings.podUrl) gb.sceneStyles(state.settings).then((list) => { const s = styleSel.querySelector('select'); for (const n of list) s.append(h('option', { value: n, selected: p.opts.illustStyle === n }, n)); }).catch(() => {});
     const c = sheet('⚙ 플레이 설정',
       h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: p.opts.record, onchange: async (e) => { p.opts.record = e.target.checked; await playSave(p); status(); } }), ' 📖 자동 기록 (두 번 주고받을 때마다 Claude가 기록해요. 끄면 사용량은 줄지만 긴 이야기는 앞부분을 잊어요)'),
+      isNaiBot(b) ? h('label', { class: 'chk', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: p.opts.autoFace !== false, onchange: async (e) => { p.opts.autoFace = e.target.checked; await playSave(p); } }), ` 🖼 새 인물이 나오면 대표 얼굴 그림을 NAI로 자동으로 그려요 (이야기당 최대 ${Number(p.opts.autoFaceMax ?? 8)}장, Anlas를 써요)`) : '',
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '2px 0 8px 24px' } }, h('span', { class: 'hint grow' }, '💰 기록 간격 (길게 할수록 AI 호출이 줄어요. 12는 장면이 바쁘면 덜 정확할 수 있어요)'), h('select', { onchange: async (e) => { p.opts.recordGap = Number(e.target.value); await playSave(p); } }, ...[[4, '두 번 주고받을 때마다'], [8, '네 번마다 (절약)'], [12, '여섯 번마다 (더 절약)']].map(([v, t]) => h('option', { value: v, selected: (Number(p.opts.recordGap) || 4) === v }, t)))),
       h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
@@ -7199,6 +7235,113 @@ async function playScreen(p, fresh) {
         todo ? h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: async () => { const n = await memCheckFix(); c(); toast(`🩹 빠진 기억 ${n}개를 채웠어요. 이제 그 이름이 나오면 Claude가 떠올려요`, 6000); memCheckSheet(); } }, `🩹 빠진 기억 ${todo}개 채우기`) : '',
         r.items.every((x) => x.ok === 'yes') ? h('p', { class: 'hint' }, '모두 기억하고 있어요.') : '') : '');
   };
+  // ---------- 🧹 기억 정리: 옛 플레이에 쌓인 같은 내용 반복·낡은 경고를 지워요 (지우기 전 복사본을 남겨 되돌릴 수 있어요) ----------
+  const cleanKey = 'memclean:' + p.id;
+  const normT = (t) => String(t || '').toLowerCase().replace(/[\s​.,!?·…~\-—"'“”‘’()\[\]{}:;]/g, '');
+  // 지우지 않고 세어만 볼 때(dry)도, 실제로 지울 때도 같은 규칙을 써요
+  const memCleanPlan = (mem, warns, msgN, dry) => {
+    const r = { wiki: 0, events: 0, facts: 0, threads: 0, warns: 0 };
+    // 위키: 이름(또는 키)이 같은 문서는 하나로 (키 합치고, 고정·잠금 문서를 우선, 아니면 더 길게 적힌 쪽)
+    const byName = new Map(); const wiki = [];
+    for (const w of mem.wiki || []) {
+      const k = normT(w.name); const o = k && byName.get(k);
+      if (!o) { byName.set(k, w); wiki.push(w); continue; }
+      r.wiki++;
+      if (dry) continue;
+      const keep = (o.pinned || o.locked) && !(w.pinned || w.locked) ? o : (w.pinned || w.locked) && !(o.pinned || o.locked) ? w : (String(w.text || '').length > String(o.text || '').length ? w : o);
+      const other = keep === o ? w : o;
+      keep.keys = [...new Set([...(keep.keys || []), ...(other.keys || [])].map((x) => String(x).trim()).filter(Boolean))].slice(0, 8);
+      if (keep !== o) { wiki[wiki.indexOf(o)] = keep; byName.set(k, keep); }
+    }
+    if (!dry) mem.wiki = wiki;
+    // 사건: 아직 장으로 안 묶인 줄(뒤쪽)에서만, 같은 문장이 반복된 것을 하나로 (장으로 묶인 앞부분은 번호가 어긋나지 않게 건드리지 않아요)
+    const from = mem.chapteredTo || 0; const seen = new Set((mem.events || []).slice(0, from).map(normT));
+    const ev = [], at = [], wh = [];
+    (mem.events || []).forEach((e, i) => {
+      if (i < from) { ev.push(e); at.push((mem.eventAt || [])[i]); wh.push((mem.eventWhen || [])[i]); return; }
+      const k = normT(e);
+      if (k && seen.has(k)) { r.events++; return; }
+      seen.add(k); ev.push(e); at.push((mem.eventAt || [])[i]); wh.push((mem.eventWhen || [])[i]);
+    });
+    if (!dry && r.events) { mem.events = ev; mem.eventAt = at; if (mem.eventWhen) mem.eventWhen = wh; }
+    // 사실·떡밥: 같은 문장 하나로 (잠금·사망 사실은 남기고, 끝난 쪽 표시를 살려요)
+    const dedupe = (list, keyOf) => {
+      const m = new Map(); const out = [];
+      for (const x of list || []) {
+        const k = keyOf(x); const o = k && m.get(k);
+        if (!o || o.locked || x.locked) { if (k && !o) m.set(k, x); out.push(x); continue; }
+        if (!o.done && x.done) { o.done = x.done; o.doneAt = x.doneAt; }
+      }
+      return out;
+    };
+    const f2 = dedupe(mem.facts, (f) => f && f.text ? (f.kind || '') + normT(f.text) : '');
+    r.facts = (mem.facts || []).length - f2.length; if (!dry) mem.facts = f2;
+    const t2 = dedupe(mem.threads, (t) => t && t.text ? normT(t.text) : '');
+    r.threads = (mem.threads || []).length - t2.length; if (!dry) mem.threads = t2;
+    // 낡은 경고: 이미 기록에 들어간 지 한참 된 안 열린 경고, 없어진 답을 가리키는 경고
+    const w2 = (warns || []).filter((w) => w && w.at < msgN && (w.at >= msgN - 30 || w.at >= (mem.recordedTo || 0)));
+    r.warns = (warns || []).length - w2.length;
+    return { r, warns: dry ? warns : w2 };
+  };
+  // 🗜 오래된 삽화 줄이기: 최근 60개 말보다 오래된 삽화를 작은 그림(가로 640)으로 바꿔 저장 공간·메모리를 아껴요 (큰 원본은 사라져요)
+  const OLD_ILL_KEEP = 60; const OLD_ILL_MIN = 250 * 1024;
+  const oldIllList = async () => {
+    const lim = E.messages().length - OLD_ILL_KEEP; const out = [];
+    for (const x of p.illust || []) {
+      if (x.state !== 'done' || !(x.at < lim) || x.slim) continue;
+      const bl = await db.getKv(illKey(x)); if (bl && bl.size > OLD_ILL_MIN) out.push({ x, size: bl.size });
+    }
+    return out;
+  };
+  const slimOldIll = async (list, prog) => {
+    let saved = 0, n = 0;
+    for (const { x, size } of list) {
+      try {
+        const bl = await db.getKv(illKey(x)); if (!bl) continue;
+        const bm = await createImageBitmap(bl, {}).catch(() => null); if (!bm) continue;
+        const w = Math.min(640, bm.width), hgt = Math.round(bm.height * w / bm.width);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt; cv.getContext('2d').drawImage(bm, 0, 0, w, hgt); bm.close && bm.close();
+        const nb = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.8));
+        if (!nb || nb.size >= bl.size * 0.8) continue;
+        await db.setKv(illKey(x), nb); x.slim = 1; saved += bl.size - nb.size; n++;
+        if (imgUrls.has(x.id)) { try { URL.revokeObjectURL(imgUrls.get(x.id)); } catch {} imgUrls.delete(x.id); imgBlobs.delete(x.id); }
+        if (cloud.configured(state.settings)) cloud.playBlobPut(state.settings, p.id, 'ill:' + x.id, nb).catch(() => {});
+      } catch (e) { console.warn('삽화 줄이기 실패', e); }
+      if (prog) prog(n, list.length);
+    }
+    await playSave(p);
+    return { n, saved };
+  };
+  const memCleanSheet = async () => {
+    const oldIll = await oldIllList();
+    const oldMB = oldIll.reduce((a, o) => a + o.size, 0) / 1048576;
+    const msgN = E.messages().length;
+    const { r } = memCleanPlan(JSON.parse(JSON.stringify({ ...p.mem, prev: null })), p.warns, msgN, false);
+    const total = r.wiki + r.events + r.facts + r.threads + r.warns;
+    const back = await db.getKv(cleanKey);
+    let c = () => {};
+    c = sheet('🧹 기억 정리',
+      h('p', { class: 'hint' }, '같은 내용이 여러 번 적힌 기록과, 이미 지나간 낡은 경고를 정리해요. 이야기 자체는 안 바뀌고, 하기 전 복사본을 남겨서 바로 되돌릴 수 있어요. (AI는 안 불러요 — 비용 없음)'),
+      h('div', { class: 'diff' },
+        h('div', {}, `📚 같은 이름 위키 문서 ${r.wiki}개 합치기`),
+        h('div', {}, `🗓 같은 사건 줄 ${r.events}줄 (아직 장으로 안 묶인 부분)`),
+        h('div', {}, `📌 같은 사실 ${r.facts}개 · 같은 떡밥 ${r.threads}개`),
+        h('div', {}, `⚠️ 낡은 경고 ${r.warns}개`)),
+      total ? h('button', { class: 'btn primary', style: { width: '100%', marginTop: '10px' }, onclick: async () => {
+        await recQ;
+        await db.setKv(cleanKey, { time: Date.now(), mem: JSON.parse(JSON.stringify({ ...p.mem, prev: null })), warns: JSON.parse(JSON.stringify(p.warns || [])) });
+        const out = memCleanPlan(p.mem, p.warns, E.messages().length, false); p.warns = out.warns;
+        applyMem(); await playSave(p); status(); c(); toast(`🧹 ${total}개를 정리했어요`);
+      } }, `🧹 ${total}개 정리하기`) : h('p', {}, '정리할 게 없어요 ✨'),
+      back ? h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' }, onclick: async () => {
+        await recQ; Object.assign(p.mem, back.mem); p.warns = back.warns; await db.setKv(cleanKey, null);
+        applyMem(); await playSave(p); status(); c(); toast('↩️ 정리 전으로 되돌렸어요');
+      } }, `↩️ 방금 정리 되돌리기 (${new Date(back.time).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })})`) : '',
+      oldIll.length ? h('div', { class: 'diff', style: { marginTop: '12px' } },
+        h('div', {}, h('b', {}, `🗜 오래된 삽화 ${oldIll.length}장 (약 ${oldMB.toFixed(0)}MB)`)),
+        h('p', { class: 'hint', style: { margin: '4px 0' } }, `최근 ${OLD_ILL_KEEP}개 말보다 앞에 있는 삽화를 작은 그림(가로 640)으로 줄여요. 앱이 덜 무겁고 폰이 덜 튕겨요. 큰 원본은 사라지니 아끼는 그림은 먼저 저장해 두세요.`),
+        h('button', { class: 'btn', style: { width: '100%' }, onclick: async (e) => { const b0 = e.currentTarget; b0.disabled = true; const r = await slimOldIll(oldIll, (n, t) => { b0.textContent = `줄이는 중… ${n}/${t}`; }); c(); toast(`🗜 ${r.n}장 줄여서 ${(r.saved / 1048576).toFixed(0)}MB 아꼈어요`); } }, '🗜 오래된 삽화 줄이기')) : '');
+  };
   // ---------- 💞 관계 변화: 두 사람 사이가 언제, 왜, 어떻게 달라졌는지 한눈에 ----------
   const relSheet = (who = '') => {
     const all = Object.values(p.mem.rels || {}).filter((r) => r && r.label).sort((x, y) => (y.at || 0) - (x.at || 0));
@@ -7609,6 +7752,7 @@ ${out.join('\n')}
       h('button', { onclick: () => { c(); posterSheet(); } }, h('b', {}, `🎞 장 포스터${(p.mem.posters || []).length ? ` (${p.mem.posters.length})` : ''}`), h('small', {}, '한 장이 끝날 때마다 명장면·제목·날짜로 만든 포스터를 모아 봐요')),
       h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
       h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
+      h('button', { onclick: () => { c(); memCleanSheet(); } }, h('b', {}, '🧹 기억 정리'), h('small', {}, '같은 내용이 여러 번 쌓인 기록·낡은 경고를 지워요. 되돌리기 가능, AI 비용 없음')),
       h('button', { onclick: () => { c(); relSheet(); } }, h('b', {}, '💞 관계·마음'), h('small', {}, '호감·신뢰 온도, 고백·동맹 같은 관계 이벤트, 사이가 달라진 기록')),
       h('button', { onclick: () => { c(); newsSheet(); } }, h('b', {}, '📰 세계 소식'), h('small', {}, '이야기 날짜별로 쌓인 속보·뉴스·게시판을 모아 봐요')),
       h('button', { onclick: () => { c(); mapPage(); } }, h('b', {}, '🗺 세계 지도'), h('small', {}, '실제 세계지도에서 누가 어디 있는지 봐요. 확대하면 거리까지 들어가요')),
