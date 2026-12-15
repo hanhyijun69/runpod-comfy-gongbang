@@ -74,7 +74,10 @@ function h(tag, props = {}, ...kids) {
 }
 const $app = document.getElementById('app');
 let toastTimer;
+// AI 연결이 안 돼서 난 오류에는 [연결하러 가기] 버튼을 붙여요 (글만 있으면 어디로 가야 할지 막막해서)
+const AI_CONN_ERR = /AI 연결을 먼저|서비스 계정 JSON|구독 연결 프로그램|구독 연결 오류|내 PC의 구독 연결|모델 이름을 적어|Claude Code\) 연결에서만/;
 function toast(msg, ms = 2500, action, kind) {
+  if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
   t.className = kind === 'ach' ? 'ach' : '';
   t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [msg]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
@@ -805,7 +808,7 @@ function cardView() {
     if (ui.folder !== '*') { const g = tops.find((x) => x.id === ui.folder); if (folded.has(g.id)) folded.delete(g.id); return [loreBox(g.name, g.color, byGroup.get(g.id), g)]; }
     return [...tops.map((g) => loreBox(g.name, g.color, byGroup.get(g.id), g)), (byGroup.get(null).length || !groups.length) && loreBox(groups.length ? '묶음 없음' : '로어북', '#d9d6e3', byGroup.get(null), null)];
   };
-  const search = h('input', { type: 'search', class: 'csearch', value: ui.q || '', placeholder: '🔍 로어북에서 찾기 (이름·키·내용)', oninput: (e) => { ui.q = e.target.value; clearTimeout(search._t); search._t = setTimeout(() => { const pos = e.target.selectionStart; redraw(); const el = document.querySelector('.csearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, 250); } });
+  const search = h('input', { type: 'search', class: 'csearch', value: ui.q || '', placeholder: '🔍 설정집(로어북)에서 찾기 (이름·내용)', oninput: (e) => { ui.q = e.target.value; clearTimeout(search._t); search._t = setTimeout(() => { const pos = e.target.selectionStart; redraw(); const el = document.querySelector('.csearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, 250); } });
   const tilesOf = (arr) => h('div', { class: 'ptiles' }, arr.map(faceTile));
   const catBody = (k) => {
     if (k === 'faction') return factionCat(catList.faction.filter((l) => !extOf(l).gongbang_faction), tilesOf);
@@ -1809,7 +1812,7 @@ function loreSheet(l) {
     h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { class: 'btn small ai', onclick: () => { close(); rewriteSheet('로어북: ' + l.name, () => l.content, (v) => { l.content = v; touch(); redraw(); }); } }, '✨ 다듬기'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small danger', onclick: () => { if (confirm(`"${l.name || '이 항목'}"을 지울까요?`)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); close(); } } }, '지우기')),
+      h('button', { class: 'btn small danger', onclick: () => { const at = b.lore.indexOf(l); if (at < 0) return; b.lore.splice(at, 1); touch(); close(); toast(`"${l.name || '이 항목'}"을 지웠어요`, 8000, ['↶ 되돌리기', () => { b.lore.splice(Math.min(at, b.lore.length), 0, l); touch(); redraw(); }]); } }, '지우기')),
   );
   onClose(() => { if (isNew && !l.name && !l.content && b.lore.includes(l)) { b.lore.splice(b.lore.indexOf(l), 1); touch(); } syncStoryRules(b); redraw(); });
 }
@@ -1965,7 +1968,7 @@ function imagesSheet() {
     h('select', { onchange: (e) => { if (e.target.value === 'icon') b.images.forEach((o) => { if (o.kind === 'icon') o.kind = 'other'; }); im.kind = e.target.value; touch(); draw(); } }, Object.entries(IKIND).map(([k, v]) => h('option', { value: k, selected: im.kind === k }, v))),
     h('input', { type: 'text', value: im.name, placeholder: '이름 (예: 웃음)', oninput: (e) => { im.name = e.target.value; touch(); } }),
     im.who && h('button', { class: 'btn small' + (im.face ? ' primary' : ''), onclick: () => { setFace(im); draw(); } }, im.face ? '⭐ 얼굴 기준' : '☆ 얼굴 기준으로'),
-    h('button', { class: 'btn small danger', onclick: () => { if (confirm('이 그림을 지울까요?')) { b.images.splice(i, 1); touch(); draw(); } } }, '지우기'))));
+    h('button', { class: 'btn small danger', onclick: () => { const gone = b.images.splice(i, 1)[0]; touch(); draw(); toast('그림을 지웠어요', 8000, ['↶ 되돌리기', () => { b.images.splice(Math.min(i, b.images.length), 0, gone); touch(); try { draw(); } catch {} redraw(); }]); } }, '지우기'))));
   draw();
   sheet('그림',
     h('div', { class: 'row' },
@@ -6665,7 +6668,7 @@ async function playScreen(p, fresh) {
       auto.n++; autoBtn(); plog(`🤖 자율주행 ${auto.n}턴째`); run('이야기 이어가기');
     }, wait);
   };
-  const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자율주행 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자율주행'; bt.classList.toggle('primary', auto.on); };
+  const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자동 이어쓰기 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자동 이어쓰기'; bt.classList.toggle('primary', auto.on); };
   // ⚠️ 경고를 답에 붙여 둬요. 다시 쓰지 않고 넘어가면 그 답은 옛 기억으로 꺼내지 않고, 기록할 때도 어긋난 부분을 사실로 적지 않아요
   // ✏️ 경고에 한마디: "정 씨는 구조돼서 돌아옴" / "다른 정 씨야" → 기억에 [정정]으로 넣고, 이 답은 의도한 장면으로 받아요
   const warnNote = async (idx, ws, note) => {
@@ -7013,7 +7016,7 @@ async function playScreen(p, fresh) {
       h('p', { class: 'hint' }, 'AI에 원문 그대로 보낼 최근 메시지 수 (나머지는 기억으로 들어가요). 많을수록 직전 분위기를 잘 잇지만 사용량이 늘어요.'),
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [[12, '짧게 12'], [24, '보통 24'], [40, '길게 40'], [0, '전부 (기억 안 씀)']].map(([n, t]) =>
         h('button', { class: 'btn small' + (p.opts.keep === n ? ' primary' : ''), onclick: async () => { p.opts.keep = n; await playSave(p); c(); optSheet(); } }, t))),
-      h('h3', {}, '🤖 자율주행'),
+      h('h3', {}, '🤖 자동 이어쓰기 (자율주행)'),
       h('p', { class: 'hint' }, '켜 두면 답이 끝날 때마다 알아서 "이야기 이어가기"를 보내요. 답을 못 받거나 직접 쓰면 멈춰요. 턴마다 사용량이 들어요.'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, '다음 턴까지 ', h('input', { type: 'number', min: 2, max: 600, value: p.opts.autoSec || 8, style: { width: '64px' }, onchange: async (e) => { p.opts.autoSec = Math.max(2, Number(e.target.value) || 8); await playSave(p); } }), ' 초'),
       h('label', { class: 'chk', style: { margin: '4px 0' } }, '최대 ', h('input', { type: 'number', min: 0, max: 500, value: p.opts.autoMax || 0, style: { width: '64px' }, onchange: async (e) => { p.opts.autoMax = Math.max(0, Number(e.target.value) || 0); await playSave(p); autoBtn(); } }), ' 턴 (0 = 멈출 때까지)'),
@@ -7077,11 +7080,11 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-foot-in' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
-      autoEl = h('button', { class: 'btn small', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); } }, '🤖 자율주행'),
+      autoEl = h('button', { class: 'btn small', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); }, title: '내가 안 눌러도 Claude가 알아서 이야기를 계속 이어 써요 (설정에서 횟수 정함)' }, '🤖 자동 이어쓰기'),
       h('button', { class: 'btn small', onclick: () => reroll() }, '↻ 다시 쓰기'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small', onclick: () => cueSheet() }, '🎬 개입'),
+      h('button', { class: 'btn small', onclick: () => cueSheet(), title: '비가 온다·누가 쓰러진다 같은 사건을 한 번 눌러 이야기에 넣어요' }, '🎬 사건 넣기'),
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
     h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: () => mergeSheet() }, '🧩 원본 봇에 반영하기 (항목마다 고르기)')))), sideEl));
@@ -7917,7 +7920,7 @@ async function playScreen(p, fresh) {
     const mine = h('div', { class: 'cue-chips' });
     const paintMine = () => mine.replaceChildren(...st.playCues.map((t, i) => h('span', { class: 'cue-mine' }, h('button', { class: 'cue', onclick: () => fire(t) }, t), h('button', { class: 'cue-x', title: '내 카드에서 빼기', onclick: () => { st.playCues.splice(i, 1); saveSettings(); paintMine(); } }, '✕'))));
     paintMine();
-    c = sheet('🎬 작가 개입',
+    c = sheet('🎬 사건 넣기 (작가 개입)',
       h('p', { class: 'hint', style: { margin: '2px 0 8px' } }, '누르면 그 일이 지금 장면에서 바로 일어나요. 내 말이나 행동이 아니라, 작가로서 세계에 던지는 사건이에요. 마음에 안 들면 그 메시지의 ⋯ 에서 지우면 기억도 되돌아가요.'),
       ...CUES.map(([t, list]) => h('div', { class: 'cue-sec' }, h('h3', {}, t), h('div', { class: 'cue-chips' }, list.map((x) => h('button', { class: 'cue', onclick: () => fire(x) }, x))))),
       people.length ? h('div', { class: 'cue-sec' }, h('h3', {}, '👤 인물에게'), h('div', { class: 'row', style: { gap: '6px', marginBottom: '6px' } }, whoSel),
@@ -8241,7 +8244,7 @@ ${out.join('\n')}
         h('button', { onclick: () => { c(); playItemsSheet(); } }, h('b', {}, '📦 도감'), h('small', {}, '이야기에 나온 아이템·장비·스킬이 알아서 쌓여요')),
       ], true],
       ['🎭 재미 더하기 (개입·시점·대결)', [
-        h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 작가 개입'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
+        h('button', { onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 사건 넣기 (작가 개입)'), h('small', {}, '비가 온다, 누가 쓰러진다 같은 사건을 한 번 눌러 던져요')),
         h('button', { onclick: () => { c(); povSheet(); } }, h('b', {}, '👁 인물 시점'), h('small', {}, '방금 장면을 한 인물의 눈과 속마음으로 다시 읽어요')),
         h('button', { onclick: () => { c(); duelSheet(); } }, h('b', {}, '⚔️ 대결 시뮬레이션'), h('small', {}, '두 인물을 붙여 누가 이기는지 짧은 전투 장면과 삽화로 봐요')),
       ], true],
@@ -10779,7 +10782,7 @@ function settingsSheet() {
     subInfo, subFix);
   const provSeg = h('div', { class: 'seg', style: { margin: '8px 0', width: 'fit-content' } });
   const drawProv = () => {
-    provSeg.replaceChildren(...[['vertex', 'Vertex AI'], ['sub', '내 구독 (PC)']].map(([k, t]) =>
+    provSeg.replaceChildren(...[['vertex', 'Vertex AI'], ['sub', '내 Claude 구독 (PC·폰)']].map(([k, t]) =>
       h('button', { class: s.provider === k ? 'on' : '', onclick: () => { s.provider = k; saveSettings(); drawProv(); } }, t)));
     vertexBox.style.display = s.provider === 'vertex' ? '' : 'none';
     subBox.style.display = s.provider === 'sub' ? '' : 'none';
