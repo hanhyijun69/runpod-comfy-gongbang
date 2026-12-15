@@ -1122,6 +1122,10 @@ html[data-fx=off] .wk-info .wk-info-h::after { display: none; }
 .pb-acts .btn:not(.primary) { background: #2a2a36; color: #e3e0f2; border-color: #454556; }
 .pb-wait { color: #d9c8ff; }
 .pp-intro .btn:not(.primary), .pp-recap .btn:not(.primary) { background: #2a2a36; color: #e3e0f2; border-color: #454556; }
+.pp-recap, .pp-intro { flex: none; }
+.pp-boxscroll { max-height: 56vh; max-height: 56dvh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; box-sizing: border-box; }
+.pp-boxscroll .pp-box-top { position: sticky; top: -8px; z-index: 2; background: var(--paper, #1d1c25); margin: -8px -10px 0; padding: 8px 10px 4px; }
+.pp-boxscroll .pp-box-acts { position: sticky; bottom: -8px; z-index: 2; background: var(--paper, #1d1c25); margin: 6px -10px -8px !important; padding: 8px 10px; border-top: 1px solid var(--line, #8884); }
 .pb-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .pb-pair { padding: 8px 0; border-top: 1px dashed var(--line); }
 .pb-pair:first-of-type { border-top: 0; }

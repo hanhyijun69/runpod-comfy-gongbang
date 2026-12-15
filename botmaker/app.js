@@ -5328,8 +5328,8 @@ async function playScreen(p, fresh) {
       introEl.replaceChildren(); applyMem(); await persist();
       if (ch.length) { plog(`🆕 이 이야기에 들일 것: ${ch.map((l) => l.name).join(', ')}`); toast(`🆕 ${ch.length}개를 이야기에 들여보낼게요. 흐름에 맞을 때 나와요`, 5000); }
     };
-    introEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
-      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, news.length ? `🆕 원본 봇에 새로 생긴 것 ${news.length}개` : `✏️ 원본 봇에서 고쳐진 카드 ${edits.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
+    introEl.replaceChildren(h('div', { class: 'pp-boxscroll', style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
+      h('div', { class: 'row pp-box-top', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, news.length ? `🆕 원본 봇에 새로 생긴 것 ${news.length}개` : `✏️ 원본 봇에서 고쳐진 카드 ${edits.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
       !news.length ? '' : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, toStory ? '체크한 카드는 이 이야기 봇에 복사하고(그림은 원본 것을 같이 써요) 자연스럽게 등장시켜요. 체크 안 한 건 이 이야기에는 없는 걸로 해요.' : '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
       news.slice(0, 12).map((l) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: picks.get(l.id), onchange: (e) => picks.set(l.id, e.target.checked) }), h('span', {}, h('b', {}, `${introKind(l)} ${l.name}`), h('small', { style: { display: 'block', opacity: 0.75 } }, introBrief(l))))),
       news.length > 12 ? h('div', { class: 'hint' }, `…그리고 ${news.length - 12}개 더 (알고만 있어요)`) : '',
@@ -5337,7 +5337,7 @@ async function playScreen(p, fresh) {
         news.length ? h('b', {}, `✏️ 원본에서 고쳐진 카드 ${edits.length}개`) : h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, '체크한 카드는 이야기 봇의 같은 카드에 덮어써요 (자동 칸은 그대로).'),
         edits.slice(0, 12).map((e) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: epicks.get(e.o.id), onchange: (ev) => epicks.set(e.o.id, ev.target.checked) }),
           h('span', {}, h('b', {}, `${introKind(e.o)} ${e.o.name}`), e.conflict ? h('small', { style: { display: 'block', color: '#ffb38a' } }, '⚠ 이야기에서도 이 카드를 고쳤어요 · 체크하면 원본 글로 덮어요') : '', h('small', { style: { display: 'block', opacity: 0.75 } }, clip(loreBody(e.o).replace(/\s+/g, ' '), 80)))))) : '',
-      h('div', { class: 'row', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn small primary', onclick: () => done(true) }, '고른 것 이야기에 들이기'), h('button', { class: 'btn small', onclick: () => done(false) }, '알고만 있기'))));
+      h('div', { class: 'row pp-box-acts', style: { gap: '6px', marginTop: '6px' } }, h('button', { class: 'btn small primary', onclick: () => done(true) }, '고른 것 이야기에 들이기'), h('button', { class: 'btn small', onclick: () => done(false) }, '알고만 있기'))));
   };
   // 들여보낸 인물이 답에 나오면(또는 40개 메시지가 지나면) 목록에서 빼요
   const introSeen = (idx, text) => { const list = (p.mem.intro || []).filter((x) => !x.done); if (!list.length) return; let ch = false; for (const x of list) { if ((x.keys || [x.name]).some((k) => text.includes(k)) || idx - (x.at || 0) > 40) { x.done = true; ch = true; plog(`🆕 ${x.name}이(가) 이야기에 들어왔어요`); } } if (ch) { p.mem.intro = p.mem.intro.filter((x) => !x.done); applyMem(); persist(); } };
@@ -5348,7 +5348,7 @@ async function playScreen(p, fresh) {
     const recent = Object.entries(m.cast || {}).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).slice(0, 4);
     const rels = Object.values(m.rels || {}).filter((r) => r.label).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 2);
     const line = (t) => h('div', { style: { margin: '2px 0' } }, t);
-    recapEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
+    recapEl.replaceChildren(h('div', { class: 'pp-boxscroll', style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
       h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `📅 지난 이야기${m.when ? ` · 지금은 ${cw(m.when)}` : ''}`), h('button', { class: 'btn small', onclick: () => recapEl.replaceChildren() }, '✕')),
       m.now ? line(clip(m.now, 220)) : '',
       m.events.length ? line('최근: ' + m.events.slice(-3).map((e) => clip(e, 50)).join(' → ')) : '',
