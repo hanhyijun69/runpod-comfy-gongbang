@@ -1298,16 +1298,42 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const hasAuthor = parsed.author.length > 0;
   const authorEl = h('div', { class: 'wk-author', hidden: !wikiAuthor }, parsed.author.map((a) => h('div', { class: 'wk-line' }, h('b', {}, '🔒 ' + a.k), h('span', {}, link(a.v)))));
   if (hasAuthor) secs.push({ title: '작가 전용', el: authorEl, author: true });
-  const secEls = secs.map((s, i) => h('section', { class: 'wk-sec' + (s.author ? ' author' : ''), id: 'wk' + i, hidden: s.author && !wikiAuthor }, h('h3', {}, `${i + 1}. ${s.title}`), s.el));
+  // 📖 구역 접기: 제목을 누르면 접고 펼쳐요. 폰은 개요·외형만 펴 둔 채 시작 (PC는 다 펴 둠)
+  const phoneNarrow = typeof window !== 'undefined' && window.innerWidth < 760;
+  const secEls = secs.map((s, i) => {
+    const sec = h('section', { class: 'wk-sec' + (s.author ? ' author' : '') + (phoneNarrow && i >= 2 ? ' shut' : ''), id: 'wk' + i, hidden: s.author && !wikiAuthor },
+      h('h3', { class: 'wk-fold', role: 'button', tabindex: 0, onclick: () => sec.classList.toggle('shut') }, `${i + 1}. ${s.title}`), s.el);
+    return sec;
+  });
   authorEl.hidden = false;
-  const toc = h('nav', { class: 'wk-toc' }, h('b', {}, '목차'), h('ol', {}, secs.map((s, i) => h('li', { class: s.author ? 'author' : '', hidden: s.author && !wikiAuthor }, h('a', { onclick: () => secEls[i].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, `${i + 1}. ${s.title}`)))));
+  const openSec = (i) => { secEls[i].classList.remove('shut'); secEls[i].scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const toc = h('nav', { class: 'wk-toc' }, h('b', {}, '목차'), h('ol', {}, secs.map((s, i) => h('li', { class: s.author ? 'author' : '', hidden: s.author && !wikiAuthor }, h('a', { onclick: () => openSec(i) }, `${i + 1}. ${s.title}`)))));
+  // 📋 맨 위 한눈 요약: 한 줄 요약 · 관계 칩 · 주요 스킬 숙련도 (있는 것만)
+  const oneLine = (() => { const t = parsed.free[0] || (parsed.kv.find((e) => e.k === '사정' || e.k === '성격') || {}).v || ''; const f = plain(t).split(/(?<=[.!?。다요])\s/)[0] || ''; return f.length > 2 ? clip(f, 90) : ''; })();
+  const byNameAll = new Map(mapLoreList(b).map((x) => [x.name, x]));
+  const relChips = parsed.rels.slice(0, 6).map((r) => { const t = byNameAll.get(r.name); const pic = t && picsOf(b, t)[0]; const tag = (r.text.split(/[.,，。]|\s-\s/)[0] || '').trim(); return h('button', { class: 'wk-rchip', disabled: !t, onclick: t ? () => go(t) : null }, pic ? sImg(pic, {}, 60) : h('i', {}, r.name.slice(0, 1)), r.name, tag ? h('small', {}, ' · ' + clip(tag, 8)) : ''); });
+  const topSk = l ? itemsOf(b).list.filter((it) => !it.auto && showMst(it) && (splitNames(it.owner).includes(l.name) || it.origin === l.name)).slice(0, 4) : [];
+  const statusEl = (oneLine || relChips.length || topSk.length) ? h('div', { class: 'wk-status' },
+    oneLine ? h('div', { class: 'wk-one' }, '💬 ', link(oneLine)) : '',
+    relChips.length ? h('div', { class: 'wk-rchips' }, relChips) : '',
+    topSk.length ? h('div', { class: 'wk-topsk' }, h('div', { class: 'wk-sth' }, '주요 스킬 숙련도'), topSk.map((sk) => h('div', { class: 'wk-sk', role: 'link', tabindex: 0, onclick: () => go({ __item: sk, name: sk.name }) }, h('b', {}, sk.name), SK.masteryEl(h, skillMst(sk, l.name))))) : '') : '';
+  // 🔠 읽기 도구: 글자 크기 · 줄 간격 · 전부 펼치기/접기 (이 기기에 기억)
+  const rdKey = 'wkRead'; let rd = { z: 0, loose: false }; try { rd = { ...rd, ...JSON.parse(localStorage.getItem(rdKey) || '{}') }; } catch {}
+  const ZOOM = [0.9, 1, 1.12, 1.25, 1.4];
+  const applyRd = () => { article.style.zoom = ZOOM[rd.z + 1] || 1; article.classList.toggle('loose', !!rd.loose); try { localStorage.setItem(rdKey, JSON.stringify(rd)); } catch {} };
+  const rdBar = h('div', { class: 'wk-rd' }, h('span', {}, '글자'),
+    h('button', { title: '글자 작게', onclick: () => { rd.z = Math.max(-1, rd.z - 1); applyRd(); } }, '가−'),
+    h('button', { title: '글자 크게', onclick: () => { rd.z = Math.min(3, rd.z + 1); applyRd(); } }, '가+'),
+    h('button', { title: '줄 간격', onclick: () => { rd.loose = !rd.loose; applyRd(); } }, '줄간격'),
+    h('button', { class: 'grow', onclick: (e) => { const shut = secEls.some((x) => !x.hidden && x.classList.contains('shut')); secEls.forEach((x) => x.classList.toggle('shut', !shut)); e.target.textContent = shut ? '전부 접기' : '전부 펼치기'; } }, secEls.some((x) => x.classList.contains('shut')) ? '전부 펼치기' : '전부 접기'));
   const sync = () => { secs.forEach((s, i) => { if (s.author) { secEls[i].hidden = !wikiAuthor; toc.querySelectorAll('li')[i].hidden = !wikiAuthor; } }); if (tog && tog.nodeType) tog.textContent = wikiAuthor ? '🔒 작가 전용 숨기기' : '🔓 작가 전용 보기'; paintStage(); };
   const tog = hasAuthor || stagesOf(l).some((x) => x.secret) ? h('button', { class: 'btn small', onclick: () => { wikiAuthor = !wikiAuthor; sync(); } }, '') : '';
   const kw = l && l.keys.length ? h('p', { class: 'hint wk-keys' }, '불러오는 키: ' + l.keys.join(', ')) : '';
   const titleEl = h('div', { class: 'wk-title' }, h('h1', {}, name), h('span', { class: 'tag k-' + (l ? kindOf(l) : 'person') }, kindTag), tog);
-  const article = h('article', { class: 'wk-art' }, titleEl, toc,
+  const article = h('article', { class: 'wk-art' }, titleEl, statusEl, secEls.length > 2 ? rdBar : '', toc,
     secEls.length ? secEls : h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 글 고치기에서 써 보세요.'), kw);
   const wrap = h('div', { class: 'wk-wrap', 'data-fx': fxLv }, info, article);
+  applyRd();
   // ⏳ 시기 칩: 지난 시기 · 지금 · 앞으로. 옆으로 밀어도 넘어가요
   let curStage = opts.stage || null;
   const stageBar = () => {
