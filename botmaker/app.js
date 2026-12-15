@@ -4448,9 +4448,9 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1 };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1, stFocus: 1 };
 const READ_OPTS = {
-  size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], stSpeed: ['느리게', '보통', '빠르게'], stLen: ['짧게', '보통', '길게'], stDesc: ['적게', '보통', '많게'], stEvent: ['잔잔하게', '보통', '자주'], stTalk: ['적게', '보통', '많게'],
+  size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], stSpeed: ['느리게', '보통', '빠르게'], stLen: ['짧게', '보통', '길게'], stDesc: ['적게', '보통', '많게'], stEvent: ['잔잔하게', '보통', '자주'], stTalk: ['적게', '보통', '많게'], stFocus: ['한 줄기', '보통', '여러 곳'],
 };
 // 📖 이야기 진행: 전개 속도·분량·묘사·사건·대사를 고르면 다음 답부터 작가에게 알려 줘요 (Aa 읽기 설정 맨 위, 플레이 중에도 바로 바꿔요)
 const STORY_RULE = {
@@ -4458,6 +4458,7 @@ const STORY_RULE = {
   stLen: ['분량 짧게: 한 답 1,500~2,500자, 장면 1~2개. 문장은 대부분 40자 안쪽, 문단은 1~3문장.', '분량 보통: 한 답 2,500~4,000자, 장면 1~3개. 문단은 2~4문장.', '분량 길게: 한 답 4,000~6,000자, 장면 2~3개. 문단은 3~6문장.'],
   stDesc: ['묘사 적게: 장소·분위기는 장면 첫머리 한두 문장으로만. 나머지는 행동과 대사로. 비유는 답 전체에 한두 개.', '묘사 보통: 장면 첫머리 두세 문장으로 그림을 세우고 그다음은 행동·대사 위주. 비유는 장면 하나에 한두 개.', '묘사 많게: 오감 묘사를 촘촘하게 써서 분위기를 쌓아. 그래도 같은 말 되풀이·비유 겹치기는 피해.'],
   stEvent: ['사건 잔잔하게: 일상·관계·감정 위주로. 큰 사건은 드물게, 작은 변화와 여운을 살려.', '사건 보통: 장면마다 새 정보·갈등·위험 중 하나는 생기게.', '사건 자주: 답마다 눈에 띄는 사건·반전·위험이 하나 이상 터지게. 긴장을 늦추지 마.'],
+  stFocus: ['장면 한 줄기: 한 답은 한 곳·한 무리의 이야기만 쓴다. 직전 장면에서 이어 가고, 다른 곳으로 넘어가지 않는다. 다른 곳의 일은 뉴스·연락·소문으로 한 줄만 들어와도 된다.', '장면 보통: 첫 장면은 직전 장면이 끝난 자리에서 이어 쓴다(같은 사람들, 같은 곳, 그 직후). 곁가지로 다른 곳 장면은 한 답에 하나까지, 그 앞뒤에 줄기와의 연결을 한 줄 적는다.', '장면 여러 곳: 세계 곳곳을 돌아가며 보여 줘도 좋다. 그래도 한 답 장면은 셋 이하, 처음 나오는 곳·사람은 누구인지 먼저 밝힌다.'],
   stTalk: ['대사 적게: 서술 위주로, 대사는 꼭 필요한 말만.', '대사 보통: 서술과 대사를 고르게.', '대사 많게: 인물끼리 주고받는 대화로 장면을 끌고 가. 서술은 화자·동작을 밝히는 정도로 짧게.'],
 };
 const paceLore = () => { const r = readOf(); return [{ name: '📖 이야기 진행', always: true, order: 945, content: `[이야기 진행 — 독자가 고른 전개·분량·밀도. 이번 답은 이대로 써]\n${Object.keys(STORY_RULE).map((k) => '- ' + (STORY_RULE[k][r[k] ?? READ_DEFAULT[k]] || STORY_RULE[k][1])).join('\n')}` }]; };
@@ -4769,7 +4770,7 @@ function readControls(onChange) {
   const chk = (k, t) => h('label', { class: 'chk', style: { margin: '6px 0', display: 'flex' } }, h('input', { type: 'checkbox', checked: readOf()[k] !== false, onchange: (e) => { state.settings.read = { ...readOf(), [k]: e.target.checked }; saveSettings(); onChange(); } }), ' ' + t);
   const nameSeg = () => h('div', { style: { margin: '4px 0 10px' } }, h('div', { class: 'hint', style: { margin: '0 0 4px' } }, '🏷 대사 이름표 (말한 사람 아이콘+이름. 글에서 짐작해서 가끔 틀려요)'),
     h('div', { class: 'row', style: { gap: '6px' } }, [['자동', true], ['끄기', false]].map(([t, v]) => h('button', { class: 'btn small' + ((readOf().name !== false) === v ? ' primary' : ''), onclick: () => set('name', v) }, t))));
-  const draw = () => box.replaceChildren(nameSeg(), h('h3', { style: { margin: '4px 0 2px' } }, '📖 이야기 진행'), h('p', { class: 'hint', style: { margin: '0 0 4px' } }, '바꾸면 다음 답부터 그렇게 써요.'), seg('stSpeed', '전개'), seg('stLen', '분량'), seg('stDesc', '묘사'), seg('stEvent', '사건'), seg('stTalk', '대사'), h('h3', { style: { margin: '14px 0 2px' } }, '🔤 글 모양'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
+  const draw = () => box.replaceChildren(nameSeg(), h('h3', { style: { margin: '4px 0 2px' } }, '📖 이야기 진행'), h('p', { class: 'hint', style: { margin: '0 0 4px' } }, '바꾸면 다음 답부터 그렇게 써요.'), seg('stSpeed', '전개'), seg('stLen', '분량'), seg('stDesc', '묘사'), seg('stEvent', '사건'), seg('stTalk', '대사'), seg('stFocus', '장면'), h('h3', { style: { margin: '14px 0 2px' } }, '🔤 글 모양'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
