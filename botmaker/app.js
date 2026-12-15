@@ -694,7 +694,8 @@ function renderBot() {
   if (state.view === 'board' || state.view === 'world') state.view = 'card'; // 💡 보드·🌍 세계 화면은 뺐어요 (세력·연표·장소·상태는 🗂 카드 안으로)
   const body = h('div', { class: 'board' });
   const drawBody = () => body.replaceChildren(state.view === 'map' ? worldMapTab() : state.view === 'tier' ? tierView() : state.view === 'items' ? itemsView() : cardView());
-  const probe = h('input', { type: 'search', class: 'probe', placeholder: '시험 문장 — 적으면 켜지는 로어북에 불이 들어와요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
+  const probe = h('input', { type: 'search', class: 'probe', placeholder: '🧪 시험 문장: 아무 말이나 적어 보세요', value: state.probe, oninput: (e) => { state.probe = e.target.value; drawBody(); } });
+  const probeHelp = h('button', { class: 'btn ghost small probe-i', 'aria-label': '시험 문장이 뭐예요?', onclick: () => sheet('🧪 시험 문장이 뭐예요?', h('p', {}, '여기에 대화 문장을 적으면, 그 말에 반응해서 AI에게 같이 보여질 설정(로어북)에 불이 들어와요.'), h('p', { class: 'hint' }, '예) "한도윤이 문을 열었다"를 적으면 한도윤 카드가 켜져요. 봇이 설정을 제대로 불러오는지 확인하는 칸이라 안 써도 괜찮아요.')) }, 'ⓘ');
   const seg = h('div', { class: 'seg' }, (b.story ? [['chat', '💬 채팅']] : []).concat([['card', '🗂 카드'], ['map', '🗺 지도'], ['tier', '🏆 티어'], ['items', '📦 도감']]).map(([k, t]) => h('button', { class: state.view === k ? 'on' : '', onclick: () => { if (k === 'chat') return showPlay(); state.view = k; renderBot(); } }, t)));
   drawBody();
   $app.replaceChildren(
@@ -708,7 +709,7 @@ function renderBot() {
       h('button', { class: 'btn ghost play', onclick: () => (b.story ? showPlay() : playHome()) }, b.story ? '▶ 이어하기' : '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기', title: '더 보기' }, '⋯'),
     ),
-    h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items'].includes(state.view) && probe),
+    h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items'].includes(state.view) && probe, !['map', 'tier', 'items'].includes(state.view) && probeHelp),
     body,
   );
 }
@@ -718,6 +719,28 @@ function redraw() { if (pwRedraw) return pwRedraw(); if (state.bot && document.q
 const cardMem = {};
 const cardUiOf = (b) => { if (cardMem[b.id]) return cardMem[b.id]; let v = {}; try { v = JSON.parse(localStorage.getItem('gbCardUi:' + b.id) || '{}'); } catch {} return (cardMem[b.id] = { sec: 'all', folder: '*', q: '', ...v, q: '' }); };
 const saveCardUi = (b, ui) => localStorage.setItem('gbCardUi:' + b.id, JSON.stringify({ sec: ui.sec, folder: ui.folder }));
+// 빈 칸일 때: 무엇이고 뭘 하면 되는지 큰 버튼으로 (그냥 "아직 없어요"만 있으면 막막해요)
+const EMPTY_CAT = {
+  person: ['👤', '아직 인물이 없어요', '인물은 이야기에 나오는 사람이에요. 이름이나 한 줄만 적어도 AI가 성격·외형·말투를 채워 줘요.', '인물 몇 명 만들어 줘: '],
+  monster: ['👾', '아직 몬스터가 없어요', '이야기에 나오는 괴물·적이에요. 생김새와 약점을 AI가 채워 줘요.', '몬스터 몇 종 만들어 줘: '],
+  place: ['📍', '아직 장소가 없어요', '이야기가 일어나는 곳이에요. 분위기와 사는 사람까지 AI가 채워 줘요.', '장소 몇 곳 만들어 줘: '],
+  faction: ['🏛', '아직 세력이 없어요', '길드·가문·단체 같은 무리예요.', '세력 몇 개 만들어 줘: '],
+};
+function emptyCat(k, CATS) {
+  const e = EMPTY_CAT[k] || ['📄', '아직 없어요', '', '항목 몇 개 만들어 줘: '];
+  if (state.viewOnly) return h('div', { class: 'hint' }, '아직 없어요');
+  const aiOk = !!(state.settings.sa || state.settings.provider === 'sub');
+  const first = k === 'person' && !(state.bot.lore || []).length;
+  return h('div', { class: 'empty-big' },
+    h('div', { class: 'eb-ic' }, e[0]), h('b', {}, e[1]), h('p', { class: 'hint' }, e[2]),
+    h('button', { class: 'btn primary big', onclick: () => aiPrefill(e[3]) }, '✨ AI로 만들기'),
+    h('button', { class: 'btn', onclick: () => loreSheet(null) }, '✏️ 직접 하나 추가'),
+    first && h('div', { class: 'eb-steps' }, h('b', {}, '시작 3걸음'),
+      h('div', { class: aiOk ? 'ok' : '' }, (aiOk ? '✔ ' : '○ ') + 'AI 연결' + (aiOk ? '' : ' — 홈 ⚙︎ 설정에서'), !aiOk && h('button', { class: 'btn small', onclick: () => settingsSheet() }, '연결하러 가기')),
+      h('div', {}, '○ 인물 1명 만들기 (위 버튼)'),
+      h('div', {}, '○ ▶ 플레이 눌러 이야기 시작')));
+}
+
 function cardView() {
   const b = state.bot;
   const sec = (title, onAdd, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sec-h row' }, h('b', { class: 'grow' }, title), onAdd && h('button', { class: 'btn small', onclick: onAdd }, '+ 추가')), ...kids);
@@ -790,14 +813,14 @@ function cardView() {
     const tiles = tilesOf;
     return h('div', {},
       !state.viewOnly && h('div', { class: 'row', style: { marginBottom: '8px' } }, h('button', { class: 'btn small', onclick: () => loreSheet(null) }, '+ 추가'), h('button', { class: 'btn small ai', onclick: () => aiPrefill(`${(CATS.find((c) => c[0] === k) || ['', '항목'])[1].replace(/^\S+\s/, '')} 몇 명 더 만들어 줘: `) }, '✨ AI로 더 만들기')),
-      !xs.length ? h('div', { class: 'hint' }, '아직 없어요. + 추가로 만들어 보세요') : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs),
+      !xs.length ? emptyCat(k, CATS) : names.length > 1 ? names.map((n) => h('div', {}, h('div', { class: 'pf-h' }, n || '묶음 없음', h('small', {}, ` ${xs.filter((l) => topNameOf(l) === n).length}`)), tiles(xs.filter((l) => topNameOf(l) === n)))) : tiles(xs),
       k === 'place' && h('details', { class: 'wk-gallery', style: { marginTop: '12px' } }, h('summary', {}, '📍 분위기·사는 인물·숨은 이벤트 (장소 사전)'), placesPane()));
   };
   const folderChips = h('div', { class: 'cchips' },
     [['*', '모두', nodes.length], ['@person', '👤 인물', persons.length], ...tops.map((g) => [g.id, g.name, total(g)]), ...(groups.length && byGroup.get(null).length ? [['@none', '묶음 없음', byGroup.get(null).length]] : [])]
       .map(([k, label, n]) => h('button', { class: 'cchip' + (ui.folder === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('folder', k); } }, label, h('small', {}, ` ${n}`))));
   return h('div', { class: 'cards' + (ui.sec === 'etc' && !q ? ' etc' : '') },
-    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, k === 'faction' ? catList.faction.filter((l) => !extOf(l).gongbang_faction).length + worldOf(b).factions.length : catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
+    stickUnderBar(h('div', { class: 'cnav' }, h('div', { class: 'cchips main' }, [...CATS.map(([k, label]) => [k, label, k === 'faction' ? catList.faction.filter((l) => !extOf(l).gongbang_faction).length + worldOf(b).factions.length : catList[k].length]), ['etc', '⚙ 기타', null]].map(([k, label, n]) => h('button', { title: k === 'etc' ? '기타: 규칙·연표·도감처럼 인물·장소가 아닌 설정이 모여 있어요' : label, class: 'cchip' + (ui.sec === k && !q ? ' on' : ''), onclick: () => { ui.q = ''; setUi('sec', k); } }, label, n != null ? h('small', {}, ` ${n}`) : ''))))),
     h('div', { class: 'csearch-wrap' }, search),
     q ? h('div', {}, h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${nodes.filter(hit).length}`), h('div', { class: 'ptiles' }, nodes.filter(hit).map(faceTile))) : ui.sec !== 'etc' ? catBody(ui.sec) : '',
     !q && show('info') && catList.etc.length > 0 && sec(`📚 설정·도감 ${catList.etc.length}`, null, h('div', { class: 'ptiles' }, catList.etc.map(faceTile))),
