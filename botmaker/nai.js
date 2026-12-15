@@ -107,7 +107,17 @@ export function cleanSceneTags(text) {
   return [...head, ...rest].join(', ');
 }
 // chars: [{appearance, outfit}] , scene: 장면 태그, style: 그림체 태그
-export function buildPrompt({ chars = [], scene = '', style = '', quality = '', neg = '', negative = '' }) {
+// 장면 글에서 '태그 부분'과 '영어 문장(서술)'을 나눠요: 앱은 "태그, 태그. 문장." 으로 이어 붙여 보내요.
+// 12-15 비교 시험: 문장+구도 태그 섞기가 태그만보다 장면 뜻(균열·눈 달린 괴물 등)을 더 잘 그려요.
+export function splitProse(text) {
+  const s = String(text || '');
+  const m = s.search(/\.\s+(?=[A-Z][A-Za-z'-]*[:\s])/);
+  if (m < 0) return { tags: s, sentence: '' };
+  const sentence = s.slice(m + 1).trim();
+  return sentence.split(/\s+/).length >= 4 ? { tags: s.slice(0, m), sentence } : { tags: s, sentence: '' };
+}
+export function buildPrompt({ chars = [], scene = '', style = '', quality = '', neg = '', negative = '', sentence = '' }) {
+  const sp = splitProse(scene); scene = sp.tags; sentence = sentence || sp.sentence;
   const parts = chars.map((c) => {
     const { count, rest } = splitCount(toNaiTags(c.appearance));
     return { count, caption: [genderWord(count), ...identityFirst(rest), toNaiTags(c.outfit)].filter(Boolean).join(', ') };
@@ -117,7 +127,7 @@ export function buildPrompt({ chars = [], scene = '', style = '', quality = '', 
   const countTags = [tally.girl && (tally.girl === 1 ? '1girl' : `${tally.girl}girls`), tally.boy && (tally.boy === 1 ? '1boy' : `${tally.boy}boys`), tally.other && (tally.other === 1 ? '' : `${tally.other}others`)].filter(Boolean);
   if (parts.length === 1) countTags.push('solo');
   if (parts.length) scene = String(scene || '').split(/\s*,\s*/).filter((k) => !COUNT.test(k.trim()) && !/^[23]people$/i.test(k.trim())).join(', ');
-  const base = [toNaiTags([...countTags].filter(Boolean).join(', ')), String(style || '').trim(), toNaiTags(cleanSceneTags(scene)), String(quality || '').trim()].filter(Boolean).join(', ');
+  const base = [toNaiTags([...countTags].filter(Boolean).join(', ')), String(style || '').trim(), toNaiTags(cleanSceneTags(scene)), String(sentence || '').replace(/\s+/g, ' ').trim().slice(0, 600), String(quality || '').trim()].filter(Boolean).join(', ');
   const n = parts.length;
   const centers = (i) => ({ x: n > 1 ? +((i + 0.5) / n).toFixed(2) : 0.5, y: 0.5 });
   return {
@@ -281,9 +291,10 @@ export function startScene(s, { character, appearance, outfitTags, prompt, size,
 export function startMulti(s, body) {
   const id = newId();
   const chars = (body.characters || []).map((c) => ({ appearance: c.prompt, outfit: '' }));
+  const sp = splitProse(body.scene);
   const job = { id, multi: true, state: 'queued', character: '장면', total: 1, done: 0, failed: 0, items: [{ key: 'multi', scene: '장면', outfit: '', state: 'queued', seed: rnd() }] };
   jobs.set(id, job);
-  run(job, s, (it) => ({ ...cfg(s), size: 'landscape', seed: it.seed, prompt: buildPrompt({ chars, scene: [body.scene, body.composition].filter(Boolean).join(', '), ...cfgOf(s, 'scene'), negative: body.negative }) }));
+  run(job, s, (it) => ({ ...cfg(s), size: 'landscape', seed: it.seed, prompt: buildPrompt({ chars, scene: [sp.tags, body.composition].filter(Boolean).join(', '), sentence: sp.sentence, ...cfgOf(s, 'scene'), negative: body.negative }) }));
   return { id };
 }
 export function jobStatus(id) {
