@@ -601,14 +601,22 @@ async function home() {
   const list = h('div', { class: 'list' });
   const draw = () => {
     const q = homeFilter.trim().toLowerCase();
-    const shown = bots.filter((b) => !q || (b.name || '').toLowerCase().includes(q));
-    list.replaceChildren(...(shown.length ? shown.map((b) => {
+    const hit = (b) => !q || (b.name || '').toLowerCase().includes(q) || (b.story && (b.story.title || '').toLowerCase().includes(q));
+    // 📖 이야기 봇은 원본 봇 밑에 들여써서 묶어요 (원본이 없으면 따로)
+    const ids = new Set(bots.filter((b) => !b.story).map((b) => b.id));
+    const kids = new Map(); const loose = [];
+    for (const b of bots) if (b.story) { if (ids.has(b.story.of)) { (kids.get(b.story.of) || kids.set(b.story.of, []).get(b.story.of)).push(b); } else loose.push(b); }
+    const rows = [];
+    for (const b of bots.filter((x) => !x.story).concat(loose)) { const ks = (kids.get(b.id) || []).filter(hit); if (hit(b) || ks.length) { rows.push([b, false]); ks.forEach((k) => rows.push([k, true])); } }
+    const shown = rows;
+    list.replaceChildren(...(shown.length ? shown.map(([b, kid]) => {
       const icon = b.images.find((i) => i.kind === 'icon');
-      return h('div', { class: 'botcard', onclick: () => openBot(b.id) },
+      const meta = new Date(b.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
+      return h('div', { class: 'botcard' + (kid ? ' storycard' : ''), onclick: () => openBot(b.id) },
         icon ? sImg(icon, {}, 160) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
         h('div', { class: 'grow' },
-          h('div', { class: 't' }, b.name || '(이름 없음)'),
-          h('div', { class: 's' }, `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${new Date(b.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`)));
+          h('div', { class: 't' }, b.story ? '📖 ' + b.story.title : (b.name || '(이름 없음)'), b.story ? h('span', { class: 'story-pill' }, '이야기 봇') : ''),
+          h('div', { class: 's' }, b.story ? `원본: ${b.name || '(이름 없음)'} · ${meta}` : `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${(kids.get(b.id) || []).length ? `📖 이야기 ${(kids.get(b.id) || []).length} · ` : ''}${meta}`)));
     }) : [h('div', { class: 'empty' }, bots.length ? '찾는 봇이 없어요.' : '아직 봇이 없어요. 위에 적어서 AI로 만들거나 파일을 가져오세요.')]));
   };
   draw();
@@ -688,10 +696,12 @@ function renderBot() {
   $app.replaceChildren(
     h('header', { class: 'top' },
       h('button', { class: 'btn ghost', onclick: () => home(), 'aria-label': '홈' }, '‹ 홈'),
-      h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
+      b.story
+        ? h('div', { class: 'bname grow', title: '눌러서 이야기 이름 바꾸기', onclick: () => { const t = prompt('이야기 이름', b.story.title); if (t && t.trim()) { b.story.title = t.trim(); touch(); renderBot(); } } }, '📖 ', b.story.title, h('small', { class: 'story-of' }, '원본: ' + (b.name || '(이름 없음)')))
+        : h('div', { class: 'bname grow', onclick: () => fieldSheet('name') }, b.name || '(이름 없음)'),
       h('button', { class: 'btn ghost save', onclick: saveOut, 'aria-label': '저장', title: '저장하기 (파일로 내보내기)' }, '💾', h('span', { class: 'lbl' }, ' 저장')),
       h('button', { class: 'btn ghost', onclick: () => testChat(), 'aria-label': '시험 대화', title: '시험 대화 (AI와 대화해 보기)' }, '💬', h('span', { class: 'lbl' }, ' 시험')),
-      h('button', { class: 'btn ghost play', onclick: () => playHome() }, '▶ 플레이'),
+      h('button', { class: 'btn ghost play', onclick: () => (b.story ? playStory() : playHome()) }, b.story ? '▶ 이어하기' : '▶ 플레이'),
       h('button', { class: 'btn ghost', onclick: moreMenu, 'aria-label': '더 보기', title: '더 보기' }, '⋯'),
     ),
     h('div', { class: 'subbar' }, seg, !['map', 'tier', 'items'].includes(state.view) && probe),
@@ -2389,7 +2399,7 @@ function moreMenu() {
       h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '🖼 NAI 토큰·모델 설정'), h('small', {}, 'NovelAI로 그림 그리기: 토큰 넣고 연결 시험')),
       h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
-      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
+      h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
       h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
       h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
       h('button', { onclick: () => { close(); sendToRisu(); } }, h('b', {}, '📲 리스·포켓리스로 보내기'), h('small', {}, '폰: 공유 창에서 포켓리스 고르기 / PC: charx 받기')),
@@ -2411,9 +2421,9 @@ function moreMenu() {
       h('button', { onclick: run(async (x) => exportJson(x), '.json') }, h('b', {}, 'JSON으로 내보내기'), h('small', {}, '글만 (그림 빠짐)')),
       b.risum && h('p', { class: 'hint' }, '이 봇엔 리스 모듈(정규식·트리거·더스크 규칙)이 들어 있어요. 그것까지 옮기려면 charx로 내보내세요.'),
       h('button', { onclick: () => { close(); if (!state.undo) return toast('되돌릴 게 없어요'); undoNow(); } }, h('b', {}, '되돌리기'), h('small', {}, '마지막 AI 적용 전으로')),
-      h('button', { onclick: async () => { const c = structuredClone(b); c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => ({ ...im, id: crypto.randomUUID() })); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
+      h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' 사본'; c.updated = Date.now(); c.images = c.images.map((im) => { const { sharedFrom, ...r } = im; return { ...r, id: crypto.randomUUID() }; }); await db.putBot(c); toast('사본을 만들었어요'); close(); } }, h('b', {}, '사본 만들기')),
       h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
-      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.name || '이 봇'}"을 지울까요? 되돌릴 수 없어요.`)) { clearTimeout(saveTimer); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+      h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
     ));
 }
 
@@ -4562,16 +4572,60 @@ async function applyPlayPrompt(E) {
   E.setMainPrompt(s.playPrompt || ai.PLAY_SIM_PROMPT);
   return s.playPrompt ? '📜 내 프롬프트' : '📜 기본 시뮬 프롬프트';
 }
-// 새 이야기를 바로 시작해요 (지금 열린 봇으로)
-async function playNew(count) {
+// ---------- 📖 이야기 봇: 원본 봇은 순정으로 두고, 이야기마다 원본을 복사한 봇 하나를 만들어요 ----------
+// bot.story = { of: 원본 봇 id, title, created, playId, base: {로어 id: 지문}, baseUpdated, root?, from? }
+// 그림은 복사하지 않고 원본 그림을 가리켜요(images[].sharedFrom). 저장·클라우드에선 파일을 빼고, 읽을 때 db.js 가 끼워 줘요.
+const sigStr = (str) => { let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) h1 = Math.imul(h1 ^ str.charCodeAt(i), 16777619); return (h1 >>> 0).toString(36) + '.' + str.length.toString(36); };
+const loreSig = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.enabled, l.constant, l.order]));
+function makeStoryBot(src, title, extra) {
+  const c = structuredClone(src);
+  const root = src.story ? src.story.of : src.id;
+  c.id = crypto.randomUUID(); c.updated = Date.now();
+  c.images = c.images.map((im) => ({ ...im, sharedFrom: im.sharedFrom || src.id })); // 이미 빌려 온 그림은 그 주인을 그대로, 내 그림은 이 봇을 가리켜요
+  c.story = { of: root, title, created: Date.now(), playId: null, base: {}, baseUpdated: src.updated || 0, ...(extra || {}) };
+  c.story.base = src.story && src.story.base ? { ...src.story.base } : Object.fromEntries(src.lore.map((l) => [l.id, loreSig(l)]));
+  return c;
+}
+const storiesOf = async (origId) => (await db.listBots()).filter((x) => x.story && x.story.of === origId).sort((a, c) => (c.updated || 0) - (a.updated || 0));
+// 지우는 봇의 그림을 빌려 쓰던 이야기 봇에게 그림 파일을 넘겨요 (그 봇이 지워져도 이야기의 그림이 남게)
+async function storyHandOver(id) {
+  for (const y of await db.listBots()) {
+    if (y.id === id || !(y.images || []).some((im) => im.sharedFrom === id)) continue;
+    y.images = y.images.map((im) => { if (im.sharedFrom !== id) return im; const { sharedFrom, ...r } = im; return r; });
+    y.updated = Date.now(); await db.putBot(y);
+    if (cloud.configured(state.settings)) cloud.push(state.settings, db, y).catch((e) => console.warn('이야기 봇 올리기', e));
+  }
+}
+// 열려 있는 이야기 봇의 이야기(플레이)를 이어서 열어요
+async function playStory() {
   const b = state.bot;
   try { await risuEngine(); } catch { toast('플레이는 리스 엔진이 필요해요. 사이트에서 열어 주세요', 6000); return; }
-  if (count == null) count = (await playList(b.id)).length;
+  await saveNow();
+  if (cloud.configured(state.settings)) await playCloudMerge(b.id).catch(() => {});
+  const x = (await playList(b.id)).filter((y) => !y.deleted).find((y) => y.id === b.story.playId) || (await playList(b.id)).filter((y) => !y.deleted)[0];
+  if (!x) return toast('이 이야기 봇의 이야기를 못 찾았어요. ☁️ 클라우드를 한 번 맞춰 보세요', 6000);
+  let p; try { p = await playLoad(x); } catch (e) { return toast(e.message || String(e), 6000); }
+  if (!p) return toast('이 이야기를 못 찾았어요');
+  playScreen(p);
+}
+// 새 이야기를 바로 시작해요: 지금 열린 원본 봇을 복사한 "이야기 봇"을 만들고 거기서 시작
+async function playNew(count) {
+  let b = state.bot;
+  if (b.story) return playStory(); // 이야기 봇에서는 새로 만들지 않고 이어 해요
+  try { await risuEngine(); } catch { toast('플레이는 리스 엔진이 필요해요. 사이트에서 열어 주세요', 6000); return; }
   if (!b.playStyle) { b.playStyle = { ...PLAY_STYLE_DEFAULT }; touch(); await saveNow(); }
-  const greets = [b.first_mes, ...b.alternate_greetings];
+  if (count == null) count = (await playList(b.id)).length + (await storiesOf(b.id)).length;
+  const sb = makeStoryBot(b, `이야기 ${count + 1}`);
+  const greets = [sb.first_mes, ...sb.alternate_greetings];
   const gi = Math.max(0, greets.findIndex(Boolean));
-  const p = { id: crypto.randomUUID(), botId: b.id, title: `이야기 ${count + 1}`, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
-  await playSave(p); playScreen(p, true);
+  const p = { id: crypto.randomUUID(), botId: sb.id, origId: b.id, title: sb.story.title, created: Date.now(), snap: { message: [], scriptstate: {}, localLore: [], fmIndex: gi - 1 }, mem: newMem(), opts: { keep: 24, record: true } };
+  sb.story.playId = p.id;
+  await saveNow();
+  await db.putBot(sb);
+  cloudPushSoon(sb.id);
+  await playSave(p);
+  await openBot(sb.id);
+  playScreen(p, true);
 }
 // 첫 화면 ▶ 채팅 시작 = 플레이 홈: 맨 위 큰 "이어하기" 한 번이면 가장 최근 이야기로, 아래에 새로 시작·최근 이야기
 const playAgo = (t) => {
@@ -4615,19 +4669,20 @@ async function chatStartSheet(bots) {
   if (top) {
     parts.push(h('button', { class: 'playresume', onclick: () => resume(top) },
       h('div', { class: 'pr-big' }, '▶ 이어하기'),
-      h('div', { class: 'pr-sub' }, `${top.b.name || '봇'} · ${top.x.title}`),
+      h('div', { class: 'pr-sub' }, `${top.b.story ? '📖 ' : ''}${top.b.name || '봇'} · ${top.x.title}`),
       snips[0] ? h('div', { class: 'pr-scene' }, snips[0]) : null,
       h('div', { class: 'pr-meta' }, `메시지 ${top.x.turns}개 · ${playAgo(top.x.updated)}`)));
   } else parts.push(h('p', { class: 'hint' }, '아직 이야기가 없어요. 아래에서 봇을 골라 시작해 보세요.'));
   parts.push(h('h4', { class: 'playh' }, '＋ 새 플레이'));
-  parts.push(h('div', { class: 'list' }, bots.map((b, i) => h('div', { class: 'botcard', onclick: async () => { close(); await openBot(b.id); await playNew(); } },
-    icon(b), h('div', { class: 'grow' }, h('div', { class: 't' }, b.name || '(이름 없음)'), h('div', { class: 's' }, lists[i].length ? `하던 이야기 ${lists[i].length}개` : '아직 이야기 없음')),
-    h('span', { class: 'btn primary small' }, '새로 시작')))));
+  const nStory = (b) => bots.filter((x) => x.story && x.story.of === b.id).length;
+  parts.push(h('div', { class: 'list' }, bots.map((b, i) => (b.story ? null : h('div', { class: 'botcard', onclick: async () => { close(); await openBot(b.id); await playNew(); } },
+    icon(b), h('div', { class: 'grow' }, h('div', { class: 't' }, b.name || '(이름 없음)'), h('div', { class: 's' }, (lists[i].length + nStory(b)) ? `하던 이야기 ${lists[i].length + nStory(b)}개` : '아직 이야기 없음')),
+    h('span', { class: 'btn primary small' }, '새로 시작'))))));
   if (recent.length > 1) {
     parts.push(h('h4', { class: 'playh' }, '🕘 최근 이야기'));
     parts.push(h('div', { class: 'list' }, recent.slice(1).map((r, i) => h('div', { class: 'botcard playrow', onclick: () => resume(r) },
       icon(r.b), h('div', { class: 'grow' },
-        h('div', { class: 't' }, `${r.b.name || '봇'} · ${r.x.title}`),
+        h('div', { class: 't' }, `${r.b.story ? '📖 ' : ''}${r.b.name || '봇'} · ${r.x.title}`),
         snips[i + 1] ? h('div', { class: 's playsnip' }, snips[i + 1]) : null,
         h('div', { class: 's' }, `메시지 ${r.x.turns}개 · ${playAgo(r.x.updated)}`))))));
   }
@@ -4644,15 +4699,23 @@ async function playHome() {
     catch (e) { cloudNote = '☁️ 클라우드에 못 닿았어요. 이 기기에 있는 이야기만 보여요.'; }
   } else cloudNote = '이야기는 이 기기에만 저장돼요. ⚙ 설정에서 ☁️ 클라우드를 연결하면 폰·PC에서 같이 써요.';
   const list = (await playList(b.id)).filter((x) => !x.deleted);
+  // 📖 이 봇에서 시작한 이야기 봇들 (가장 최근 플레이 순)
+  const stories = [];
+  for (const sb of await storiesOf(b.id)) { const pl = (await playList(sb.id).catch(() => [])).filter((x) => !x.deleted)[0]; stories.push({ sb, at: (pl && pl.updated) || sb.updated || 0, turns: pl ? pl.turns : 0 }); }
+  stories.sort((x, y) => y.at - x.at);
+  const topStory = stories[0] && (!list[0] || stories[0].at > list[0].updated) ? stories[0] : null;
+  const openStory = async (sb, c) => { c(); await openBot(sb.id); await playStory(); };
   const topSnip = list[0] ? await db.getKv(playKey(list[0].id)).then((p) => playSnippet(p)).catch(() => '') : '';
   const greets = [b.first_mes, ...b.alternate_greetings];
   const close = sheet(`▶ 플레이 · ${b.name || '봇'}`,
     h('p', { class: 'hint' }, cloudNote),
-    list.length ? h('button', { class: 'playresume', onclick: async () => { let p; try { p = await playLoad(list[0]); } catch (e) { return toast(e.message || String(e), 6000); } if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
+    topStory ? h('button', { class: 'playresume', onclick: () => openStory(topStory.sb, close) },
+      h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, '📖 ' + topStory.sb.story.title), h('div', { class: 'pr-meta' }, `메시지 ${topStory.turns}개 · ${playAgo(topStory.at)}`)) : null,
+    list.length && !topStory ? h('button', { class: 'playresume', onclick: async () => { let p; try { p = await playLoad(list[0]); } catch (e) { return toast(e.message || String(e), 6000); } if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
       h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, list[0].title), topSnip ? h('div', { class: 'pr-scene' }, topSnip) : null, h('div', { class: 'pr-meta' }, `메시지 ${list[0].turns}개 · ${playAgo(list[0].updated)}`)) : null,
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
-        close(); await playNew(list.length);
+        close(); await playNew();
       } }, '+ 새 이야기'),
       h('button', { class: 'btn', onclick: async () => {
         const [f] = await pickFile('.json,application/json');
@@ -4670,7 +4733,10 @@ async function playHome() {
           playScreen(p);
         } catch (e) { toast(e.message, 6000); }
       } }, '📥 리스 대화 가져오기')),
-    list.length ? h('div', {}, list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
+    stories.length ? h('div', {}, h('h4', { class: 'playh' }, '📖 이야기 봇'), h('p', { class: 'hint', style: { margin: '0 0 6px' } }, '이야기마다 원본을 복사한 봇이 따로 생겨요. 원본은 그대로예요.'), stories.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
+      h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: () => openStory(x.sb, close) }, h('b', {}, '📖 ' + x.sb.story.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${playAgo(x.at)}`)),
+      h('button', { class: 'btn small', onclick: () => openStory(x.sb, close) }, '열기')))) : null,
+    list.length ? h('div', {}, h('h4', { class: 'playh' }, '예전 방식 이야기'), list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
         h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${playAgo(x.updated)}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
@@ -6462,8 +6528,14 @@ async function playScreen(p, fresh) {
       else { mem = JSON.parse(JSON.stringify({ ...p.mem, prev: null })); trimMem(mem, n); exact = false; }
     }
     mem = JSON.parse(JSON.stringify(mem));
-    const fam = (await playList(b.id)).filter((x) => x.fork && x.fork.root === forkRoot()).length;
-    const q = { id: crypto.randomUUID(), botId: b.id, title: `${p.title.replace(/ · 갈림길 \d+$/, '')} · 갈림길 ${fam + 1}`, created: Date.now(),
+    const fam = b.story ? (await storiesOf(b.story.of)).filter((x) => (x.story.root || x.id) === (b.story.root || b.id) && x.id !== (b.story.root || b.id)).length : (await playList(b.id)).filter((x) => x.fork && x.fork.root === forkRoot()).length;
+    // 📖 이야기 봇이면 갈림길도 봇을 복사해서 따로 가요 (카드·티어를 한쪽에서 고쳐도 다른 쪽은 그대로)
+    let sb2 = null;
+    if (b.story) {
+      await saveNow();
+      sb2 = makeStoryBot(b, `${p.title.replace(/ · 갈림길 \d+$/, '')} · 갈림길 ${fam + 1}`, { root: b.story.root || b.id, from: b.id, fromTitle: b.story.title, at: n });
+    }
+    const q = { id: crypto.randomUUID(), botId: sb2 ? sb2.id : b.id, title: `${p.title.replace(/ · 갈림길 \d+$/, '')} · 갈림길 ${fam + 1}`, created: Date.now(),
       snap: { ...JSON.parse(JSON.stringify(p.snap)), message: JSON.parse(JSON.stringify(p.snap.message.slice(0, n))) },
       mem, opts: JSON.parse(JSON.stringify(p.opts)), illust: [], buzzViews: {},
       fork: { root: forkRoot(), from: p.id, fromTitle: p.title, at: n, when: mem.when || '' } };
@@ -6477,6 +6549,7 @@ async function playScreen(p, fresh) {
     }
     for (const lk of Object.values(mem.looks || {})) for (const a of [lk && lk.age, ...((lk && lk.ages) || [])]) if (a && a.img) copies.push([a.img, a.img]);
     for (const [from, to] of copies) { if (from === to) continue; const blob = await db.getKv('playimg:' + from); if (blob) await db.setKv('playimg:' + to, blob); }
+    if (sb2) { sb2.story.playId = q.id; await db.putBot(sb2); cloudPushSoon(sb2.id); }
     await playSave(q);
     if (cloud.configured(state.settings)) (async () => { // 다른 기기에서도 보이게 그림을 차례로 올려요
       for (const [from, to] of copies) {
@@ -6484,6 +6557,7 @@ async function playScreen(p, fresh) {
       }
     })();
     closeMe();
+    if (sb2) await openBot(sb2.id);
     await playScreen(q);
     if (draft) { const ta = document.querySelector('.playpage textarea'); if (ta) { ta.value = draft; ta.dispatchEvent(new Event('input')); } }
     toast(exact ? '🔀 갈림길을 만들었어요. 여기서 다른 선택을 해 보세요. 원래 이야기는 그대로 있어요 (☰ 더보기 → 🔀 갈림길)' : '🔀 갈림길을 만들었어요. 아주 오래전 지점이라 기억에 그 뒤의 일이 조금 남아 있을 수 있어요. 📖 이야기 기록에서 확인해 주세요', 9000);
@@ -6491,10 +6565,15 @@ async function playScreen(p, fresh) {
   const forkSheet = async () => {
     await recQ;
     const root = forkRoot();
-    const list = (await playList(b.id)).filter((x) => x.id === root || (x.fork && x.fork.root === root));
+    let list = (await playList(b.id)).filter((x) => x.id === root || (x.fork && x.fork.root === root));
+    if (b.story) { // 📖 이야기 봇은 갈래마다 봇이 따로라서, 같은 뿌리의 이야기 봇들의 이야기를 모아요
+      list = []; const rt = b.story.root || b.id;
+      for (const sx of (await storiesOf(b.story.of)).filter((x) => (x.story.root || x.id) === rt || x.id === rt)) { const pl = (await playList(sx.id)).filter((y) => !y.deleted)[0]; if (pl) list.push({ ...pl, sbId: sx.id }); }
+      list.sort((x, y) => (x.fork ? x.fork.at : -1) - (y.fork ? y.fork.at : -1));
+    }
     const total = E.messages().length;
     let c = () => {};
-    const go = async (x) => { let np; try { np = await playLoad(x); } catch (e) { return toast(e.message || String(e), 6000); } if (!np) return toast('이 이야기를 못 찾았어요'); c(); await persist(); closeMe(); playScreen(np); };
+    const go = async (x) => { let np; try { np = await playLoad(x); } catch (e) { return toast(e.message || String(e), 6000); } if (!np) return toast('이 이야기를 못 찾았어요'); c(); await persist(); closeMe(); if (x.sbId && x.sbId !== b.id) await openBot(x.sbId); playScreen(np); };
     c = sheet('🔀 갈림길',
       h('p', { class: 'hint' }, '지금 지점을 저장해 두고 "그때 다르게 했다면?"을 해 보는 곳이에요. 갈라 보면 지금까지의 대화·기억·삽화가 새 이야기로 복사되고, 원래 이야기는 그대로 남아요.'),
       h('button', { class: 'btn primary', style: { width: '100%' }, disabled: !total, onclick: () => { c(); forkAt(total); } }, '🔀 지금 여기서 갈라 보기'),
