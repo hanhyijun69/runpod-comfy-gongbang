@@ -4801,6 +4801,21 @@ async function storyHandOver(id) {
 }
 // 숨겨 둔 채팅 화면이 있으면 그대로 다시 보여 주고, 없으면 이야기를 열어요
 function showPlay() { const pg = document.querySelector('.playpage'); if (pg && pg.__show) pg.__show(); else playStory(); }
+// 📖 예전 방식 이야기를 이야기 봇으로 옮겨요: 원본 복사본(이야기 봇)을 만들고 이야기(대화·기억·삽화)는 그대로 그 봇에 붙여요.
+// 옮기기 전에 원본의 🕘 버전과 이야기 사본(이 기기 'playbak:<id>')을 남겨요. 위키의 바뀐 것은 지금처럼 이야기 기억(mem)에서 겹쳐 보여요.
+async function playToStory(p, orig) {
+  await addVersion(orig, `📖 "${p.title}" 이야기 봇으로 옮기기 전`).catch((e) => console.warn(e));
+  await db.setKv('playbak:' + p.id, JSON.parse(JSON.stringify(p)));
+  const oldBot = p.botId;
+  const sb = makeStoryBot(orig, p.title, { migrated: Date.now() });
+  sb.story.playId = p.id;
+  p.origId = orig.id; p.loreSeen = Object.keys(sb.story.base); // 지금까지 원본에 있던 카드는 "새로 생긴 것"으로 묻지 않아요
+  await db.putBot(sb); cloudPushSoon(sb.id);
+  await db.setKv(playsKey(oldBot), (await playList(oldBot)).filter((x) => x.id !== p.id));
+  p.botId = sb.id;
+  await playSave(p);
+  return sb;
+}
 // 열려 있는 이야기 봇의 이야기(플레이)를 이어서 열어요
 async function playStory() {
   const b = state.bot;
@@ -4945,6 +4960,12 @@ async function playHome() {
     list.length ? h('div', {}, h('h4', { class: 'playh' }, '예전 방식 이야기'), list.map((x) => h('div', { class: 'diff row', style: { alignItems: 'center', gap: '8px' } },
       h('div', { class: 'grow', style: { cursor: 'pointer' }, onclick: async (e) => { const row = e.currentTarget; if (row.dataset.busy) return; row.dataset.busy = '1'; let p; try { if (x.cloud) toast('☁️ 이야기 받는 중…', 4000); p = await playLoad(x); } catch (er) { delete row.dataset.busy; return toast(er.message || String(er), 6000); } delete row.dataset.busy; if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
         h('b', {}, (x.cloud ? '☁️ ' : '') + x.title), h('div', { class: 'hint', style: { margin: 0 } }, `메시지 ${x.turns}개 · ${playAgo(x.updated)}${x.fork ? ` · 🔀 "${x.fork.fromTitle}"에서 갈라짐` : ''}`)),
+      h('button', { class: 'btn small ai', title: '이 이야기를 원본을 복사한 이야기 봇으로 옮겨요', onclick: async (e) => {
+        if (!confirm(`"${x.title}"을 📖 이야기 봇으로 옮길까요?\n\n대화·기억·삽화는 그대로예요. 원본 봇은 안 바뀌고, 옮기기 전 버전은 🕘 버전 기록과 이 기기의 백업으로 남겨요.`)) return;
+        const btn = e.currentTarget; btn.disabled = true;
+        try { const p = await playLoad(x); if (!p) throw new Error('이 이야기를 못 찾았어요'); const sb = await playToStory(p, b); close(); await openBot(sb.id); toast('📖 이야기 봇으로 옮겼어요. 위 탭에서 카드·지도·티어·도감도 볼 수 있어요', 6000); await playStory(); }
+        catch (er) { btn.disabled = false; toast('못 옮겼어요: ' + (er.message || er), 7000); }
+      } }, '📖 옮기기'),
       h('button', { class: 'btn small', onclick: async () => { const p = await playLoad(x).catch(() => null); if (!p) return; const t = prompt('이야기 이름', p.title); if (t) { p.title = t; await playSave(p); close(); playHome(); } } }, '이름'),
       h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${x.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return; await playRemove({ id: x.id, botId: b.id }); close(); playHome(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 이야기가 없어요. "+ 새 이야기"로 시작하세요.'));
 }
