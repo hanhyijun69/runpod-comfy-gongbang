@@ -10959,8 +10959,11 @@ function settingsSheet() {
       h('p', { class: 'hint' }, '▶ 플레이에서 옛 기억을 찾을 때, 글자가 겹치는 것만이 아니라 "뜻이 비슷한" 기억도 같이 찾아요. 예) "해경에 불려 갔다" ↔ "조사받으러 갔다". 키를 안 넣거나 꺼 두면 지금 방식 그대로예요.'),
       h('label', { class: 'f' }, '보야지(Voyage AI) 키 ', h('small', {}, ' · voyageai.com 에서 만든 키. 이 기기에만 저장돼요 (클라우드·채팅엔 안 올라가요)')),
       h('input', { type: 'password', value: s.voyageKey || '', placeholder: 'pa-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.voyageKey = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'f' }, '모델 ', h('small', {}, ` · 기본 ${emb.EMBED_MODEL}. 다른 모델 이름을 직접 써도 돼요(예: voyage-4, voyage-3.5-lite). 바꾸면 옛 글 숫자를 새 모델로 다시 만들어요(호출이 다시 생겨요)`)),
+      h('input', { type: 'text', value: s.embedModel || '', placeholder: emb.EMBED_MODEL, list: 'embmodels', oninput: (e) => { s.embedModel = e.target.value.trim(); saveSettings(); } }),
+      h('datalist', { id: 'embmodels' }, ['voyage-4-large', 'voyage-4', 'voyage-4-lite', 'voyage-3.5', 'voyage-3.5-lite'].map((m) => h('option', { value: m }))),
       h('label', { class: 'row', style: { margin: '8px 0' } }, h('input', { type: 'checkbox', checked: !!s.embedOn, onchange: (e) => { s.embedOn = e.target.checked; saveSettings(); } }), h('span', {}, ' 뜻 검색 켜기')),
-      h('p', { class: 'hint' }, '⚠️ 켜면 이야기의 옛 사건 줄·옛 대화 글(긴 글은 앞 600자)과 지금 하는 말이 보야지 서버로 전송돼요. 모델 ' + emb.EMBED_MODEL + ', 한 번 보낸 글은 이 기기에 저장해서 다시 안 보내요. 매 턴 호출은 보통 1~2번이고, 오래된 이야기는 처음 몇 턴 동안 옛 글을 채워 넣어요.'),
+      h('p', { class: 'hint' }, '⚠️ 켜면 이야기의 옛 사건 줄·옛 대화 글(긴 글은 앞 600자)과 지금 하는 말이 보야지 서버로 전송돼요. 모델은 아래 칸에서 바꿀 수 있고, 한 번 보낸 글은 이 기기에 저장해서 다시 안 보내요. 매 턴 호출은 보통 1~2번이고, 오래된 이야기는 처음 몇 턴 동안 옛 글을 채워 넣어요.'),
       (() => { const el = h('p', { class: 'hint' }, ''); const paint = () => { const st = emb.statsOf(s); emb.cacheSize().then((n) => { el.textContent = `📊 호출 ${st.calls || 0}회 (오늘 ${st.today || 0}) · 실패 ${st.fails || 0} · 보낸 글자 약 ${st.tokens || 0}토큰 ≈ $${emb.costOf(st).toFixed(4)} (공개 가격 기준 대략) · 저장된 글 ${n}개`; }); }; paint();
         return h('div', {}, el, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
           h('button', { class: 'btn small', onclick: async (e) => { const btn = e.currentTarget; if (!String(s.voyageKey || '').trim()) return toast('키를 먼저 넣어 주세요'); busy(btn, true); try { const m = await emb.similar({ ...s, embedOn: true }, '조사받으러 갔다', ['해경에 불려 갔다', '시장에서 사과를 샀다'], () => saveSettings()); toast(m.err ? '⚠️ ' + m.err : `연결됨 (뜻이 가까운 글 ${m.size}/2개 찾음)`, 6000); } catch (err) { toast(err.message, 6000); } busy(btn, false, '연결 시험'); paint(); } }, '연결 시험'),
