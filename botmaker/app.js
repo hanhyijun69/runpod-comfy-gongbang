@@ -3600,7 +3600,7 @@ const CHG_KIND = {
   body: { icon: '🦾', name: '몸·외형', time: true }, age: { icon: '🌱', name: '나이·시기', time: true }, outfit: { icon: '👕', name: '옷차림' },
   ability: { icon: '⚡', name: '새 능력', time: true }, item: { icon: '📦', name: '새 물건' }, mastery: { icon: '🎓', name: '숙련도' },
   tier: { icon: '🏆', name: '등급' }, aff: { icon: '🏛', name: '소속' }, rel: { icon: '💞', name: '관계' }, own: { icon: '🗡', name: '물건 주인' },
-  gone: { icon: '🕯', name: '죽음·실종' }, new: { icon: '🆕', name: '새로 나옴' },
+  gone: { icon: '🕯', name: '죽음·실종' }, new: { icon: '🆕', name: '새로 나옴' }, hand: { icon: '✏️', name: '직접 고침' },
 };
 const CHG_FILTERS = [['', '전체'], ['body,age', '🦾 몸·시기'], ['ability,mastery', '⚡ 능력'], ['tier,aff', '🏆 등급·소속'], ['rel', '💞 관계'], ['own,item,outfit', '🗡 물건·옷'], ['new,gone', '🆕 인물']];
 const chgKey = (c) => `${c.kind}|${c.who || ''}|${c.what || ''}`;
@@ -3744,14 +3744,14 @@ function playChgBox(l, onAll) {
 }
 // 🧩 원본에 반영: 바뀐 것을 항목마다 골라 원본 봇에 넣어요. 몸·시기·새 능력은 기본이 "⏳ 새 시기로 추가"(원본의 '지금'은 그대로)
 // p.merge = { pick: { chgKey: { v:'yes'|'no', id: 고른 때의 chg id } }, log: [{ id, t, label, n, undo:[…], undone }] }
-const MERGE_REC = new Set(['body', 'age', 'ability', 'mastery', 'tier', 'aff', 'outfit', 'new', 'item']); // 처음에 체크해 두는 것 (관계·죽음·물건 주인은 그 이야기만의 일일 때가 많아요)
-const AUTO_TAIL = /\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/;
+const MERGE_REC = new Set(['body', 'age', 'ability', 'mastery', 'tier', 'aff', 'outfit', 'new', 'item', 'hand']); // 처음에 체크해 두는 것 (관계·죽음·물건 주인은 그 이야기만의 일일 때가 많아요)
 const loreAddLine = (l, line) => { const tail = (String(l.content).match(AUTO_TAIL) || [''])[0]; const body = String(l.content).slice(0, String(l.content).length - tail.length).replace(/\s+$/, ''); l.content = `${body}\n${line}${tail}`; };
 const loreSetLine = (l, key, val) => { const re = new RegExp(`^${key}\\s*[:：].*$`, 'm'); if (re.test(l.content)) l.content = l.content.replace(re, `${key}: ${val}`); else loreAddLine(l, `${key}: ${val}`); };
 const loreLineOf = (l, key) => ((plain(l.content).match(new RegExp(`^${key}\\s*[:：]\\s*(.+)$`, 'm')) || [])[1] || '').trim();
 function mergeState(p) { const m = (p.merge ||= {}); m.pick ||= {}; m.log ||= []; return m; }
 // 지금 원본 값 (충돌 보기용)
 function mergeNowVal(b, c) {
+  if (c.kind === 'hand') return c.handNow || '';
   const findL = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n);
   if (c.kind === 'tier') { const cr = b.tiers && tierCrits(tiersOf(b)).find((x) => tierShort(x) === c.what); return cr ? ((cr.items || {})[c.who] || {}).tier || '' : null; }
   if (c.kind === 'aff') { const l = findL(c.who); return l ? loreLineOf(l, '소속') : null; }
@@ -3760,7 +3760,7 @@ function mergeNowVal(b, c) {
   return null;
 }
 // 반영 하나를 원본에 써요. 바꾼 칸의 전·후 값을 undo 에 남겨요
-function mergeApply(b, p, rows, stageNames) {
+function mergeApply(b, p, rows, stageNames, src) {
   const mem = p.mem; const undo = []; const t = itemsOf(b);
   const findL = (n) => { const k = normName(n); return b.lore.find((l) => !groupIdOf(l) && (normName(l.name) === k || (l.keys || []).some((x) => normName(x) === k))); };
   const loreSnap = (l) => JSON.stringify({ content: l.content, keys: l.keys, stages: extOf(l).gongbang_stages || null, look: extOf(l).gongbang_look || null });
@@ -3777,6 +3777,16 @@ function mergeApply(b, p, rows, stageNames) {
   let n = 0;
   for (const { c, mode } of rows) {
     const lk = (mem.looks || {})[c.who] || {};
+    if (c.kind === 'hand') { // 📖 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 (원본의 자동 칸은 그대로)
+      const sl = src && src.lore.find((x) => x.id === c.handId); if (!sl) continue;
+      const bodyS = loreBody(sl);
+      const l = b.lore.find((x) => x.id === sl.id) || b.lore.find((x) => !groupIdOf(x) && normName(x.name) === normName(sl.name));
+      if (!l) { const nl = structuredClone(sl); nl.content = bodyS; b.lore.push(nl); undo.push({ t: 'loreAdd', id: nl.id, after: loreSnap(nl) }); n++; continue; }
+      beforeOf(l); const tail = (String(l.content).match(AUTO_TAIL) || [''])[0];
+      l.content = bodyS + tail; l.keys = [...(sl.keys || [])];
+      for (const k of ['gongbang_look', 'gongbang_stages', 'da_kind']) if (extOf(sl)[k] !== undefined) extOf(l)[k] = structuredClone(extOf(sl)[k]);
+      n++; continue;
+    }
     if (c.kind === 'new') {
       const w = (mem.wiki || []).find((x) => x.name === c.who); if (!w || findL(w.name)) continue;
       const l = newLore(); l.name = w.name; l.keys = [...new Set([w.name, ...(w.keys || [])])].slice(0, 6);
@@ -4667,7 +4677,28 @@ async function applyPlayPrompt(E) {
 // bot.story = { of: 원본 봇 id, title, created, playId, base: {로어 id: 지문}, baseUpdated, root?, from? }
 // 그림은 복사하지 않고 원본 그림을 가리켜요(images[].sharedFrom). 저장·클라우드에선 파일을 빼고, 읽을 때 db.js 가 끼워 줘요.
 const sigStr = (str) => { let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) h1 = Math.imul(h1 ^ str.charCodeAt(i), 16777619); return (h1 >>> 0).toString(36) + '.' + str.length.toString(36); };
-const loreSig = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.enabled, l.constant, l.order]));
+const AUTO_TAIL = /\n*\[(관계|티어|소지|소속|장소)·자동\][\s\S]*$/;
+const loreBody = (l) => String((l && l.content) || '').replace(AUTO_TAIL, '').trim();
+const loreSig = (l) => sigStr(JSON.stringify([l.name, l.keys, loreBody(l), l.enabled, l.constant, l.order])); // [관계·자동] 같은 자동 칸은 빼고 지문을 내요
+const loreSigFull = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.enabled, l.constant, l.order])); // 1단계 때 만든 예전 지문과도 맞춰 봐요
+// 이야기 봇에서 직접 만들거나 고친 카드 → 원본에 보낼 후보 (원본이 이야기 시작 뒤 같은 카드를 또 고쳤으면 conflict)
+function handRows(sb, ob) {
+  const st = sb && sb.story; if (!st || !ob) return [];
+  const base = st.base || {}; const out = [];
+  for (const l of sb.lore) {
+    if (groupIdOf(l) || !String(l.name || '').trim()) continue;
+    const had = Object.prototype.hasOwnProperty.call(base, l.id);
+    const o = ob.lore.find((x) => x.id === l.id) || ob.lore.find((x) => !groupIdOf(x) && normName(x.name) === normName(l.name));
+    let sub;
+    if (had && base[l.id] !== loreSig(l) && base[l.id] !== loreSigFull(l)) sub = o ? 'edit' : 'new';
+    else if (!had && !o) sub = 'new';
+    else continue;
+    if (o && loreBody(o) === loreBody(l)) continue; // 원본에 이미 같은 글이 있어요
+    const conflict = !!o && sub === 'edit' && base[l.id] !== loreSig(o) && base[l.id] !== loreSigFull(o);
+    out.push({ id: `hand:${l.id}:${sigStr(loreBody(l))}`, kind: 'hand', who: l.name, what: sub === 'new' ? '직접 만듦' : '직접 고침', from: '', to: clip(loreBody(l).replace(/\s+/g, ' '), 60), when: '', handId: l.id, handConflict: conflict, handNow: o ? clip(loreBody(o).replace(/\s+/g, ' '), 60) : '' });
+  }
+  return out;
+}
 function makeStoryBot(src, title, extra) {
   const c = structuredClone(src);
   const root = src.story ? src.story.of : src.id;
@@ -4859,6 +4890,8 @@ async function playScreen(p, fresh) {
   aliveMark(); aliveTimer = setInterval(() => { if (!document.contains(host)) { clearInterval(aliveTimer); aliveTimer = 0; document.removeEventListener('visibilitychange', aliveVis); aliveClear(); } else if (!document.hidden) { aliveMark(); crumb('tick', { dom: document.getElementsByTagName('*').length, blobs: urls.size + imgUrls.size }); } }, 5000);
   document.addEventListener('visibilitychange', aliveVis);
   const b = state.bot;
+  const sbot = b; // 📖 이야기 봇이면 이 이야기의 봇 (원본에 반영·원본 보기는 아래 mergeTarget / origBot 이 진짜 원본을 가리켜요)
+  let origBot = null; if (b.story) origBot = await db.getBot(b.story.of).catch(() => null);
   const E = await risuEngine();
   const user = state.settings.persona || '나';
   fixEngine(E, user);
@@ -5627,7 +5660,8 @@ async function playScreen(p, fresh) {
     render();
   };
   // 🧩 확정한 것 중 고른 것을 메인 봇에 넣어요 (넣기 전 상태는 🕘 버전 기록에 남아요)
-  const dexToBotSheet = () => {
+  const dexToBotSheet = async () => {
+    const b = await mergeTarget(); if (!b) return; // 📖 이야기 봇이면 "메인 봇"은 진짜 원본 봇이에요
     const ok = freshList().filter((e) => e.st === 'ok').map((e) => ({ e, on: true }));
     if (!ok.length) return toast('메인 봇으로 보낼 확정한 것이 없어요');
     const chk = (x) => h('input', { type: 'checkbox', checked: x.on, onchange: (ev) => { x.on = ev.target.checked; } });
@@ -5670,15 +5704,16 @@ async function playScreen(p, fresh) {
             names.push(e.name);
           }
           p.dex.sent.push(...names);
-          for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (er) { console.warn('auto sync', er); } }
-          touch(); await saveNow(); await playSave(p); redraw(); close();
+          const sb0 = state.bot; state.bot = b;
+          try { for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (er) { console.warn('auto sync', er); } } touch(); await saveNow(); } finally { state.bot = sb0; }
+          await playSave(p); redraw(); close();
           const newPeople = ok.filter((x) => x.on && x.e.kind === 'person').length;
           toast(`🧩 ${names.length}개를 메인 봇에 넣었어요${nImg ? ` (그림 ${nImg}장)` : ''}. 되돌리려면 ⋯ → 🕘 버전 기록${newPeople ? ' · 새 인물의 ⏳ 시기(어린 시절·노년) 초안은 AI가 뒤에서 써 줘요 (그림은 안 그려요)' : ''}`, newPeople ? 9000 : 6000);
           // 새 인물의 ⏳ 시기 초안을 뒤에서 자동으로 (보조 모델). 실패하면 카드의 ⏳ 시기 + 만들기로 직접 채우면 돼요
           const fresh = ok.filter((x) => x.on && x.e.kind === 'person').map((x) => b.lore.find((l) => !groupIdOf(l) && dn(l.name) === dn(x.e.name))).filter((l) => l && !stagesOf(l).length);
           if (fresh.length) (async () => {
             let n = 0;
-            for (const l of fresh) { try { if (await genStages(b, l)) { n++; touch(); await saveNow(); } } catch (er) { console.warn('시기 초안', l.name, er); } }
+            for (const l of fresh) { try { if (await genStages(b, l)) { n++; const s0 = state.bot; state.bot = b; try { touch(); await saveNow(); } finally { state.bot = s0; } } } catch (er) { console.warn('시기 초안', l.name, er); } }
             toast(n ? `⏳ 새 인물 ${n}명의 시기 초안을 써 뒀어요. 카드의 ⏳ 칩에서 확인·고쳐 주세요` : '⏳ 시기 초안은 못 썼어요. 카드의 ⏳ 시기 + 만들기로 채워 주세요', 7000);
           })();
           if (dexRefresh) dexRefresh(); if (host.isConnected) status();
@@ -7009,7 +7044,7 @@ async function playScreen(p, fresh) {
     if (pwOpen) return;
     const orig = state.bot, playMU = masteryUses;
     let mode = o.mode || 'play', tab = o.tab || 'card';
-    const views = { play: playViewBot(b, p), orig: structuredClone(b) };
+    const views = { play: playViewBot(b, p), orig: structuredClone(origBot || b) };
     const seg = h('div', { class: 'pw-seg' }), tabs = h('div', { class: 'pw-tabs' }), top = h('div', {}), body = h('div', { class: 'pw-body' });
     const draw = () => {
       state.bot = views[mode]; state.viewOnly = true;
@@ -7040,14 +7075,23 @@ async function playScreen(p, fresh) {
     draw();
   };
   // 🧩 원본에 반영 (항목마다 고르기) · 🧾 반영 기록·되돌리기
-  const mergeSave = async (fn) => {
+  // 📖 이야기 봇에서 "원본에 반영"은 진짜 원본 봇에 써요 (원본이 지워졌으면 못 해요)
+  const mergeTarget = async () => {
+    if (!sbot.story) return sbot;
+    const o = await db.getBot(sbot.story.of).catch(() => null);
+    if (!o) { toast('원본 봇을 찾을 수 없어요. 원본이 지워졌어요', 6000); return null; }
+    o.lore.forEach((l) => { l.ext ||= {}; });
+    return o;
+  };
+  const mergeSave = async (fn, tb = b) => {
     const sb = state.bot, vo = state.viewOnly;
-    state.bot = b; state.viewOnly = false;
-    try { await fn(); for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } } touch(); await saveNow(); }
-    finally { if (sb !== b) state.bot = sb; state.viewOnly = vo; }
+    state.bot = tb; state.viewOnly = false;
+    try { await fn(); for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(tb); } catch (e) { console.warn('auto sync', e); } } touch(); await saveNow(); }
+    finally { if (sb !== tb) state.bot = sb; state.viewOnly = vo; }
     await persist();
   };
-  const mergeLogSheet = () => {
+  const mergeLogSheet = async () => {
+    const b = await mergeTarget(); if (!b) return;
     const ms = mergeState(p);
     const list = h('div', {});
     const paint = () => list.replaceChildren(...(ms.log.length ? ms.log.slice().reverse().map((e) => h('div', { class: 'card mg-log' + (e.undone ? ' undone' : '') },
@@ -7055,7 +7099,7 @@ async function playScreen(p, fresh) {
       h('div', { class: 'hint', style: { margin: '2px 0 6px' } }, `이야기 "${p.title}" ${e.at || ''}에서`),
       (e.lines || []).map((x) => h('div', { class: 'pw-li' }, x)),
       !e.undone && h('button', { class: 'btn', style: { width: '100%', marginTop: '8px' }, onclick: async () => {
-        let r; await mergeSave(async () => { r = mergeUndo(b, e); });
+        let r; await mergeSave(async () => { r = mergeUndo(b, e); }, b);
         e.undone = true; for (const k of e.keys || []) delete ms.pick[k];
         await persist(); paint();
         toast(r.skip ? `↶ ${r.ok}개 되돌렸어요. ${r.skip}개는 그 뒤 원본에서 또 고쳐서 그대로 뒀어요` : `↶ 이번 반영 ${r.ok}개를 되돌렸어요`, 6000);
@@ -7065,17 +7109,18 @@ async function playScreen(p, fresh) {
     sheet('🧾 반영 기록', list); paint();
   };
   const mergeSheet = async () => {
+    const b = await mergeTarget(); if (!b) return;
     if (pwOpen) pwOpen.close();
     if (!p.mem.chg) { chgBackfill(p.mem, b); await persist(); }
     const ms = mergeState(p);
     const picked = (c) => { const x = ms.pick[chgKey(c)]; return x && x.id === c.id ? x.v : ''; };
-    const all = chgLatest(p.mem);
+    const all = chgLatest(p.mem).concat(sbot.story ? handRows(sbot, b) : []);
     const open = all.filter((c) => !picked(c)), no = all.filter((c) => picked(c) === 'no');
     // 같은 칸이 '시작 값 → … → 지금' 여러 번 바뀌었으면 처음 값을 보여 줘요
     const firstFrom = (c) => { const f = (p.mem.chg || []).find((x) => chgKey(x) === chgKey(c)); return f ? f.from : c.from; };
     const rows = open.map((c) => {
       const nowV = mergeNowVal(b, c); const base = firstFrom(c);
-      const conflict = nowV != null && normName(nowV) !== normName(base) && normName(nowV) !== normName(c.to);
+      const conflict = c.kind === 'hand' ? !!c.handConflict : nowV != null && normName(nowV) !== normName(base) && normName(nowV) !== normName(c.to);
       const inBot = (c.kind === 'new' && b.lore.some((l) => !groupIdOf(l) && normName(l.name) === normName(c.who))) || ((c.kind === 'item' || c.kind === 'ability') && itemsOf(b).list.some((o) => normName(o.name) === normName(c.what))) || (c.kind === 'outfit' && (((extOf(b.lore.find((l) => l.name === c.who) || { ext: {} }).gongbang_look || {}).outfits) || []).some((o) => normName(o && o.name) === normName(c.what)));
       const same = inBot || (nowV != null && normName(nowV) === normName(c.to));
       return { c, on: MERGE_REC.has(c.kind) && !conflict && !same, mode: CHG_KIND[c.kind] && CHG_KIND[c.kind].time ? 'stage' : 'base', conflict, nowV, same };
@@ -7114,7 +7159,7 @@ async function playScreen(p, fresh) {
       busy(go, true);
       try {
         await addVersion(b, `🧩 "${p.title}" 반영 전`).catch(() => {});
-        let res; await mergeSave(async () => { res = mergeApply(b, p, on, { ...stageNames }); });
+        let res; await mergeSave(async () => { res = mergeApply(b, p, on, { ...stageNames }, sbot); }, b);
         for (const r of on) ms.pick[chgKey(r.c)] = { v: 'yes', id: r.c.id };
         ms.log.push({ id: crypto.randomUUID(), t: Date.now(), at: dayOfLabel(p.mem.when), n: res.n, keys: on.map((r) => chgKey(r.c)), lines: on.map((r) => `${(CHG_KIND[r.c.kind] || {}).icon || '•'} ${r.c.kind === 'new' ? r.c.who : `${r.c.who} ${r.c.kind === 'body' ? '' : r.c.what} → ${r.c.to}`}${CHG_KIND[r.c.kind] && CHG_KIND[r.c.kind].time && r.mode === 'stage' ? ' (⏳ 시기)' : ''}`), undo: res.undo });
         if (ms.log.length > 40) ms.log.splice(0, ms.log.length - 40);
@@ -8149,7 +8194,12 @@ function memSheet(p, ctx) {
 }
 // 🧩 이야기 → 봇에 합치기: 새 인물·장소·설정·관계·장비를 봇에 넣어요. 미리 보고 고르고, 겹치는 건 기존 항목을 고쳐 써요.
 async function mergeToBot(p, btn, label = '🧩 이 이야기를 봇에 합치기') {
-  const b = state.bot;
+  const viewBot = state.bot; let b = viewBot;
+  if (viewBot.story) { // 📖 이야기 봇이면 진짜 원본 봇에 합쳐요
+    b = await db.getBot(viewBot.story.of).catch(() => null);
+    if (!b) return toast('원본 봇을 찾을 수 없어요. 원본이 지워졌어요', 6000);
+    b.lore.forEach((l) => { l.ext ||= {}; });
+  }
   const m = p.mem;
   if (!m.wiki.length && !Object.keys(m.looks || {}).length && !m.events.length) return toast('아직 합칠 기록이 없어요. 이야기를 좀 더 진행해 주세요');
   busy(btn, true);
@@ -8240,8 +8290,11 @@ async function mergeToBot(p, btn, label = '🧩 이 이야기를 봇에 합치�
           look.outfits ||= [];
           if (!look.outfits.some((o) => normName(o && o.name) === normName(x.name))) { look.outfits.push({ name: x.name, tags: x.tags }); n++; }
         }
-        for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } }
-        touch(); await saveNow(); redraw(); close();
+        const vo = state.viewOnly;
+        state.bot = b; state.viewOnly = false;
+        try { for (const f of [syncStoryRules, syncRelLore, syncItemLore]) { try { f(b); } catch (e) { console.warn('auto sync', e); } } touch(); await saveNow(); }
+        finally { state.bot = viewBot; state.viewOnly = vo; }
+        redraw(); close();
         toast(`🧩 ${n}개를 봇에 합쳤어요. 되돌리려면 ⋯ → 🕘 버전 기록`, 6000, null, 'ach');
       } }, '합치기'),
       h('button', { class: 'btn', onclick: () => close() }, '취소')));
