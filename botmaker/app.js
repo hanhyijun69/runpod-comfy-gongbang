@@ -5132,7 +5132,7 @@ async function playScreen(p, fresh) {
     u[r]++; u.today[r]++;
     clearTimeout(usageTimer); usageTimer = setTimeout(() => { playSave(p); status(); }, 4000);
   });
-  const info = h('button', { class: 'pp-status', title: '눌러서 진행 기록 보기', onclick: () => logSheet() }, '이야기 여는 중…');
+  const info = h('button', { class: 'pp-status', title: '눌러서 세계 소식·진행 기록 보기', onclick: () => statusMenu() }, '이야기 여는 중…');
   // ----- ✨ 몰입 연출: 날짜·시간 줄 / 장면 분위기 색감 / 인물 컷인 (모두 읽기 모양 Aa 에서 끌 수 있어요) -----
   const skyEl = h('div', { class: 'pp-sky', hidden: true });
   const cutLayer = h('div', { class: 'cutlayer' });
@@ -5419,7 +5419,7 @@ async function playScreen(p, fresh) {
     const m = p.mem;
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
-      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 Claude가 기억을 적기 시작해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
+      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 Claude가 기억을 적기 시작해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort(), (buzzOn(b) && newsList().length) ? `📰 소식 ${newsList().length}` : ''].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '더보기 ›'));
     side(); newsPaint(); bondShow();
   };
   // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
@@ -5460,6 +5460,16 @@ async function playScreen(p, fresh) {
         h('button', { class: 'btn small', onclick: () => playItemsSheet() }, '📦 도감'),
         h('button', { class: 'btn small', onclick: () => logSheet() }, '🧾 진행 기록'),
         h('button', { class: 'btn small', onclick: () => optSheet() }, '⚙ 설정')));
+  };
+  // 위쪽 한 줄을 누르면 세계 소식(속보)·진행 기록 중에 골라요 (속보는 화면에 계속 띄우지 않아요)
+  const statusMenu = () => {
+    const n = buzzOn(b) ? newsList().length : 0;
+    if (!n) return logSheet();
+    const x = newsList().slice(-1)[0];
+    sheet('📖 이야기 상태',
+      h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => newsSheet() }, `📰 세계 소식 ${n}개 보기`, h('div', { class: 'hint' }, `최근: ${x.kind} · ${clip((x.src ? x.src + ' · ' : '') + x.title, 40)}`)),
+      h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => logSheet() }, '🧾 진행 기록·AI 호출 횟수'),
+      h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 (기억한 인물·장소·사건)'));
   };
   const logSheet = () => {
     const tm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -7240,7 +7250,7 @@ async function playScreen(p, fresh) {
       h('button', { class: 'pp-menu', title: '이야기 진행(전개·분량·묘사)과 읽기 모양', style: { fontSize: '16px', fontWeight: '700' }, onclick: () => sheet('📖 이야기 진행 · 읽기 모양', readControls(() => draw())) }, 'Aa'),
       h('button', { class: 'pp-menu', title: '더보기', onclick: () => moreSheet() }, '☰')),
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
-    skyEl, info, chapBar, newsEl, recapEl, introEl, bondEl, host, chapNav,
+    skyEl, info, chapBar, recapEl, introEl, bondEl, host, chapNav,
     h('div', { class: 'pp-foot' + (footFold() ? ' folded' : '') },
     h('button', { class: 'pp-fold', title: '아래 입력창 접기·펴기', onclick: (e) => { const f = e.currentTarget.parentNode; const on = !f.classList.contains('folded'); f.classList.toggle('folded', on); try { localStorage.setItem('gb.footFold', on ? '1' : '0'); } catch (_) {} } }, h('span', { class: 'pp-fold-t' })),
     h('div', { class: 'pp-foot-in' },
