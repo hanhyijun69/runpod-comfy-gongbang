@@ -50,6 +50,7 @@ import * as cloud from './cloud.js';
 import * as bk from './backup.js';
 import * as gb from './gongbang.js';
 import * as nai from './nai.js';
+import * as emb from './embed.js';
 import * as ib from './gongbang-bot.js';
 import { scanAssets, probeImages, contactSheet } from './assetcheck.js';
 import { mountWorldMap, geoKey, hasGeo, osmRefine, GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, WORLD_GEN_SYSTEM, GEO_WORLDS_RULE, worldsBrief, wxy2ll, W_PALETTES } from './worldmap.js';
@@ -3149,7 +3150,15 @@ const podIdOf = (u) => (String(u || '').match(/https?:\/\/([a-z0-9]+)-8080\.prox
 const bigrams = (t) => { const s = String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' '); const out = new Set(); for (const w of s.split(' ')) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2)); return out; };
 const gramCache = new Map(); // 같은 글은 한 번만 쪼개요 (몇천 턴에서도 빠르게)
 const gramsOf = (t) => { let g = gramCache.get(t); if (!g) { if (gramCache.size > 20000) gramCache.clear(); g = bigrams(t); gramCache.set(t, g); } return g; };
-function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null) {
+function recallDocs(mem, msgs, keep, query, b, user, skip = null) {
+  const qDays = new Set([...String(query || '').matchAll(/D\s*\+\s*(\d+)(?!\d)/gi)].map((m) => +m[1]));
+  const docs = [];
+  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) { const w = (String((mem.eventWhen || [])[i] || '').match(/D\s*\+\s*\d+/) || [''])[0].replace(/\s/g, ''); docs.push({ kind: 'e', text: w && !String(e).replace(/\s/g, '').includes(w) ? `[${w} 무렵] ${e}` : e, at: (mem.eventAt || [])[i], day: dayOf(/D\s*\+\s*\d+/.test(e) ? e : (mem.eventWhen || [])[i]) }); } }); // 언제 일인지 같이 (같은 곳에서 비슷한 일이 여러 번 있었을 때 헷갈리지 않게)
+  const cutAt = keep > 0 ? msgs.length - keep : 0;
+  for (let i = 0; i < cutAt; i++) if (!(skip && skip.has(i))) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i, day: qDays.size ? dayOf((String(msgs[i].data || '').match(/\[시기\s*[:：]\s*([^\]]{1,30})\]/) || [])[1]) : null }); // ⚠️ 기억과 어긋난다고 경고가 뜬 채 남은 답은 옛 기억으로 꺼내지 않아요
+  return docs;
+}
+function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null, pre = null) {
   // 지금 말이 두 배로 중요해요(직전 답은 거들기만)
   const q = new Map();
   for (const x of bigrams(extra)) q.set(x, 1);
@@ -3159,10 +3168,7 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null) {
   if (!q.size) return '';
   // "D+4 아침"처럼 날짜를 짚으면 그날 일을 먼저 (날마다 되풀이되는 배식·순찰 같은 장면에서 그날 것을 고르게)
   const qDays = new Set([...String(query || '').matchAll(/D\s*\+\s*(\d+)(?!\d)/gi)].map((m) => +m[1]));
-  const docs = [];
-  mem.events.forEach((e, i) => { if (i < mem.chapteredTo) { const w = (String((mem.eventWhen || [])[i] || '').match(/D\s*\+\s*\d+/) || [''])[0].replace(/\s/g, ''); docs.push({ kind: 'e', text: w && !String(e).replace(/\s/g, '').includes(w) ? `[${w} 무렵] ${e}` : e, at: (mem.eventAt || [])[i], day: dayOf(/D\s*\+\s*\d+/.test(e) ? e : (mem.eventWhen || [])[i]) }); } }); // 언제 일인지 같이 (같은 곳에서 비슷한 일이 여러 번 있었을 때 헷갈리지 않게)
-  const cutAt = keep > 0 ? msgs.length - keep : 0;
-  for (let i = 0; i < cutAt; i++) if (!(skip && skip.has(i))) docs.push({ kind: 'm', text: msgText(msgs[i], b, user), at: i, day: qDays.size ? dayOf((String(msgs[i].data || '').match(/\[시기\s*[:：]\s*([^\]]{1,30})\]/) || [])[1]) : null }); // ⚠️ 기억과 어긋난다고 경고가 뜬 채 남은 답은 옛 기억으로 꺼내지 않아요
+  const docs = pre ? pre.docs : recallDocs(mem, msgs, keep, query, b, user, skip);
   if (!docs.length) return '';
   const grams = docs.map((d) => gramsOf(d.text));
   const df = new Map();
@@ -3172,8 +3178,16 @@ function recallOld(mem, msgs, keep, query, b, user, extra = '', skip = null) {
     let sc = 0, hits = 0; const dm = qDays.size && d.day != null && qDays.has(d.day);
     for (const x of grams[i]) if (q.has(x)) { const f = df.get(x); if (f / N <= (dm ? 0.5 : 0.12) || N < 8) { sc += q.get(x) * Math.log(1 + N / f); hits++; } }
     if (dm) { sc += 6; hits++; }
-    return { d, sc: sc / Math.sqrt(1 + grams[i].size / 40), hits };
+    return { d, i, sc: sc / Math.sqrt(1 + grams[i].size / 40), hits };
   }).filter((x) => x.hits >= 2 && x.sc > 3).sort((a, c) => c.sc - a.sc);
+  // 🧠 뜻 검색(보야지)을 켰으면: 글자 순위와 뜻 순위를 합쳐요(RRF). 켜져 있지 않으면 scored 그대로예요.
+  if (pre && pre.sem && pre.sem.size) {
+    const semList = [...pre.sem.entries()].sort((a, c) => c[1] - a[1]).slice(0, 12);
+    const rrf = new Map(); const by = new Map(scored.map((x) => [x.i, x]));
+    scored.forEach((x, r) => rrf.set(x.i, 1 / (60 + r)));
+    semList.forEach(([i], r) => { rrf.set(i, (rrf.get(i) || 0) + 1 / (60 + r)); if (!by.has(i) && docs[i]) by.set(i, { d: docs[i], i, sc: 0, hits: 0 }); });
+    scored.splice(0, scored.length, ...[...rrf.entries()].sort((a, c) => c[1] - a[1]).map(([i]) => by.get(i)).filter(Boolean));
+  }
   const ev = scored.filter((x) => x.d.kind === 'e').slice(0, 6);
   const seen = new Set();
   const raw = scored.filter((x) => x.d.kind === 'm' && !seen.has(x.d.text.slice(0, 200)) && seen.add(x.d.text.slice(0, 200))).slice(0, 3);
@@ -4934,6 +4948,7 @@ async function playScreen(p, fresh) {
   const usageLines = () => { const u = p.usage || { main: 0, side: 0, light: 0, today: {} }; const t = u.today || {}; const row = (nm, k, tip) => h('div', { class: 'row', style: { gap: '8px', padding: '3px 0' } }, h('span', { class: 'grow' }, nm, h('span', { class: 'hint' }, ' ' + tip)), h('b', {}, `${u[k] || 0}회`), h('span', { class: 'hint' }, `오늘 ${t[k] || 0}`));
     return h('div', { style: { margin: '6px 0 10px', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--line, #8884)' } }, h('b', {}, '🔢 이 이야기에서 AI를 부른 횟수'),
       row('✍️ 본 이야기', 'main', '답 쓰기·초안'), row('🧰 보조', 'side', '기억 기록·삽화 장면·세상 반응'), row('⚡ 가벼움', 'light', '짧은 보조'),
+      emb.isOn(state.settings) && (() => { const st = emb.statsOf(state.settings); return h('div', { class: 'row', style: { gap: '8px', padding: '3px 0' } }, h('span', { class: 'grow' }, '🧠 뜻 검색(보야지)', h('span', { class: 'hint' }, ' 옛 기억 찾기 · 모든 이야기 합계')), h('b', {}, `${st.calls || 0}회`), h('span', { class: 'hint' }, `오늘 ${st.today || 0} · 약 $${emb.costOf(st).toFixed(4)}`)); })(),
       h('p', { class: 'hint', style: { margin: '4px 0 0' } }, '이 기기에서 센 횟수예요(구독 사용량의 대략적인 가늠용).')); };
   const status = () => {
     const m = p.mem;
@@ -6158,7 +6173,9 @@ async function playScreen(p, fresh) {
     await draw('…');
     { const msgs = E.messages(); const last = msgs.filter((m) => m.role === 'char').slice(-1)[0];
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p)), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      let pre = null; // 🧠 뜻으로 옛 기억 찾기 (보야지 키를 넣고 켠 경우만)
+      if (emb.isOn(state.settings)) { try { pendInfo.stage = '뜻으로 옛 기억을 찾는 중'; const docs = recallDocs(p.mem, msgs, p.opts.keep, qText, b, user, warnSkip(p)); const sem = await emb.similar(state.settings, qText + (last ? '\n' + clip(last.data, 400) : ''), docs.map((d) => d.text), () => saveSettings()); if (sem.err) plog('🧠 뜻 검색 건너뜀: ' + sem.err, 'error'); else plog(`🧠 뜻이 가까운 옛 기억 ${sem.size}개 찾음`); pre = { docs, sem }; } catch (e) { plog('🧠 뜻 검색 실패: ' + (e.message || e), 'error'); } }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
@@ -10102,6 +10119,19 @@ function settingsSheet() {
         h('button', { class: 'btn', onclick: () => backupRestoreSheet() }, '🛟 백업에서 되살리기'),
         h('button', { class: 'btn', onclick: async () => { if (!confirm('이 기기에서 클라우드 연결을 끌까요? (봇은 이 기기에 그대로 있어요)')) return; delete s.cloud; await saveSettings(); toast('클라우드 연결을 껐어요'); } }, '이 기기에서 끄기'))),
     cloud.configured(s) && getBk().card(),
+    h('div', { class: 'card' },
+      h('b', {}, '🧠 뜻으로 옛 기억 찾기 (보야지 임베딩) · 선택'),
+      h('p', { class: 'hint' }, '▶ 플레이에서 옛 기억을 찾을 때, 글자가 겹치는 것만이 아니라 "뜻이 비슷한" 기억도 같이 찾아요. 예) "해경에 불려 갔다" ↔ "조사받으러 갔다". 키를 안 넣거나 꺼 두면 지금 방식 그대로예요.'),
+      h('label', { class: 'f' }, '보야지(Voyage AI) 키 ', h('small', {}, ' · voyageai.com 에서 만든 키. 이 기기에만 저장돼요 (클라우드·채팅엔 안 올라가요)')),
+      h('input', { type: 'password', value: s.voyageKey || '', placeholder: 'pa-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.voyageKey = e.target.value.trim(); saveSettings(); } }),
+      h('label', { class: 'row', style: { margin: '8px 0' } }, h('input', { type: 'checkbox', checked: !!s.embedOn, onchange: (e) => { s.embedOn = e.target.checked; saveSettings(); } }), h('span', {}, ' 뜻 검색 켜기')),
+      h('p', { class: 'hint' }, '⚠️ 켜면 이야기의 옛 사건 줄·옛 대화 글(긴 글은 앞 600자)과 지금 하는 말이 보야지 서버로 전송돼요. 모델 ' + emb.EMBED_MODEL + ', 한 번 보낸 글은 이 기기에 저장해서 다시 안 보내요. 매 턴 호출은 보통 1~2번이고, 오래된 이야기는 처음 몇 턴 동안 옛 글을 채워 넣어요.'),
+      (() => { const el = h('p', { class: 'hint' }, ''); const paint = () => { const st = emb.statsOf(s); emb.cacheSize().then((n) => { el.textContent = `📊 호출 ${st.calls || 0}회 (오늘 ${st.today || 0}) · 실패 ${st.fails || 0} · 보낸 글자 약 ${st.tokens || 0}토큰 ≈ $${emb.costOf(st).toFixed(4)} (공개 가격 기준 대략) · 저장된 글 ${n}개`; }); }; paint();
+        return h('div', {}, el, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
+          h('button', { class: 'btn small', onclick: async (e) => { const btn = e.currentTarget; if (!String(s.voyageKey || '').trim()) return toast('키를 먼저 넣어 주세요'); busy(btn, true); try { const m = await emb.similar({ ...s, embedOn: true }, '조사받으러 갔다', ['해경에 불려 갔다', '시장에서 사과를 샀다'], () => saveSettings()); toast(m.err ? '⚠️ ' + m.err : `연결됨 (뜻이 가까운 글 ${m.size}/2개 찾음)`, 6000); } catch (err) { toast(err.message, 6000); } busy(btn, false, '연결 시험'); paint(); } }, '연결 시험'),
+          h('button', { class: 'btn small', onclick: async () => { if (!confirm('이 기기에 저장해 둔 뜻 숫자를 지울까요? (다음 턴부터 다시 채워요 — 호출이 다시 생겨요)')) return; await emb.clearCache(); paint(); } }, '저장된 글 지우기'),
+          h('button', { class: 'btn small', onclick: () => { s.embedStats = { calls: 0, tokens: 0, fails: 0, day: '', today: 0 }; saveSettings(); paint(); } }, '횟수 0으로')));
+      })()),
     h('div', { class: 'card' },
       h('b', {}, '🖼 NAI(NovelAI) 그림 연결 · 선택'),
       h('p', { class: 'hint' }, '내 NovelAI 구독으로 그림을 그려요(런팟 없이). 봇마다 ☰ 메뉴에서 "그림 엔진"을 NAI로 고르면 그 봇만 NAI로 그려요. Opus 구독이면 보통 크기 한 장씩은 안라스 0이에요. 레퍼런스는 안 써요(장당 +5 안라스).'),
