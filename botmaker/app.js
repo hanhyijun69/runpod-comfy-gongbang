@@ -77,7 +77,16 @@ let toastTimer;
 // AI 연결이 안 돼서 난 오류에는 [연결하러 가기] 버튼을 붙여요 (글만 있으면 어디로 가야 할지 막막해서)
 const AI_CONN_ERR = /AI 연결을 먼저|서비스 계정 JSON|구독 연결 프로그램|구독 연결 오류|내 PC의 구독 연결|모델 이름을 적어|Claude Code\) 연결에서만/;
 const POD_OFF_ERR = /공방에 닿지 않아요|공방이 아직 켜지는 중|공방이 꺼져/;
+// 브라우저가 내는 영어 오류에 쉬운 말 한 줄을 붙여요 (무슨 일인지, 뭘 하면 되는지)
+const ERR_HINTS = [
+  [/Failed to fetch|NetworkError|Load failed|ERR_INTERNET|ERR_NETWORK|network error/i, '인터넷이 끊겼거나 서버에 닿지 못했어요. 잠시 뒤 다시 해 보세요'],
+  [/QuotaExceeded|quota.*exceed|storage.*full/i, '이 기기의 저장 공간이 모자라요. 안 쓰는 이야기·그림을 지우거나 🧹 정리를 해 보세요'],
+  [/Unexpected token|Unexpected end of JSON|is not valid JSON/i, 'AI 답이 약속한 모양이 아니었어요. 한 번 더 해 보면 대개 돼요'],
+  [/timed? ?out|timeout/i, '너무 오래 걸려서 끊겼어요. 잠시 뒤 다시 해 보세요'],
+];
+const errHint = (msg) => { if (typeof msg !== 'string' || /[가-힣]{2,}.*[.요]\s*\)?$/.test(msg) && !/[A-Za-z]{4,}/.test(msg)) return msg; for (const [re, tip] of ERR_HINTS) if (re.test(msg) && !msg.includes(tip)) return `${msg} · ${tip}`; return msg; };
 function toast(msg, ms = 2500, action, kind) {
+  { const m2 = errHint(msg); if (m2 !== msg) { msg = m2; ms = Math.max(ms, 6000); } }
   if (!action && !kind && POD_OFF_ERR.test(String(msg))) { action = ['⚡ 공방 켜기', () => podPower()]; ms = Math.max(ms, 9000); }
   if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
@@ -3863,7 +3872,7 @@ function playChgBox(l, onAll) {
   const pl = l && extOf(l).__play; if (!pl || !pl.list.length) return '';
   return h('div', { class: 'pw-box' }, h('div', { class: 'pw-box-h' }, h('b', { class: 'grow' }, `✨ 이 이야기에서 달라진 것 · ${pl.list.length}`), onAll && h('button', { class: 'pw-more', onclick: onAll }, '🕰 다 보기')),
     pl.list.slice(-8).reverse().map((c) => { const k = CHG_KIND[c.kind] || { icon: '•' }; return h('div', { class: 'pw-li' }, h('span', { class: 'pw-ic' }, k.icon),
-      h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? c.what + ' ' : ''), c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
+      h('div', { class: 'grow' }, h('div', {}, c.kind === 'rel' ? c.who.split(' ↔ ').find((n) => n !== l.name) + ' · ' : c.kind === 'body' || c.kind === 'gone' ? '' : (c.what ? h('b', {}, c.what) : ''), c.what && c.kind !== 'body' && c.kind !== 'gone' && c.kind !== 'rel' ? (c.from ? ' ' : ' · ') : '', c.from ? h('span', { class: 'chg-old' }, c.from) : '', c.from ? ' → ' : '', c.to), h('small', {}, [dayOfLabel(c.when), c.why].filter(Boolean).join(' · ')))); }));
 }
 // 🧩 원본에 반영: 바뀐 것을 항목마다 골라 원본 봇에 넣어요. 몸·시기·새 능력은 기본이 "⏳ 새 시기로 추가"(원본의 '지금'은 그대로)
 // p.merge = { pick: { chgKey: { v:'yes'|'no', id: 고른 때의 chg id } }, log: [{ id, t, label, n, undo:[…], undone }] }
@@ -5906,7 +5915,15 @@ async function playScreen(p, fresh) {
   // 장면 그림에서 한 사람의 기준 외형 (메인 봇 인물 · 주인공 · 플레이 도감 인물)
   const lookOfWho = (who) => (who && who.dex ? { appearance: who.dex.appearance || '', outfits: [{ name: '평소', tags: who.dex.outfit || '' }] } : who && who.t ? (extOf(who.t).gongbang_look || {}) : (b.look || {}));
   const dexImg = async (who) => { const d = who && who.dex; const id = d && (d.face || d.body); if (!id) return null; const blob = await ageBlob(id); return blob ? { id, blob } : null; };
-  const inBotLore = (names) => names.filter((k) => k && String(k).trim().length >= 2).some((k) => dn(k) === dn(b.name) || b.lore.some((l) => !groupIdOf(l) && l.name && (dn(l.name) === dn(k) || (l.keys || []).some((kk) => dn(kk) === dn(k)))));
+  // 봇 로어의 이름·키를 한 번 모아 두고 찾아요 (답마다 기억 속 항목 × 로어 × 키를 전부 견주느라 폰에서 1초 넘게 멈칫했어요). 0.5초 지나면 다시 모아요
+  let loreNames = null, loreNamesAt = 0;
+  const botLoreNames = () => {
+    if (loreNames && Date.now() - loreNamesAt < 500) return loreNames;
+    loreNames = new Set([dn(b.name)]);
+    for (const l of b.lore) if (!groupIdOf(l) && l.name) { loreNames.add(dn(l.name)); for (const kk of l.keys || []) loreNames.add(dn(kk)); }
+    loreNamesAt = Date.now(); return loreNames;
+  };
+  const inBotLore = (names) => { const S = botLoreNames(); return names.some((k) => k && String(k).trim().length >= 2 && S.has(dn(k))); };
   const freshList = () => {
     const out = [];
     for (const w of p.mem.wiki) {
