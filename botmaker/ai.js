@@ -107,11 +107,15 @@ export function modelFor(settings, role = 'main') {
 
 // 📊 AI 호출 횟수: 호출할 때마다 역할(main 본 이야기 · side 보조 · light 가벼움)을 알려 줘요. 플레이 화면이 이야기별로 세요
 let onCall = null;
+// 어떤 기능이 불렀는지 이름표: 지시문(system) 앞부분으로 찾아요. 등록 안 된 건 '본 답 쓰기'/'기타'
+const featTable = [];
+export function setFeature(label, ...systems) { for (const x of systems) if (x) featTable.push([String(x).slice(0, 60), label]); }
+export function featureOf(system, role) { const t = String(system || ''); for (const [pre, l] of featTable) if (t.startsWith(pre)) return l; return role === 'main' ? '✍️ 답 쓰기·글쓰기' : '기타'; }
 export function setOnCall(fn) { onCall = typeof fn === 'function' ? fn : null; }
 export async function chat(settings, system, user, { maxTokens = 8000, role, images } = {}) {
   const p = settings.provider || 'vertex';
   role = role || roleOf(system);
-  try { if (onCall) onCall(role); } catch {}
+  try { if (onCall) onCall(role, featureOf(system, role)); } catch {}
   const mainModel = modelFor(settings, 'main');
   const model = modelFor(settings, role);
   if (model !== modelFor(settings, 'main')) settings = p === 'sub' ? { ...settings, subModel: model } : { ...settings, model };
@@ -962,5 +966,9 @@ JSON만 답해: {"ko":"","appearance":"","outfit":""}`;
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
 setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
+setFeature('📖 기억 기록', PLAY_RECORD_SYSTEM); setFeature('📚 장·줄거리 요약', PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM);
+setFeature('🎨 삽화 장면 분석', PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM); setFeature('🔍 삽화 검수', PLAY_REVIEW_SYSTEM);
+setFeature('📰 세상 반응', PLAY_BUZZ_VIEW_SYSTEM); setFeature('🧠 기억 점검', PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM);
+setFeature('🔗 봇에 합치기', PLAY_MERGE_SYSTEM); setFeature('👁 시점·⚔ 대결', PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM); setFeature('✨ 도감 뽑기', PLAY_DEX_LOOK_SYSTEM);
 setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
