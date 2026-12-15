@@ -81,8 +81,8 @@ function toast(msg, ms = 2500, action, kind) {
   if (!action && !kind && POD_OFF_ERR.test(String(msg))) { action = ['⚡ 공방 켜기', () => podPower()]; ms = Math.max(ms, 9000); }
   if (!action && !kind && AI_CONN_ERR.test(String(msg))) { action = ['⚙ 연결하러 가기', () => settingsSheet()]; ms = Math.max(ms, 9000); }
   const t = document.getElementById('toast');
-  t.className = kind === 'ach' ? 'ach' : '';
-  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [msg]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
+  t.className = kind === 'ach' ? 'ach' : action ? 'has-act' : '';
+  t.replaceChildren(...(kind === 'ach' ? [h('span', { class: 'ach-ic' }, String(msg).match(/^\p{Extended_Pictographic}/u)?.[0] || '🏆'), h('div', {}, h('small', {}, '새 소식'), h('b', {}, String(msg).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')))] : [h('span', { class: 't-msg' }, msg)]), action ? h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { t.hidden = true; action[1](); } }, action[0]) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), ms);
@@ -4918,6 +4918,7 @@ async function playHome() {
       h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, '📖 ' + topStory.sb.story.title), h('div', { class: 'pr-meta' }, `메시지 ${topStory.turns}개 · ${playAgo(topStory.at)}`)) : null,
     list.length && !topStory ? h('button', { class: 'playresume', onclick: async () => { let p; try { p = await playLoad(list[0]); } catch (e) { return toast(e.message || String(e), 6000); } if (!p) return toast('이 이야기를 못 찾았어요'); close(); playScreen(p); } },
       h('div', { class: 'pr-big' }, '▶ 이어하기'), h('div', { class: 'pr-sub' }, list[0].title), topSnip ? h('div', { class: 'pr-scene' }, topSnip) : null, h('div', { class: 'pr-meta' }, `메시지 ${list[0].turns}개 · ${playAgo(list[0].updated)}`)) : null,
+    !list.length && !topStory && h('p', { class: 'hint' }, '이야기는 Claude와 번갈아 글을 쓰며 만드는 긴 대화예요. 처음이면 아래 "+ 새 이야기"를 누르세요. 시작하면 글을 안 써도 "이어가기"만 눌러 볼 수 있어요.'),
     h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px' } },
       h('button', { class: 'btn primary', onclick: async () => {
         close(); await playNew();
@@ -5266,7 +5267,7 @@ async function playScreen(p, fresh) {
     const m = p.mem;
     const drawing = (p.illust || []).filter((y) => y.state === 'wait' && !y.cancel).length;
     info.replaceChildren((busyNow || recording || drawing) ? h('span', { class: 'spin' }) : '', ' ', [busyNow ? '✍️ 답 쓰는 중…' : '', recording ? '📖 기록하는 중…' : '', drawing ? `🎨 삽화 그리는 중…${drawing > 1 ? ` (${drawing}장)` : ''}` : '',
-      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 첫 기록을 해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
+      p.opts.record ? (m.wiki.length || m.events.length ? `📖 기억하는 중 · 인물·장소 ${m.wiki.length} · 사건 ${m.events.length}` : '📖 두 번 주고받으면 Claude가 기억을 적기 시작해요') : '📖 자동 기록이 꺼져 있어요 (☰ 더보기 → ⚙ 설정)', usageShort()].filter(Boolean).join(' · '), h('span', { class: 'pp-more' }, '기록 ›'));
     side(); newsPaint(); bondShow();
   };
   // 넓은 화면(PC)에서는 오른쪽에 삽화·지금 상황·인물 모습을 늘 보여 줘요
@@ -8296,6 +8297,7 @@ ${out.join('\n')}
         toast('🎨 이 기기의 공방 주소를 폰·다른 PC에서도 쓸까요?', 15000, ['네, 같이 쓰기', async () => { st.podSync = true; await podPush(); toast('이제 다른 기기에서도 공방이 연결돼요'); }]);
       }
     });
+    try { if (!localStorage.getItem('gbPlayTip')) { localStorage.setItem('gbPlayTip', '1'); toast('💡 아래 칸에 말하거나 그냥 [이어가기]를 눌러 보세요. 기억·지도·연표는 ☰ 더보기에 있어요', 14000, ['❓ 가이드', () => guideSheet()]); } } catch {}
     if (b.buzz === undefined) { b.buzz = true; touch(); await saveNow(); } // ▶ 플레이를 처음 여는 봇은 📰 세상 반응을 켜 둬요
     await reload();
     if (fresh) await persist();

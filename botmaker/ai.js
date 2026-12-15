@@ -161,7 +161,7 @@ export const SUB_RELAY_DEFAULT = 'http://127.0.0.1:8790';
 function relayBase(settings) {
   return (settings.subRelay || SUB_RELAY_DEFAULT).trim().replace(/\/+$/, '');
 }
-const RELAY_DOWN = '내 PC의 구독 연결 프로그램이 켜져 있지 않거나, 브라우저가 연결을 막았어요. 폰이면 PC에서 폰연결.bat를 켜고, 새로 나온 링크로 다시 들어와 주세요(주소는 켤 때마다 바뀌어요).';
+const RELAY_DOWN = '내 Claude 구독 연결이 안 돼요. ① 폰: Termux에서 gongbang 을 켰는지 ② PC: 구독연결/폰연결 창이 켜져 있는지 확인해 주세요. 폰연결은 켤 때마다 주소가 바뀌니 새 링크로 다시 들어와야 해요.';
 const relayHeaders = (settings, extra = {}) => ({ ...extra, ...(settings.subToken ? { 'X-Relay-Token': settings.subToken } : {}) });
 export async function subHealth(settings) {
   let res;
@@ -448,9 +448,9 @@ export async function chatJson(settings, system, user, opts = {}) {
   checkStop();
   let err;
   try { const r = extractJson(text); note('🧩 답 읽기 완료'); return r; } catch (e) { err = e; }
-  note('🔧 답(JSON)이 깨져서 AI에게 고쳐 달라는 중');
+  note('🔧 답이 중간에 깨져서 AI에게 고쳐 달라는 중');
   const fixed = await chat(settings, '너는 JSON 고치는 도구야. 받은 글을 문법이 맞는 JSON 하나로만 고쳐서 답해. 내용은 바꾸지 말고, 끝이 잘렸으면 자연스럽게 닫아. 설명·마크다운 금지.', text, opts);
-  try { return extractJson(fixed); } catch { throw new Error('AI 답(JSON)이 깨져서 못 읽었어요. 한 번 더 눌러 주세요. (' + err.message + ')'); }
+  try { return extractJson(fixed); } catch { throw new Error('AI 답이 깨져서 못 읽었어요. 한 번 더 눌러 주세요. (' + err.message + ')'); }
 }
 // 괄호가 다 안 닫혔으면 잘린 걸로 봐요
 function looksCut(text) {

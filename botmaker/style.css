@@ -1287,3 +1287,14 @@ html[data-fx=off] .hitfx, html[data-fx=off] .castfx { display: none; }
 .start-steps { background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; display: grid; gap: 6px; }
 .start-steps .ss-row { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .start-steps .ss-row.ok { color: #2c9a5b; }
+
+/* 폰: 작은 버튼도 손가락으로 누르기 쉽게 */
+@media (max-width: 520px) {
+  .btn.small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+  .pp-acts .btn.small { min-height: 40px; }
+  .cchip { min-height: 38px; }
+}
+
+#toast .t-msg { flex: 1; min-width: 0; }
+#toast.has-act { width: min(92vw, 440px); gap: 10px; bottom: auto; top: calc(64px + env(safe-area-inset-top)); }
+#toast.has-act .btn { flex: none; }
