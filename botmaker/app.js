@@ -5033,7 +5033,7 @@ async function playScreen(p, fresh) {
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
   // 📅 이어하기 요약: 열 때 지난 줄거리·인물 근황을 한눈에 (AI 호출 없이 기록에서 바로 만들어요)
   const recapEl = h('div', { class: 'pp-recap' });
-  const introEl = h('div', { class: 'pp-recap' });
+  const introEl = h('div', { class: 'pp-recap pp-intro' });
   const introCheck = async () => {
     // 원본 봇: 📖 이야기 봇이면 p.origId(원본)를 읽어요. 아니면 지금 봇이 원본이에요
     const ob = (p.origId && p.origId !== b.id && (await db.getBot(p.origId).catch(() => null))) || (b.story && b.story.of && (await db.getBot(b.story.of).catch(() => null))) || b;
@@ -5054,7 +5054,7 @@ async function playScreen(p, fresh) {
       if (ch.length) { plog(`🆕 이 이야기에 들일 것: ${ch.map((l) => l.name).join(', ')}`); toast(`🆕 ${ch.length}개를 이야기에 들여보낼게요. 흐름에 맞을 때 나와요`, 5000); }
     };
     introEl.replaceChildren(h('div', { style: { margin: '6px 10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg2, #7c5cff22)', border: '1px solid var(--line, #8884)', fontSize: '.88em', lineHeight: 1.5 } },
-      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `🆕 원본 봇에 새로 생긴 것 ${news.length}개`), h('button', { class: 'btn small', onclick: () => done(false) }, '✕')),
+      h('div', { class: 'row', style: { alignItems: 'center' } }, h('b', { class: 'grow' }, `🆕 원본 봇에 새로 생긴 것 ${news.length}개`), h('button', { class: 'btn small', title: '알고만 있기', onclick: () => done(false) }, '✕')),
       h('div', { class: 'hint', style: { margin: '2px 0 4px' } }, '체크한 건 이 이야기에 자연스럽게 들여보내요. 안 한 것도 이름이 나오면 설정은 들어가요.'),
       news.slice(0, 12).map((l) => h('label', { class: 'chk', style: { display: 'flex', gap: '6px', margin: '3px 0', alignItems: 'flex-start' } }, h('input', { type: 'checkbox', checked: picks.get(l.id), onchange: (e) => picks.set(l.id, e.target.checked) }), h('span', {}, h('b', {}, `${introKind(l)} ${l.name}`), h('small', { style: { display: 'block', opacity: 0.75 } }, introBrief(l))))),
       news.length > 12 ? h('div', { class: 'hint' }, `…그리고 ${news.length - 12}개 더 (알고만 있어요)`) : '',
@@ -6539,7 +6539,7 @@ async function playScreen(p, fresh) {
     const story = j && typeof j.story === 'string' ? j.story.trim() : '';
     if (saved.filter(Boolean).length) {
       (p.notes ||= []).push({ t: Date.now(), text: t.slice(0, 600), saved: saved.filter(Boolean), at: E.messages().length }); if (p.notes.length > 100) p.notes.shift();
-      applyMem(); await persist();
+      applyMem(); await persist(); if (!story) await draw();
       plog(`📌 이 이야기에 넣었어요: ${saved.filter(Boolean).join(', ')}`);
       toast(`✓ ${(j && j.confirm) || '이 이야기에 저장했어요'} · ${saved.filter(Boolean).join(', ')}`, 7000, ['보기', () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ })]);
     } else if (!story) { toast('저장할 설정을 찾지 못했어요. 이야기로 보낼게요', 4000); return run(t); }
