@@ -553,7 +553,7 @@ async function cloudSync(quiet = true) {
   } catch (e) { cloudMark('bad', e.message); if (!quiet) toast(e.message, 6000); }
   cloudBusy = false;
 }
-async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'vertex', region: 'global', model: '' }; }
+async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'sub', region: 'global', model: '' }; } // 처음 쓰는 기기는 '내 Claude 구독'이 기본이에요
 async function saveSettings() { await db.setKv('settings', state.settings); }
 
 // ---------- 홈 ----------
@@ -6872,7 +6872,7 @@ async function playScreen(p, fresh) {
       auto.n++; autoBtn(); plog(`🤖 자율주행 ${auto.n}턴째`); run('이야기 이어가기');
     }, wait);
   };
-  const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자동 이어쓰기 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자동 이어쓰기'; bt.classList.toggle('primary', auto.on); };
+  const autoBtn = () => { const bt = autoEl; if (!bt) return; bt.textContent = auto.on ? `⏹ 자동 이어쓰기 멈추기 (${auto.n}턴${Number(p.opts.autoMax) ? '/' + p.opts.autoMax : ''})` : '🤖 자동 이어쓰기'; bt.classList.toggle('primary', auto.on); bt.classList.toggle('running', auto.on); }; // 폰에선 이 버튼이 ☰ 더보기 안에 있고, 켜져 있는 동안만 아래 줄에 '멈추기'로 나와요
   // ⚠️ 경고를 답에 붙여 둬요. 다시 쓰지 않고 넘어가면 그 답은 옛 기억으로 꺼내지 않고, 기록할 때도 어긋난 부분을 사실로 적지 않아요
   // ✏️ 경고에 한마디: "정 씨는 구조돼서 돌아옴" / "다른 정 씨야" → 기억에 [정정]으로 넣고, 이 답은 의도한 장면으로 받아요
   const warnNote = async (idx, ws, note) => {
@@ -7284,14 +7284,14 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-foot-in' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
-      autoEl = h('button', { class: 'btn small', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); }, title: '내가 안 눌러도 Claude가 알아서 이야기를 계속 이어 써요 (설정에서 횟수 정함)' }, '🤖 자동 이어쓰기'),
+      autoEl = h('button', { class: 'btn small pp-ph-more', onclick: () => { if (auto.on) return autoStop('눌러서 멈췄어요'); if (busyNow) return toast('답이 끝난 뒤에 켜 주세요'); auto.on = true; auto.n = 0; autoBtn(); plog('🤖 자율주행 시작'); status(); autoNext(); }, title: '내가 안 눌러도 Claude가 알아서 이야기를 계속 이어 써요 (설정에서 횟수 정함)' }, '🤖 자동 이어쓰기'),
       h('button', { class: 'btn small', onclick: () => reroll() }, '↻ 다시 쓰기'),
       h('button', { class: 'btn small', onclick: undoLast }, '↶ 되돌리기'),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn small', onclick: () => cueSheet(), title: '비가 온다·누가 쓰러진다 같은 사건을 한 번 눌러 이야기에 넣어요' }, '🎬 사건 넣기'),
+      h('button', { class: 'btn small pp-ph-more', onclick: () => cueSheet(), title: '비가 온다·누가 쓰러진다 같은 사건을 한 번 눌러 이야기에 넣어요' }, '🎬 사건 넣기'),
       h('button', { class: 'btn small ai', onclick: () => illQuick() }, '🎨 삽화'),
       h('button', { class: 'btn small', onclick: () => moreSheet() }, '☰ 더보기')),
-    h('button', { class: 'btn small', style: { width: '100%', marginTop: '6px' }, onclick: () => mergeSheet() }, '🧩 원본 봇에 반영하기 (항목마다 고르기)')))), sideEl));
+    h('button', { class: 'btn small pp-ph-more', style: { width: '100%', marginTop: '6px' }, onclick: () => mergeSheet() }, '🧩 원본 봇에 반영하기 (항목마다 고르기)')))), sideEl));
   page.querySelector('.pp-col').append(cutLayer, wxLayer);
   document.body.append(page);
   document.body.classList.add('inplay');
@@ -8431,6 +8431,8 @@ ${out.join('\n')}
     const openMem = () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ });
     const c = sheet('☰ 더보기', menuGrouped([
       ['', [
+        h('button', { class: 'pp-ph-only', onclick: () => { c(); autoEl && autoEl.click(); } }, h('b', {}, auto.on ? '⏹ 자동 이어쓰기 멈추기' : '🤖 자동 이어쓰기'), h('small', {}, '내가 안 눌러도 Claude가 알아서 이야기를 계속 이어 써요 (횟수는 ⚙ 설정)')),
+        h('button', { class: 'pp-ph-only', onclick: () => { c(); cueSheet(); } }, h('b', {}, '🎬 사건 넣기'), h('small', {}, '비가 온다·누가 쓰러진다 같은 사건을 한 번 눌러 이야기에 넣어요')),
         h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
         h('button', { onclick: () => { c(); wikiPage(); } }, h('b', {}, '📚 위키 (이 이야기 기준)'), h('small', {}, '인물·몬스터·세력·티어·도감을 이 이야기 지금 상태로 봐요. 원본과 다른 곳엔 바뀜 표시')),
         h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
@@ -11024,7 +11026,7 @@ function settingsSheet() {
     subInfo, subFix);
   const provSeg = h('div', { class: 'seg', style: { margin: '8px 0', width: 'fit-content' } });
   const drawProv = () => {
-    provSeg.replaceChildren(...[['vertex', 'Vertex AI'], ['sub', '내 Claude 구독 (PC·폰)']].map(([k, t]) =>
+    provSeg.replaceChildren(...[['sub', '내 Claude 구독 (PC·폰)'], ['vertex', 'Vertex AI']].map(([k, t]) =>
       h('button', { class: s.provider === k ? 'on' : '', onclick: () => { s.provider = k; saveSettings(); drawProv(); } }, t)));
     vertexBox.style.display = s.provider === 'vertex' ? '' : 'none';
     subBox.style.display = s.provider === 'sub' ? '' : 'none';
