@@ -3369,8 +3369,12 @@ const lookText = (lk) => LOOK_PARTS.map(([k, t]) => (lk && lk[k] && String(lk[k]
 const BACK_GAP = 24; // 마지막 기록에서 이만큼(메시지 수) 지나 있어야 "오랜만"
 const personKeys = (mem, b, name) => {
   const wk = (mem.wiki || []).find((y) => y.name === name); const lo = b.lore.find((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name === name);
-  const ks = new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2));
-  if (/^[가-힣]{3}$/.test(name)) ks.add(name.slice(1)); // 한국 이름은 이름만 불러도
+  // 봇 작가가 부르는 말을 정해 둔 인물은 그 말을 믿어요. '윤소리'의 '소리'처럼 흔한 말이 되는 이름은 작가가 일부러 뺐는데,
+  // 여기서 이름만 덧붙이면 "비명 소리"가 든 남의 사건이 윤소리의 '최근 겪은 일'로 새어 들어갔어요 (진짜 Claude 62턴 시험)
+  const given = /^[가-힣]{3}$/.test(name) ? name.slice(1) : '';
+  const authored = !!(lo && (lo.keys || []).some((k) => String(k || '').trim().length >= 2));
+  const ks = new Set([name, ...((wk && wk.keys) || []).filter((k) => !(authored && String(k || '').trim() === given)), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2));
+  if (given && (!authored || ks.has(given))) ks.add(given); // 한국 이름은 이름만 불러도
   return [...ks];
 };
 function returnLore(mem, b, msgs, query) {
@@ -3412,6 +3416,8 @@ const FLASH_RE = /회상|기억|떠올|예전|그날|그때|전에|이었|였던
 // 실종자가 다시 나오는 '찾은 장면'에 흔히 나오는 말 (답 전체에서 찾아요)
 const KIN_AFTER = /^\s*(?:씨\s*)?(?:의\s*)?(?:마누라|아내|와이프|남편|신랑|부인|집사람|아들|딸|자식|애들|엄마|아빠|어머니|아버지|어머님|아버님|가족|식구|유족|동생|형님|누나|오빠|언니|조카|손자|손녀|할머니|할아버지|댁|네\s*(?:집|가족|식구|애|아이)|친구|동료|딸내미|아들내미)/;
 const GENERIC_NAME = /^[가-힣]{1,2}\s*(씨|군|양|님|형|누나|언니|오빠|선배|후배|아저씨|아줌마|아주머니|할머니|할아버지|할매|할배|영감|노인|사장|사장님|반장|팀장|과장|부장|실장|소장|순경|경장|경사|경위|형사|대원|병장|상병|일병|이병|하사|중사|상사|소위|중위|대위|소령|중령|대령|기사|선생|선생님|교수|박사|원장|씨네|씨 아저씨|씨 할머니)$/;
+// '점장'·'선생님'처럼 직함만인 부르는 말은 다른 사람일 때가 많아 사망 경고에 쓰지 않아요 (문기태 점장이 죽은 뒤 새 점장 얘기에도 경고가 떴어요)
+const TITLE_ONLY = /^(?:점장|사장|반장|팀장|과장|부장|실장|소장|원장|국장|선생|교수|박사|기사|의사|간호사|아저씨|아줌마|할머니|할아버지|형|누나|언니|오빠|선배|후배|순경|경장|경사|경위|형사|대원|병장|상병|일병|이병|하사|중사|상사|소위|중위|대위|소령|중령|대령|사모|사부|스승|주인|이모|삼촌)(?:님)?$/;
 const FOUND_RE = /찾았|찾아냈|찾아 ?냈|발견|살아\s*(?:있|돌아|서|남)|무사|생존|생환|귀환|구조|구출|돌아왔|돌아온|나타났|재회|갇혀\s*있었|끌어안|부둥켜|명단|기적|어디\s*(?:있었|갔었)/;
 // ⚰️ 지금 죽었거나 실종된 사람: 인물 근황의 상태 + '죽음' 사실. 사실 문장에서 목적어·곁사람(유하린을 감싸다…)으로만 나온 이름은 빼고,
 // 그 뒤 근황이 살아 있는 상태로 다시 적힌 사람(찾음·되살아남)도 빼요
@@ -3420,7 +3426,8 @@ const GONE_RE = /사망|죽음|숨졌|숨짐|전사|실종|순직/;
 // "해경에 조사받으러 감"을 실종처럼 다뤄서, 몇 턴 뒤 그 사람이 다시 나오면 경고·되물음이 생기던 문제를 막아요
 const ST_DEAD_RE = /사망|죽음|숨졌|숨짐|전사|순직|즉사|시신/;
 const MISSING_RE = /실종|행방\s*불명|행불|연락\s*두절|소식이?\s*끊|생사\s*불명|행방을\s*모름/;
-const AWAY_RE = /조사\s*(?:를\s*)?받|참고인|피의자|취조|심문|진술|연행|체포|구금|구속|수감|구치소|유치장|교도소|감옥|입원|병원|병실|응급실|중환자실|수술\s*(?:을\s*)?받|치료\s*(?:를\s*)?받|치료\s*중|격리|요양|대피|피신|피난|출장|파견|이송|호송|후송|입대|붙잡혀|잡혀\s*감|끌려\s*감|끌려갔/;
+// '이송 통보를 들음'·'대피소에서 밥 먹는 중'은 아직 그 자리에 있어요 (진짜 Claude 시험: 체육관에 앉아 있는 사람들이 [자리 비움]으로 나왔어요)
+const AWAY_RE = /조사\s*(?:를\s*)?받|참고인|피의자|취조|심문|진술|연행|체포|구금|구속|수감|구치소|유치장|교도소|감옥|입원|병원|병실|응급실|중환자실|수술\s*(?:을\s*)?받|치료\s*(?:를\s*)?받|치료\s*중|(?:격리|요양|대피|피신|피난|출장|파견|이송|호송|후송|입대)(?!\s*(?:소|처|시설|통보|대상|명단|예정|준비|명령|령|계획|지시|얘기|이야기|소식|문제|여부|버스|차량|을\s*기다|를\s*기다|하라|시키|안내|방송|훈련))|붙잡혀|잡혀\s*감|끌려\s*감|끌려갔/;
 const UNKNOWN_WHERE = /^\s*(?:\?|모름|불명|알\s*수\s*없음|행방\s*불명|어딘가|미상|-)?\s*$/;
 // ✏️ 작가가 👥 인물 근황에서 처지를 직접 고칠 때 (사망·실종 사실도 같이 맞춰요)
 function castSetStatus(mem, name, v, note = '') {
@@ -3478,6 +3485,19 @@ function arrivalsOf(b) {
     out.push({ name: l.name, day, keys });
   }
   return out;
+}
+// 기록은 두 번 주고받을 때마다 묶어서 하니 mem.when 은 몇 답 늦어요. 📅 앞날 일정·🕰 시계는 가장 최근 답 머리글 [시기: D+n]을 '지금'으로 봐요
+// (진짜 Claude 62턴 시험: 이야기는 D+2 아침인데 일정 블록이 "지금은 D+1 무렵, D+1은 아직 오지 않음"이라고 알려 줬어요). 회상처럼 날짜가 뒤로 가면 기록 쪽을 믿어요
+function memNow(mem, msgs) {
+  const rec = dayOf(mem.when);
+  for (let i = (msgs || []).length - 1, n = 0; i >= 0 && n < 8; i--, n++) {
+    const m = msgs[i]; if (!m || m.role !== 'char') continue;
+    const hs = [...String(m.data || '').matchAll(/\[시기\s*[:：]\s*([^\]]{1,30})\]/g)].map((x) => x[1].trim()).filter((w) => dayOf(w) != null);
+    if (!hs.length) continue;
+    const w = hs[hs.length - 1];
+    return rec == null || dayOf(w) >= rec ? { ...mem, when: w } : mem;
+  }
+  return mem;
 }
 const RUMOR_RE = /소문|예언|예고|훗날|나중에|앞으로|미래|꿈|상상|만약|전설|옛이야기|그림|사진|기록/;
 // 지금 이야기 날짜 뒤에 올 일정 몇 개를 이번 턴 프롬프트에 알려 줘요 (일정 목록 전체가 아니라 가까운 4개 · 크기 일정)
@@ -3575,7 +3595,9 @@ function castLore(mem, b, query = '', user = '') {
     hits.push({ name, c, ks, pos, recent });
   }
   if (!hits.length) return [];
-  const pick = hits.sort((x, y) => y.pos - x.pos || (y.c.at || 0) - (x.c.at || 0)).slice(0, 10);
+  // 이름이 나온 사람 → 죽음·실종·자리 비움 → 방금 나온 사람 순. 전엔 이름 순서·최근 순만 봐서 죽은 사람이 조연에 밀려 턴마다 빠졌다 나왔다 했어요
+  const prio = (x) => (x.pos >= 0 ? 0 : castStatus(x.c) !== 'here' ? 1 : 2);
+  const pick = hits.sort((x, y) => prio(x) - prio(y) || y.pos - x.pos || (y.c.at || 0) - (x.c.at || 0)).slice(0, 12);
   const cwh = (w) => { try { return K.calOf(b) ? K.fmtWhen(K.calOf(b), w, { short: true, keepD: true }) : w; } catch { return w; } };
   const lines = pick.map(({ name, c, ks }) => {
     const stt = castStatus(c);
@@ -3597,8 +3619,10 @@ const factLine = (f) => `[${FACT_KIND[f.kind] || '기타'}${f.done ? ' → ' + f
 const FACT_DONE_RE = [['지킴', /지켰|지킴|지켜[냈졌]|이행|약속대로|약속한\s*대로|갚았|갚음|해냈/], ['깨짐', /어겼|어김|깨뜨|깨졌|저버|파기|못\s*지[켰킴]/], ['찾음', /찾았|찾음|발견|살아\s*(?:있|돌아|서|남)|생환|귀환|구조|구출|돌아왔|재회/], ['들통남', /들통|들켰|알게\s*됨|알아챘|밝혀졌|드러났/], ['끝남', /끝났|끝남|해제|풀렸|풀림|취소/]];
 const factDoneHow = (t) => { for (const [how, re] of FACT_DONE_RE) if (re.test(t)) return how; return ''; };
 function factMatchOld(facts, text, who) {
-  const how = factDoneHow(text); if (!how) return null;
-  const want = how === '찾음' ? ['death'] : how === '들통남' ? ['secret'] : ['promise', 'rule', 'secret'];
+  // 따옴표 속 대사("약속 지켰죠?")는 그 일이 끝났다는 뜻이 아니에요. 비밀은 '지킴'으로 끝나지 않아요 (지키는 동안은 아직 살아 있는 비밀)
+  // (진짜 Claude 시험: 철판 너머 목소리가 "약속 지켰죠?"라고 한 새 사실이 옛 비밀을 '지킴'으로 끝내 버렸어요)
+  const how = factDoneHow(String(text || '').replace(/["“'‘][^"”'’\n]{0,200}["”'’]/g, ' ')); if (!how) return null;
+  const want = how === '찾음' ? ['death'] : how === '들통남' ? ['secret'] : how === '지킴' ? ['promise', 'rule'] : ['promise', 'rule', 'secret'];
   const g = bigrams(text); let best = null, bs = 0;
   for (const f of facts) {
     if (!f || f.done || f.locked || !want.includes(f.kind)) continue;
@@ -3622,6 +3646,14 @@ function threadRot(list, n, turn) {
 }
 function threadPick(list, n) { return list.length > n ? [...list.slice(0, Math.round(n * 0.4)), ...list.slice(-(n - Math.round(n * 0.4)))] : list; }
 // 🎯 지금 장면에 나온 이름(인물·장소·위키 키)이 들어간 오래된 사실·떡밥을 골라요. 기본 목록(최근 위주)에 못 든 옛 일이 그 사람이 다시 나올 때 되살아나게요
+// 글에 이 인물이 나왔나: 봇 작가가 부르는 말을 정해 뒀는데 맨 이름은 일부러 뺐으면('하루' → '강아지 하루'·'하루야') 맨 이름으로는 찾지 않아요
+// (진짜 Claude 시험: "하루 한 번"이 강아지 하루로 잡혀 기록 AI에게 하루의 스킬·등급이 딸려 갔어요)
+function whoHit(b, name, low) {
+  const l = (b.lore || []).find((x) => x && x.name === name);
+  const ks = ((l && l.keys) || []).map((k) => String(k || '').trim()).filter((k) => k.length > 1);
+  const bare = !ks.length || ks.includes(name) || String(name).length >= 3;
+  return (bare && low.includes(String(name).toLowerCase())) || ks.some((k) => low.includes(k.toLowerCase()));
+}
 function sceneNames(mem, scene) {
   const low = String(scene || ''); if (!low.trim()) return [];
   const out = new Set();
@@ -4089,7 +4121,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && battleOutfits(extOf(l).gongbang_look).length).map((l) => `- ${l.name}: ${battleOutfits(extOf(l).gongbang_look).map((o) => `[${o.name}] ${o.tags}`).join(' / ')}`); return f.length ? `전투·변신 때 모습이 정해진 인물 (그 인물이 전투·변신 중이면 looks의 form에 이 모습을 적고, 끝나면 form을 비워):\n${f.join('\n')}` : ''; })(),
     `지금 상황(예전 기록):\n${mem.now || '(없음)'}`,
     rel.length && `관련 위키 문서(고칠 때는 이 내용을 합쳐서 전체를 새로 써):\n${rel.map((w) => `## ${w.name} [${w.kind}] 키: ${(w.keys || []).join(', ')}\n${w.text}`).join('\n\n')}`,
-    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && [l.name, ...(l.keys || [])].some((k) => k && low.includes(String(k).toLowerCase()))).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}${stagesOf(l).length ? ` · 정해 둔 시기: ${stagesOf(l).map((x) => `${x.label}(${[x.age, x.when].filter(Boolean).join(', ')})`).join(' / ')}` : ''}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔. 이야기가 '정해 둔 시기'에 닿으면 ageName을 그 시기 이름 그대로 써):\n${f.join('\n')}` : ''; })(),
+    (() => { const f = b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && (extOf(l).gongbang_look || {}).appearance && whoHit(b, l.name, low)).slice(0, 8).map((l) => `- ${l.name}: ${clip(extOf(l).gongbang_look.appearance, 200)}${stagesOf(l).length ? ` · 정해 둔 시기: ${stagesOf(l).map((x) => `${x.label}(${[x.age, x.when].filter(Boolean).join(', ')})`).join(' / ')}` : ''}`); return f.length ? `인물의 기본 외형 태그(이야기 시작 때 기준 · looks의 age를 쓸 때 여기서 나이·체형·얼굴만 바꿔. 이야기가 '정해 둔 시기'에 닿으면 ageName을 그 시기 이름 그대로 써):\n${f.join('\n')}` : ''; })(),
     Object.keys(mem.looks || {}).length && `인물의 지금 모습(예전 기록 · 바뀐 인물만 looks에 전체를 다시 써):\n${Object.entries(mem.looks).filter(([n, lk]) => low.includes(n.toLowerCase()) || (lk.keys || []).some((k) => low.includes(String(k).toLowerCase()))).slice(0, 8).map(([n, lk]) => `## ${n}\n${LOOK_PARTS.map(([k]) => `${k}${k === 'age' && lk[k] && lk[k].label ? ` [${lk[k].label}]` : ''}: ${(lk[k] && lk[k].ko) || ''} | ${(lk[k] && lk[k].tags) || ''}`).join('\n')}${wardrobeOf(b, n, lk).length ? '\n옷장: ' + wardrobeOf(b, n, lk).map((o) => o.name).join(', ') : ''}`).join('\n') || '(이번 대화에 나온 인물 기록 없음)'}`,
     Object.keys(mem.cast || {}).length && (() => { const cs = Object.entries(mem.cast).filter(([n]) => personKeys(mem, b, n).filter((k) => !GENERIC_NAME.test(k) || k === n).some((k) => low.includes(k.toLowerCase()))).slice(0, 12); return cs.length ? `인물 근황(예전 기록 · 이번 대화에 나온 인물은 cast에 지금 기준으로 다시 써. [자리 비움]인 사람이 돌아왔으면 지금 있는 곳으로 고쳐 적어):\n${cs.map(([n, c]) => `- ${n}${STATUS_WORD[castStatus(c)] ? ` [${STATUS_WORD[castStatus(c)].split('(')[0]}]` : ''}: 있는 곳 ${c.where || '?'} / 하는 일 ${c.doing || '?'} / 상태 ${c.state || '멀쩡'}${c.depth ? ' / 단계 ' + c.depth : ''}${(c.hist || []).length ? ` (그 전: ${(c.hist || []).slice(-2).map((h0) => [h0.when, h0.where, h0.doing].filter(Boolean).join(' ')).join(' → ')})` : ''}`).join('\n')}` : ''; })(),
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
@@ -4102,13 +4134,13 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     (() => { // 🎓 이번 대화에 나온 인물이 가진 스킬 목록 (skillUse에 이름 그대로 적게)
       const t = itemsOf(b); const sk = [...t.list, ...((p.dex && p.dex.items) || []), ...(mem.itemsNew || [])].filter((o) => itemType(o) === '스킬');
       const by = new Map();
-      for (const o of sk) for (const who of splitNames(o.owner)) if (low.includes(who.toLowerCase()) || (b.lore.find((l) => l.name === who) || { keys: [] }).keys.some((k) => k && low.includes(String(k).toLowerCase()))) { if (!by.has(who)) by.set(who, new Set()); by.get(who).add(o.name); }
+      for (const o of sk) for (const who of splitNames(o.owner)) if (whoHit(b, who, low)) { if (!by.has(who)) by.set(who, new Set()); by.get(who).add(o.name); }
       return by.size ? `인물별 스킬 (skillUse에는 이 이름 그대로):\n${[...by].slice(0, 12).map(([w, ss]) => `- ${w}: ${[...ss].slice(0, 14).join(', ')}`).join('\n')}` : '';
     })(),
     b.tiers && (() => { // 🏆 등급 기준과 이번 대화에 나온 인물의 지금 등급 (statMove에 이 줄 이름 그대로)
       const crits = tierCrits(tiersOf(b)).filter((c) => Object.keys(c.items || {}).length);
       if (!crits.length) return '';
-      const who = castOf(b).filter((n) => low.includes(n.toLowerCase()) || ((b.lore.find((l) => l.name === n) || {}).keys || []).some((k) => k && k.length > 1 && low.includes(String(k).toLowerCase()))).slice(0, 10);
+      const who = castOf(b).filter((n) => whoHit(b, n, low)).slice(0, 10);
       return `등급 기준(높은 순 · statMove의 what은 기준 이름, to는 줄 이름 그대로):\n${crits.map((c) => `- ${tierShort(c)}: ${c.rows.map(tierRowLabel).join(' > ')}`).join('\n')}${who.length ? `\n이번 대화에 나온 인물의 지금 등급:\n${who.map((n) => `- ${n}: ${crits.map((c) => `${tierShort(c)} ${statNow(mem, b, n, tierShort(c), ((c.items || {})[n] || {}).tier || '(없음)')}`).join(', ')}${statNow(mem, b, n, '소속') ? ` · 소속 ${statNow(mem, b, n, '소속')}` : ''}`).join('\n')}` : ''}`;
     })(),
     others.length && `다른 위키 문서 이름: ${others.slice(0, 120).join(', ')}`,
@@ -4356,7 +4388,8 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     const ev = mem.events.slice(mem.chapteredTo, mem.chapteredTo + 20);
     const c = await ai.chatJson(state.settings, ai.PLAY_CHAPTER_SYSTEM, `${mem.chapters.length ? `바로 앞 장: ${mem.chapters[mem.chapters.length - 1].title}\n${clip(mem.chapters[mem.chapters.length - 1].text, 600)}\n\n` : ''}사건 기록:\n${ev.map((e) => '- ' + e).join('\n')}`, { maxTokens: 3000 });
     mem.chapN = (mem.chapN || 0) + 1;
-    mem.chapters.push({ title: `${mem.chapN}장. ${c.title || ''}`.trim(), text: String(c.text || ev.join(' / ')) });
+    // AI가 앞 장 제목을 따라 '2장. …'을 붙여 와도 '2장. 2장.'으로 겹치지 않게
+    mem.chapters.push({ title: `${mem.chapN}장. ${String(c.title || '').replace(/^\s*(?:제\s*)?\d+\s*장\s*[.:·)\-]?\s*/, '')}`.trim(), text: String(c.text || ev.join(' / ')) });
     mem.posters = posterAdd(mem, c, mem.chapteredTo, ev, mem.chapN);
     mem.chapteredTo += 20;
   }
@@ -7308,7 +7341,7 @@ async function playScreen(p, fresh) {
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
       let pre = null; // 🧠 뜻으로 옛 기억 찾기 (보야지 키를 넣고 켠 경우만)
       if (emb.isOn(state.settings)) { try { pendInfo.stage = '뜻으로 옛 기억을 찾는 중'; const docs = recallDocs(p.mem, msgs, p.opts.keep, qText, b, user, warnSkip(p)); const sem = await emb.similar(state.settings, qText + (last ? '\n' + clip(last.data, 400) : ''), docs.map((d) => d.text), () => saveSettings()); if (sem.err) plog('🧠 뜻 검색 건너뜀: ' + sem.err, 'error'); else plog(`🧠 뜻이 가까운 옛 기억 ${sem.size}개 찾음`); pre = { docs, sem }; } catch (e) { plog('🧠 뜻 검색 실패: ' + (e.message || e), 'error'); } }
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])], (last ? String(last.data || '').replace(BUZZ_RE, ' ').slice(-1500) : '') + '\n' + qText)); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(memNow(p.mem, msgs), b), ...clockLore(memNow(p.mem, msgs), b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])], (last ? String(last.data || '').replace(BUZZ_RE, ' ').slice(-1500) : '') + '\n' + qText)); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
@@ -7378,10 +7411,17 @@ async function playScreen(p, fresh) {
   const addWarn = (at, kind, names, why, msg) => { p.warns ||= []; const w = p.warns.find((x) => x.at === at && x.kind === kind); if (w) Object.assign(w, { names, why, msg, ok: false }); else p.warns.push({ at, kind, names, why, msg, ok: false }); if (p.warns.length > 200) p.warns.splice(0, p.warns.length - 200); persist(); draw(); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
-    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n'); // '> 관찰 메모: 잃은 것: 민수…' 같은 정리 줄은 등장이 아니에요
+    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ').split('\n').filter((l) => !/^\s*>/.test(l) && !/^\s*연결\s*[:：]/.test(l)).join('\n'); // '> 관찰 메모: 잃은 것: 민수…' 같은 정리 줄, '연결: 하린 소동 다음 날' 같은 이음 줄은 등장이 아니에요
     const skip = /잃은|잃었|희생|떠나보낸|빼앗긴|회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었던|있었지|있었는데|있었을|있었으면|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
     const hits = [];
     const deadNames = new Set(deadNow(p.mem));
+    // 따옴표 속 말("점장님이 문자로 불렀어요", "하린아!")은 남이 그 사람 얘기를 하거나 부르는 거예요. 죽은·사라진 사람이 직접 나오면 서술에 이름이 나와요
+    const quoted = [...clean.matchAll(/["“][^"”\n]{0,600}["”]/g)].map((m) => [m.index, m.index + m[0].length]);
+    const inQuote = (i) => quoted.some(([a, z]) => i > a && i < z);
+    // 빈소·장례식 장면에서 죽은 사람 이름은 그 사람을 기리는 말이에요 (진짜 Claude 시험: 장례식 답마다 사망 경고가 떴어요)
+    const funeral = /빈소|장례식|발인|영결|조문객|상주|영정|입관|화장터|납골/.test(clean);
+    // 기록은 몇 답씩 늦어요: 바로 앞 답(아직 기록 전)에서 이미 찾은 실종자면 경고하지 않아요
+    const since = E.messages().slice(Math.max(0, Math.min(p.mem.recordedTo || 0, idx - 8)), idx).filter((m) => m.role === 'char').map((m) => String(m.data || '')).join('\n');
     const prevU = (() => { const mm = E.messages(); const u = mm[idx - 1]; return u && u.role === 'user' ? String(u.data || '') : ''; })();
     const castOf = (n) => String(((p.mem.cast || {})[n] || {}).state || '');
     const missOnlyN = (n) => { const st = castOf(n); const df = (p.mem.facts || []).filter((f) => f.kind === 'death' && (f.who || []).includes(n)); return (/실종/.test(st) || df.some((f) => /실종/.test(f.text))) && !/사망|죽음|숨졌|숨짐|전사|순직/.test(st) && !df.some((f) => /사망|죽|숨졌|숨짐|전사|순직/.test(f.text)); };
@@ -7389,11 +7429,13 @@ async function playScreen(p, fresh) {
       if (name.length < 2) continue;
       const wk = p.mem.wiki.find((y) => y.name === name); const lo = b.lore.find((l) => l.name === name);
       // '정 씨'·'김 반장'처럼 성 + 호칭만인 이름은 같은 성의 다른 사람일 때가 많아서 경고에 쓰지 않아요
-      const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2 && !GENERIC_NAME.test(k)))];
+      const names = [...new Set([name, ...((wk && wk.keys) || []), ...((lo && lo.keys) || [])].map((k) => String(k || '').trim()).filter((k) => k.length >= 2 && !GENERIC_NAME.test(k) && !TITLE_ONLY.test(k)))];
       if (!names.length) continue;
+      if (funeral && !missOnlyN(name)) continue;
+      if (missOnlyN(name) && FOUND_RE.test(since) && names.some((nm) => since.includes(nm))) continue;
       if (names.some((nm) => prevU.includes(nm))) continue; // 내가 직접 그 사람을 불러낸 장면이면 의도한 거예요
       let bad = false;
-      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (at > 0 && /[가-힣]/.test(clean[at - 1])) continue; /* 더 긴 이름의 일부(박정훈 속 정훈)는 빼요 */ if (/^\s?의\s?(?!(?:목소리|주먹|손|발|팔|얼굴|눈|몸|그림자|모습)[이가은는을를])[가-힣]/.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '오민규의 무전기'처럼 죽은 사람의 물건·자리를 가리키는 소유격은 그 사람이 나온 게 아니에요 (몸·목소리가 직접 움직이면 경고) */ if (KIN_AFTER.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '정씨 마누라'·'민규 어머니'처럼 가족을 가리키면 본인이 아니에요 */ if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
+      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (at > 0 && /[가-힣]/.test(clean[at - 1])) continue; /* 더 긴 이름의 일부(박정훈 속 정훈)는 빼요 */ if (inQuote(at)) continue; if (/^\s?의\s?(?!(?:목소리|주먹|손|발|팔|얼굴|눈|몸|그림자|모습)[이가은는을를])[가-힣]/.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '오민규의 무전기'처럼 죽은 사람의 물건·자리를 가리키는 소유격은 그 사람이 나온 게 아니에요 (몸·목소리가 직접 움직이면 경고) */ if (KIN_AFTER.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '정씨 마누라'·'민규 어머니'처럼 가족을 가리키면 본인이 아니에요 */ if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
       // 실종자가 다시 나오는 건 대개 '찾은 장면'이에요: 답 어디에든 찾음·재회·갇혀 있었음 같은 말이 있으면 경고하지 않아요
       if (bad && missOnlyN(name) && FOUND_RE.test(clean)) { plog(`🔎 실종으로 적힌 ${name}이(가) 다시 나왔어요. 찾은 장면으로 보고 기록할게요`); bad = false; }
       if (bad) hits.push(name);
@@ -7505,6 +7547,10 @@ async function playScreen(p, fresh) {
     for (const [w, m] of Object.entries(mem.stat || {})) { for (const [k, hh] of Object.entries(m)) { m[k] = hh.filter((x) => (x.at || 0) <= n); if (!m[k].length) delete m[k]; } if (!Object.keys(m).length) delete mem.stat[w]; }
     mem.facts = (mem.facts || []).filter((f) => f.locked || f.src === 'user' || (f.at || 0) <= n).map((f) => (f.done && (f.doneAt || 0) > n) ? { ...f, done: '', doneAt: 0 } : f);
     mem.threads = (mem.threads || []).filter((t) => (t.at || 0) <= n).map((t) => (t.done && (t.doneAt || 0) > n) ? { ...t, done: false, doneAt: 0 } : t);
+    // 기억 사본이 없는 기기(다른 기기에서 이어 하기·오래전으로 되돌리기)에선 '지금 시점·지금 상황'도 남은 사건에 맞춰요.
+    // 전엔 D+15로 되돌려도 D+20 시점이 남아 '시간이 뒤로 갔어요' 경고와 틀린 앞날 일정이 나왔어요 (진짜 Claude 60턴 시험)
+    const ew = (mem.eventWhen || []).slice(0, mem.events.length).filter(Boolean);
+    if (ea.length === mem.events.length && mem.events.length) { if (ew.length) mem.when = ew[ew.length - 1]; mem.now = mem.events.slice(-4).map((e) => '- ' + e).join('\n'); }
     mem.recordedTo = n; mem.chapteredTo = Math.min(mem.chapteredTo || 0, mem.events.length);
   };
   const rewindMem = async (n) => {
