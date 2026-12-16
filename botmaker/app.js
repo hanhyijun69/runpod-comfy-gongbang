@@ -8471,7 +8471,8 @@ ${out.join('\n')}
   // 봇 파일을 엔진에 (다시) 올려요. 봇 쪽 설정(📰 세상 반응 등)을 바꾼 뒤에도 불러요.
   const reload = async () => {
     await E.load(new Uint8Array(await (await charxLite(fixBotUser(b, user))).arrayBuffer()), safeName(b.name) + '.charx', user);
-    E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 20000 });
+    // 로어 예산(토큰): 20000이면 상시 카드·사건표가 먼저 자리를 차지해, 이번 장면에 이름이 나온 인물 카드(뒤쪽 순서)가 빠졌어요 (8명을 부르면 4명만 들어옴 — 50턴 시험 12-16)
+    E.setLimits({ maxContext: 48000, maxResponse: 3000, loreToken: 30000 });
     promptName = await applyPlayPrompt(E);
     E.restore(p.snap);
     try { cutBackfill(); } catch (e) { console.warn(e); }
