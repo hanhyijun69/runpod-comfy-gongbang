@@ -4595,7 +4595,8 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [보고서] 제목: 북구 3번 균열 조사\\n등급: 위험 B+\\n작성: 한도윤\\n일시: 12. 13. 22:40\\n■ 요약\\n균열이 80m 번졌다.\\n막대: 마나 농도 | 72\\n- 발자국 7개\\n- 피해자 [가림:김아무개]
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
-- [공문]·[보고서]의 "키: 값" 줄은 있는 것만 써도 돼. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼.
+- [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 칸을 몰라도 앱이 문서번호·결재란·관인은 채워 주니 있는 것만 써도 돼.
+- 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘.
 - 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
 const PROP_KINDS = [
   ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
@@ -4721,6 +4722,13 @@ function paperGm(rows) {
     else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
     else body.push(l);
   }
+  // 칸이 비어도 종이다운 틀: 문서번호·수신·결재란·관인을 앱이 채워요 (글자는 지어내지 않고 번호만 이름에서 만든 값)
+  const hs = (x) => { let n = 7; for (const c of x) n = (n * 31 + c.charCodeAt(0)) % 9973; return String(n).padStart(4, '0'); };
+  if (org && !meta.some(([k]) => /문서번호/.test(k))) meta.unshift(['문서번호', org.replace(/\s/g, '').slice(0, 4) + '-' + hs(org + title) + '호']);
+  if (org && !meta.some(([k]) => /수신/.test(k))) meta.push(['수신', '수신자 참조']);
+  if (!stamp && /대외비|기밀|비밀|극비/.test(L.join(' '))) stamp = /극비/.test(L.join(' ')) ? '극비' : /기밀|비밀/.test(L.join(' ')) ? '비밀' : '대외비';
+  if (org && !sign) sign = org.trim() + (/장$/.test(org.trim()) ? '' : '장');
+  if (org && !appr.length) appr.push(['담당', ''], ['검토', ''], ['결재', '']);
   const seal = (org || sign).replace(/\s/g, '').slice(0, 4);
   const el = h('div', { class: 'pp pp-gm' },
     org && h('div', { class: 'gm-org' }, org, sub && h('small', {}, sub)),
@@ -4745,6 +4753,7 @@ function paperRp(rows) {
     else if ((m = l.match(KV('작성자|작성|일시|조사일|일자|구역|장소|대상|보고|수신|발신|위치|담당')))) kv.push([m[1], m[2]]);
     else body.push(l);
   }
+  if (!kv.some(([k]) => /번호/.test(k))) { let n = 11; for (const c of title + L.length) n = (n * 29 + c.charCodeAt(0)) % 9973; kv.unshift(['문서번호', 'RP-' + String(n).padStart(4, '0')]); }
   const el = h('div', { class: 'pp pp-rp' },
     h('div', { class: 'rp-top' }, h('b', {}, label || '보고서'), grade && h('span', { class: 'rp-grade' }, grade)),
     h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length > 0 && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
