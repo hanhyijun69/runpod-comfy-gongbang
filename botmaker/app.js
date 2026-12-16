@@ -4825,7 +4825,7 @@ function propCard(kind, rows, user) {
       first = false; inner.append(ln);
     }
   }
-  const sum = paper ? paper.title.replace(/~~|\*\*/g, '').replace(/\[\s*가림[^\]]*\]/g, '██').slice(0, 26) : rows[0] ? rows[0].replace(/<[^>]+>/g, '').replace(/^[^:：]{1,12}[:：]\s*/, '').trim().slice(0, 26) : '';
+  const sum = paper ? paper.title.replace(/~~|\*\*/g, '').replace(/\[\s*가림[^\]]*\]/g, '██').slice(0, 26) : rows[0] ? rows[0].replace(/<[^>]+>/g, '').replace(/^(?!\d)[^:：]{1,12}[:：]\s*/, '').trim().slice(0, 26) : '';
   const d = h('details', { class: 'prop prop-' + key }, h('summary', {}, h('span', { class: 'pr-ic' }, ico), h('span', { class: 'pr-t' }, key === 'sms' ? label + ' 도착' : label), paper && paper.badge && h('span', { class: 'pr-badge' }, paper.badge.slice(0, 8)), sum && h('span', { class: 'pr-s' }, sum + '…'), h('span', { class: 'pr-go' }, '펼치기')), inner);
   return d;
 }
