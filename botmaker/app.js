@@ -4542,28 +4542,207 @@ function readCss(r, dialog) {
 .pr-b{align-self:flex-start;max-width:82%;padding:6px 12px;border-radius:4px 16px 16px 16px;background:#2d3142;color:#eef0fa !important;font-size:.95em}
 .pr-b *{color:inherit !important} .pr-b small{display:block;font-size:.72em;opacity:.7;margin-bottom:1px}
 .pr-b.me{align-self:flex-end;border-radius:16px 4px 16px 16px;background:#4c7cf0}
-.pr-l+.pr-l{margin-top:.35em}`;
+.pr-l+.pr-l{margin-top:.35em}${PAPER_CSS}`;
 }
 
 // 📜 소품 카드: 편지·문자·기사·수첩 같은 글 소품이 나오면 접힌 카드로 보여 줘요 (AI 호출 없음. 글에서 표식을 찾아요)
-const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류가 이야기에 나올 때만]
-그 소품의 글을 본문과 별도 문단으로, 문단 맨 앞에 표식을 붙여 써. 표식: [편지] [문자] [기사] [수첩] [서류]. 한 문단 안에서 줄을 바꿔 이어 써도 되고(여러 줄이면 문단 끝에 [/끝]을 붙여), 따옴표는 붙이지 마.
+const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·공문·보고서·쪽지·재난문자가 이야기에 나올 때만]
+그 소품의 글을 본문과 별도 문단으로, 문단 맨 앞에 표식을 붙여 써. 표식: [편지] [문자] [기사] [수첩] [서류] [공문] [보고서] [쪽지] [재난문자]. 한 문단 안에서 줄을 바꿔 이어 써도 되고(여러 문단이면 마지막에 [/끝]), 따옴표는 붙이지 마.
 예) [편지] 소리에게,\\n거기는 많이 춥지? 밥 거르지 말고.\\n— 서현 씀
 예) [문자] 서현: 어디야?\\n나: 지금 가는 중
 예) [기사] 균열 인근 폐업 상점 잇따라 | 4일 오전 북구 일대에서…
+예) [쪽지] 오늘 밤엔 문 열지 마.\\n날 밝으면 설명할게.\\n— 소리
+예) [공문] 기관: 합동대응본부\\n문서번호: 합동대응-2026-0142호\\n시행일자: 2026. 12. 14.\\n수신: 수도권 지부장\\n보안: 대외비\\n제목: 통제구역 설정 알림\\n1. 관련: 지침 제12호.\\n구역 | 반경 | 시간\\nA | 300m | 상시\\n결재: 담당 이서진, 팀장 구민서\\n명의: 합동대응본부장
+예) [보고서] 제목: 북구 3번 균열 조사\\n등급: 위험 B+\\n작성: 한도윤\\n일시: 12. 13. 22:40\\n■ 요약\\n균열이 80m 번졌다.\\n막대: 마나 농도 | 72\\n- 발자국 7개\\n- 피해자 [가림:김아무개]
+예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
+- [공문]·[보고서]의 "키: 값" 줄은 있는 것만 써도 돼. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼.
 - 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
 const PROP_KINDS = [
   ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
-  ['news', '📰', '기사', /^(기사|신문|호외)$/], ['note', '📓', '수첩', /^(수첩|메모|쪽지|일기|노트|기록)$/], ['doc', '📄', '서류', /^(서류|공문|문서|계약서|보고서)$/],
+  ['news', '📰', '기사', /^(기사|신문|호외)$/], ['note', '📓', '수첩', /^(수첩|메모|일기|노트|기록)$/], ['doc', '📄', '서류', /^(서류|문서|계약서)$/],
+  ['gm', '📄', '공문', /^(공문|공고|통지서|통보|지침|명령서)$/], ['rp', '📑', '보고서', /^(보고서|조사서|리포트|보고)$/],
+  ['scrap', '🗒️', '쪽지', /^(쪽지)$/], ['alert', '🚨', '재난문자', /^(재난문자|긴급문자|재난|긴급재난문자|속보문자)$/],
 ];
 const propKind = (w) => PROP_KINDS.find((k) => k[3].test(w));
-const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '문자', '메시지', '메세지', '카톡', '톡', 'DM', '디엠', '기사', '신문', '호외', '수첩', '메모', '쪽지', '일기', '노트', '서류', '공문', '문서', '계약서', '보고서'].join('|') + ')\\s*\\]\\s*');
+const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '문자', '메시지', '메세지', '카톡', '톡', 'DM', '디엠', '기사', '신문', '호외', '수첩', '메모', '일기', '노트', '기록', '서류', '문서', '계약서', '공문', '공고', '통지서', '통보', '지침', '명령서', '보고서', '조사서', '리포트', '보고', '쪽지', '재난문자', '긴급문자', '긴급재난문자', '속보문자', '재난'].join('|') + ')\\s*\\]\\s*');
+
+// 📄 종이 모양 소품 (공문·보고서·쪽지·기사·재난문자): 글자는 AI가 쓴 그대로, 관인·결재란·도장 같은 장식만 붙여요
+const PAPER_CSS = `
+.pr-paper{margin:0 10px 12px}
+.pr-badge{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#7a1f2b;color:#ffd9de;font-weight:700}
+.pr-act{display:flex;gap:6px;margin-top:8px}
+.pr-btn{flex:1;padding:8px 0;border-radius:8px;border:1px solid #4a4470;background:#23232f;color:#d9d4f5;font-size:13px;cursor:pointer}
+.pr-btn:disabled{opacity:.6}
+.pp-big{zoom:1.18;padding:4px 0}
+.pp{font-size:14px;line-height:1.6;color:#1c1c1c;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.pp *{color:inherit}
+.pp-p{margin:.3em 0}
+.pp-red{background:#111;color:#111 !important;border-radius:2px;padding:0 3px;user-select:none}
+.pp-tb{width:100%;border-collapse:collapse;font-size:.88em;margin:.5em 0;font-family:'Noto Sans KR',sans-serif}
+.pp-tb th,.pp-tb td{border:1px solid #888;padding:3px 5px;text-align:center}.pp-tb th{background:#ecece4}
+.pp-ul{margin:.3em 0;padding-left:1.3em}
+.pp-h5{margin:.9em 0 .25em;font-size:.95em;border-left:4px solid #2a3350;padding-left:6px;color:#2a3350 !important}
+.pp-bl{font-size:.82em;color:#555 !important;margin-top:.4em}.pp-bar{height:8px;background:#ddd;border-radius:4px;overflow:hidden;margin:3px 0 6px}.pp-bar i{display:block;height:100%;background:linear-gradient(90deg,#e9a23b,#c0392b)}
+.pp-gm{position:relative;background:#fbfbf8;border:1px solid #cfcfc6;padding:16px 14px 14px;font-family:'Nanum Myeongjo','Batang',serif;box-shadow:0 6px 18px #0008;overflow:hidden}
+.gm-org{text-align:center;font-weight:800;font-size:1.35em;letter-spacing:.08em;border-bottom:2px solid #1c1c1c;padding-bottom:6px}
+.gm-org small{display:block;font-size:.55em;font-weight:400;letter-spacing:.02em;color:#555 !important;margin-top:2px}
+.gm-stamp{position:absolute;top:58px;right:10px;transform:rotate(-12deg);border:3px solid #b3262e;color:#b3262e !important;font-weight:800;font-size:1.2em;padding:1px 8px;letter-spacing:.15em;border-radius:3px;opacity:.82;font-family:'Noto Sans KR',sans-serif;mix-blend-mode:multiply}
+.gm-meta{display:grid;grid-template-columns:5.2em 1fr;font-size:.92em;margin-top:10px;border-top:1px solid #999;border-left:1px solid #999}
+.gm-meta>*{padding:3px 7px;border-right:1px solid #999;border-bottom:1px solid #999}.gm-meta b{background:#efefe8;font-weight:800;font-size:.9em}
+.gm-ti{margin:12px 0 6px;font-weight:800;font-size:1.15em}
+.gm-bd{font-size:1em}.gm-at{text-align:right;font-size:.86em;margin-top:6px}
+.gm-sign{text-align:center;margin:16px 0 4px;font-weight:800;font-size:1.3em;letter-spacing:.2em}
+.gm-seal{display:inline-block;width:3em;height:3em;border:2.5px solid #b3262e;color:#b3262e !important;font-size:.5em;line-height:1.35;border-radius:6px;margin-left:10px;vertical-align:middle;transform:rotate(6deg);font-weight:800;letter-spacing:0;padding-top:.55em;mix-blend-mode:multiply}
+.gm-appr{display:flex;border:1px solid #888;margin-top:10px;font-size:.8em;font-family:'Noto Sans KR',sans-serif}
+.gm-appr div{flex:1;min-width:0;text-align:center;border-right:1px solid #888}.gm-appr div:last-child{border:0}
+.gm-appr i{display:block;background:#ecece4;border-bottom:1px solid #888;font-style:normal;padding:2px 0;font-weight:700}
+.gm-appr span{display:block;height:2.6em;line-height:2.6em;font-family:'Nanum Pen Script',cursive;font-size:1.45em;color:#1b3a8a !important}
+.gm-ft{font-size:.76em;color:#666 !important;margin-top:8px;text-align:center;border-top:1px solid #bbb;padding-top:5px}
+.pp-rp{background:#f7f7f4;border:1px solid #bdbdb3;font-family:'Noto Sans KR',sans-serif;box-shadow:0 6px 18px #0008;overflow:hidden}
+.rp-top{background:#2a3350;color:#e6ebff !important;padding:9px 14px;display:flex;justify-content:space-between;align-items:center;font-size:.86em}
+.rp-top *{color:#e6ebff !important}.rp-top b{letter-spacing:.1em}.rp-top .rp-grade{background:#c0392b;color:#fff !important;font-weight:700;padding:1px 8px;border-radius:3px;font-size:.9em}
+.rp-bd{padding:12px 14px 14px;font-size:.96em}.rp-bd h4{margin:0 0 6px;font-size:1.15em;line-height:1.35}
+.rp-kv{display:grid;grid-template-columns:5em 1fr;gap:2px 8px;font-size:.88em;background:#ebebe5;padding:7px 9px;border-radius:5px;margin-bottom:6px}.rp-kv b{color:#555 !important}
+.pp-scrapw{padding:6px 6px 4px}
+.pp-scrap{position:relative;padding:18px 18px 22px;background:radial-gradient(ellipse at 20% 15%,#fff7 0,#fff0 40%),linear-gradient(115deg,#e9ddc0 0,#f4ecd4 22%,#dccfae 24%,#f2e8cc 48%,#e2d5b4 51%,#f5edd6 75%,#d8caa8 78%,#efe4c6 100%);color:#2b241a;font-family:'Nanum Pen Script','Gaegu',cursive;font-size:1.8em;line-height:1.35;transform:rotate(-1.4deg);clip-path:polygon(0 2%,6% 0,14% 1.5%,25% 0,38% 1%,52% 0,66% 1.5%,79% 0,92% 1%,100% 2%,99% 25%,100% 48%,98.5% 72%,100% 97%,88% 100%,72% 98.5%,55% 100%,38% 98.5%,20% 100%,7% 98.5%,0 100%,1% 70%,0 45%,1.2% 22%);filter:drop-shadow(0 5px 7px #000a)}
+.pp-scrap s{text-decoration-thickness:2px}.sc-sm{display:block;font-size:.7em;color:#7a6d55 !important;margin-top:8px;text-align:right}
+.sc-stain{position:absolute;left:14px;bottom:10px;width:44px;height:44px;border-radius:50%;border:3px solid #8a4a2a33;box-shadow:inset 0 0 8px #8a4a2a22}
+.pp-nw{background:#ebe7dc;font-family:'Nanum Myeongjo','Batang',serif;border-top:4px double #222;padding:10px 14px 14px;box-shadow:0 6px 18px #0008;color:#1d1a14}
+.nw-mast{display:flex;justify-content:space-between;font-size:.76em;color:#555 !important;border-bottom:1px solid #777;padding-bottom:3px;font-family:'Noto Sans KR',sans-serif}
+.nw-hd{font-weight:800;font-size:1.6em;line-height:1.22;margin:8px 0 3px;letter-spacing:-.02em}.nw-sub{font-size:.96em;color:#444 !important;font-weight:800;margin-bottom:6px}
+.nw-by{font-size:.78em;color:#666 !important;margin-bottom:6px;font-family:'Noto Sans KR',sans-serif}
+.nw-ph{min-height:80px;background:repeating-linear-gradient(45deg,#c9c5b8 0 6px,#d6d2c6 6px 12px);display:flex;align-items:flex-end;font-size:.72em;color:#555 !important;padding:3px 6px;margin-bottom:6px;font-family:'Noto Sans KR',sans-serif}
+.nw-bd{line-height:1.75}
+.pp-al{background:#111;border-radius:16px;padding:12px;border:2px solid #2c3142}
+.al-hd{font-size:.8em;color:#aaa !important;margin-bottom:6px}
+.al-bx{background:#fff;color:#111;border-radius:10px;padding:10px 12px;border-left:6px solid #d62d2d;font-family:'Noto Sans KR',sans-serif}.al-bx b{color:#d62d2d !important}
+@media (prefers-reduced-motion:reduce){.pp-big{zoom:1.1}}`;
+const PAPER_KINDS = new Set(['gm', 'rp', 'scrap', 'news', 'alert']);
+const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.textContent.replace(/\s+/g, ' ').trim(); };
+// [가림:글] → 검은 줄로 가린 글, **굵게**, ~~그은 글~~
+const inl = (t) => {
+  const out = [], re = /\[\s*가림\s*[:：]?\s*([^\]]*)\]|\*\*([^*]+)\*\*|~~([^~]+)~~/g; let i = 0, m;
+  while ((m = re.exec(t))) { if (m.index > i) out.push(t.slice(i, m.index)); out.push(m[1] !== undefined ? h('span', { class: 'pp-red' }, m[1] || '██████') : m[2] ? h('b', {}, m[2]) : h('s', {}, m[3])); i = re.lastIndex; }
+  if (i < t.length) out.push(t.slice(i));
+  return out;
+};
+const ppTable = (lines) => {
+  const cells = lines.map((l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+  const [hd, ...rest] = cells.filter((r) => !r.every((c) => /^[-:]+$/.test(c)));
+  return h('table', { class: 'pp-tb' }, h('tr', {}, hd.map((c) => h('th', {}, inl(c)))), rest.map((r) => h('tr', {}, r.map((c) => h('td', {}, inl(c))))));
+};
+const isRow = (l) => (l.match(/\|/g) || []).length >= 1 && l.split('|').filter((c) => c.trim()).length >= 2;
+// 줄 목록을 문단·표·목록으로 묶어요
+const ppBody = (lines, opt = {}) => {
+  const out = []; let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    const bm = opt.bars && l.match(/^막대\s*[:：]\s*(.+?)\s*[|｜]\s*(\d{1,3})\s*%?$/);
+    if (bm) { out.push(h('div', { class: 'pp-bl' }, bm[1]), h('div', { class: 'pp-bar' }, h('i', { style: { width: Math.min(100, +bm[2]) + '%' } }))); i++; continue; }
+    if (isRow(l)) { const g = []; while (i < lines.length && isRow(lines[i])) g.push(lines[i++]); out.push(ppTable(g)); continue; }
+    if (/^[-·•*]\s+/.test(l)) { const g = []; while (i < lines.length && /^[-·•*]\s+/.test(lines[i])) g.push(lines[i++].replace(/^[-·•*]\s+/, '')); out.push(h('ul', { class: 'pp-ul' }, g.map((x) => h('li', {}, inl(x))))); continue; }
+    const hm = opt.heads && l.match(/^(?:[■▶▪#]+\s*)(.+)$/);
+    if (hm) { out.push(h('h5', { class: 'pp-h5' }, inl(hm[1]))); i++; continue; }
+    out.push(h('p', { class: 'pp-p' }, inl(l))); i++;
+  }
+  return out;
+};
+const KV = (keys) => new RegExp('^(' + keys + ')\\s*[:：]\\s*(.*)$');
+function paperGm(rows) {
+  const L = rows.map(ptxt).filter(Boolean);
+  const meta = [], appr = [], body = []; let org = '', sub = '', title = '', stamp = '', sign = '', attach = '', foot = '';
+  const mk = KV('문서번호|시행일자|시행일|일자|수신|참조|발신|경유');
+  for (const l of L) {
+    let m;
+    if ((m = l.match(KV('기관|발신기관')))) org = m[2];
+    else if ((m = l.match(KV('부서|소속')))) sub = m[2];
+    else if ((m = l.match(mk))) meta.push([m[1], m[2]]);
+    else if ((m = l.match(KV('제목')))) title = m[2];
+    else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
+    else if ((m = l.match(KV('결재')))) m[2].split(/[,，/]/).forEach((x) => { const t = x.trim().split(/\s+/); if (t[0]) appr.push([t[0], t.slice(1).join(' ')]); });
+    else if ((m = l.match(KV('명의|서명')))) sign = m[2];
+    else if ((m = l.match(KV('붙임')))) attach = m[2];
+    else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
+    else body.push(l);
+  }
+  const seal = (org || sign).replace(/\s/g, '').slice(0, 4);
+  const el = h('div', { class: 'pp pp-gm' },
+    org && h('div', { class: 'gm-org' }, org, sub && h('small', {}, sub)),
+    stamp && h('div', { class: 'gm-stamp' }, stamp),
+    meta.length && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])),
+    title && h('div', { class: 'gm-ti' }, '제목: ', title),
+    h('div', { class: 'gm-bd' }, ppBody(body)),
+    attach && h('div', { class: 'gm-at' }, '붙임: ' + attach + (/끝\.?$/.test(attach) ? '' : '  끝.')),
+    sign && h('div', { class: 'gm-sign' }, sign, seal && h('span', { class: 'gm-seal' }, seal.slice(0, 2), h('br'), seal.slice(2))),
+    appr.length && h('div', { class: 'gm-appr' }, appr.map(([r, n]) => h('div', {}, h('i', {}, r), h('span', {}, n)))),
+    foot && h('div', { class: 'gm-ft' }, foot));
+  return { el, title: title || L[0] || '', badge: stamp };
+}
+function paperRp(rows) {
+  const L = rows.map(ptxt).filter(Boolean);
+  const kv = [], body = []; let title = '', grade = '', label = '';
+  for (const l of L) {
+    let m;
+    if ((m = l.match(KV('제목')))) title = m[2];
+    else if ((m = l.match(KV('등급|위험|위험도')))) grade = m[2];
+    else if ((m = l.match(KV('문서명|종류')))) label = m[2];
+    else if ((m = l.match(KV('작성자|작성|일시|조사일|일자|구역|장소|대상|보고|수신|발신|위치|담당')))) kv.push([m[1], m[2]]);
+    else body.push(l);
+  }
+  const el = h('div', { class: 'pp pp-rp' },
+    h('div', { class: 'rp-top' }, h('b', {}, label || '보고서'), grade && h('span', { class: 'rp-grade' }, grade)),
+    h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
+  return { el, title: title || L[0] || '', badge: grade };
+}
+function paperScrap(rows) {
+  const L = rows.map(ptxt).filter(Boolean);
+  const sg = L.length > 1 && /^[—–-]{1,2}\s*\S/.test(L[L.length - 1]) ? L.pop() : '';
+  const el = h('div', { class: 'pp-scrapw' }, h('div', { class: 'pp pp-scrap' }, h('div', {}, L.map((l, i) => [i ? h('br') : '', inl(l)])), sg && h('span', { class: 'sc-sm' }, sg), h('i', { class: 'sc-stain' })));
+  return { el, title: L[0] || '', badge: '' };
+}
+function paperNews(rows) {
+  const L = rows.map(ptxt).filter(Boolean);
+  let title = '', sub = '', paper = '', date = '', by = '', photo = ''; const body = [];
+  for (const l of L) {
+    let m;
+    if (!title && l.includes('|') && !l.match(/^(부제|기자|신문|일자|사진)\s*[:：]/)) { const [t, ...r] = l.split('|'); title = t.trim(); if (r.join('|').trim()) body.push(r.join('|').trim()); }
+    else if ((m = l.match(KV('제목')))) title = m[2];
+    else if ((m = l.match(KV('부제')))) sub = m[2];
+    else if ((m = l.match(KV('신문|신문사')))) paper = m[2];
+    else if ((m = l.match(KV('일자|날짜')))) date = m[2];
+    else if ((m = l.match(KV('기자')))) by = m[2];
+    else if ((m = l.match(KV('사진')))) photo = m[2];
+    else if (!title && L.length > 1 && l === L[0]) title = l;
+    else body.push(l);
+  }
+  const el = h('div', { class: 'pp pp-nw' },
+    (paper || date) && h('div', { class: 'nw-mast' }, h('span', {}, paper), h('span', {}, date)),
+    h('div', { class: 'nw-hd' }, inl(title || '기사')), sub && h('div', { class: 'nw-sub' }, sub), by && h('div', { class: 'nw-by', }, by.replace(/(기자)?$/, ' 기자').replace(/ 기자 기자$/, ' 기자')),
+    photo && h('div', { class: 'nw-ph' }, '▲ ' + photo), h('div', { class: 'nw-bd' }, body.map((l) => h('p', { class: 'pp-p' }, inl(l)))));
+  return { el, title: title || L[0] || '', badge: '' };
+}
+function paperAlert(rows) {
+  const L = rows.map(ptxt).filter(Boolean); let time = '';
+  const body = L.filter((l) => { const m = l.match(KV('시각|시간')); if (m) { time = m[2]; return false; } return true; });
+  const el = h('div', { class: 'pp pp-al' }, h('div', { class: 'al-hd' }, '🚨 긴급재난문자' + (time ? ' · ' + time : '')),
+    h('div', { class: 'al-bx' }, body.map((l) => { const m = l.match(/^\[([^\]]{1,20})\]\s*(.*)$/); return h('p', { class: 'pp-p' }, m ? [h('b', {}, '[' + m[1] + '] '), inl(m[2])] : inl(l)); })));
+  return { el, title: (L[0] || '').replace(/^\[[^\]]*\]\s*/, ''), badge: '' };
+}
+const PAPER_FN = { gm: paperGm, rp: paperRp, scrap: paperScrap, news: paperNews, alert: paperAlert };
+const PROP_HOOK = { keep: null, docs: () => [] }; // 플레이 화면이 넣어 줘요 (보관 📌)
+function paperBig(kind, rows, title) {
+  const w = h('div', { class: 'pp-big' }, PAPER_FN[kind](rows).el);
+  return sheet((kind === 'gm' ? '📄 ' : PROP_KINDS.find((k) => k[0] === kind)[1] + ' ') + (title || PROP_KINDS.find((k) => k[0] === kind)[2]), h('style', {}, PAPER_CSS), w);
+}
 function propCard(kind, rows, user) {
   const [key, ico, label] = kind;
-  const inner = h('div', { class: 'pr-in pr-' + key });
+  const paper = PAPER_KINDS.has(key) ? PAPER_FN[key](rows) : null;
+  const inner = paper ? h('div', { class: 'pr-paper' }, paper.el, h('div', { class: 'pr-act' },
+    h('button', { class: 'pr-btn', onclick: (e) => { e.stopPropagation(); paperBig(key, rows, paper.title); } }, '🔍 크게 보기'),
+    h('button', { class: 'pr-btn', onclick: async (e) => { e.stopPropagation(); const b = e.currentTarget; if (!PROP_HOOK.keep) return toast('이 화면에서는 보관할 수 없어요'); const r = await PROP_HOOK.keep({ kind: key, title: paper.title, rows: rows.map(ptxt) }); b.textContent = r === 'dup' ? '📌 이미 보관함' : '📌 보관했어요'; b.disabled = true; } }, '📌 보관'))) : h('div', { class: 'pr-in pr-' + key });
   const mine = (n) => !!n && (n === '나' || n === user);
-  if (key === 'sms') {
+  if (paper) { /* 위에서 만듦 */ } else if (key === 'sms') {
     const box = h('div', { class: 'pr-phone' });
     for (const x of rows) {
       const m = x.match(/^(?:<[^>]+>)*\s*([^:：<>"“]{1,12}?)\s*[:：]\s*([\s\S]+)$/);
@@ -4582,8 +4761,8 @@ function propCard(kind, rows, user) {
       first = false; inner.append(ln);
     }
   }
-  const sum = rows[0] ? rows[0].replace(/<[^>]+>/g, '').replace(/^[^:：]{1,12}[:：]\s*/, '').trim().slice(0, 26) : '';
-  const d = h('details', { class: 'prop prop-' + key }, h('summary', {}, h('span', { class: 'pr-ic' }, ico), h('span', { class: 'pr-t' }, key === 'sms' ? label + ' 도착' : label), sum && h('span', { class: 'pr-s' }, sum + '…'), h('span', { class: 'pr-go' }, '펼치기')), inner);
+  const sum = paper ? paper.title.replace(/~~|\*\*/g, '').replace(/\[\s*가림[^\]]*\]/g, '██').slice(0, 26) : rows[0] ? rows[0].replace(/<[^>]+>/g, '').replace(/^[^:：]{1,12}[:：]\s*/, '').trim().slice(0, 26) : '';
+  const d = h('details', { class: 'prop prop-' + key }, h('summary', {}, h('span', { class: 'pr-ic' }, ico), h('span', { class: 'pr-t' }, key === 'sms' ? label + ' 도착' : label), paper && paper.badge && h('span', { class: 'pr-badge' }, paper.badge.slice(0, 8)), sum && h('span', { class: 'pr-s' }, sum + '…'), h('span', { class: 'pr-go' }, '펼치기')), inner);
   return d;
 }
 function propify(body, r, user) {
@@ -4610,7 +4789,7 @@ function propify(body, r, user) {
         rest += '<br>' + tail.map((q) => q.innerHTML).join('<br><br>');
         tail.forEach((q) => q.remove());
       }
-      rest = rest.replace(/\[\s*\/\s*(?:끝|편지|문자|기사|수첩|서류|메모)\s*\]/g, '');
+      rest = rest.replace(/\[\s*\/\s*[가-힣]{1,6}\s*\]/g, '');
       const rows = splitRows(rest);
       if (!kind || !rows.length) continue;
       pEl.replaceWith(propCard(kind, rows.map(stripQ), user));
@@ -4989,7 +5168,7 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxDocs', '의뢰서·심사표·통지서·단톡방·인증서·현장 지도·전투 상황판·게시판·시세표는 카드로 (카톡 화면처럼 펼치고, ☰ 더보기 → 🗄 문서함에 모아요)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxDocs', '의뢰서·심사표·통지서·단톡방·인증서·현장 지도·전투 상황판·게시판·시세표는 카드로 (카톡 화면처럼 펼치고, ☰ 더보기 → 🗄 문서함에 모아요)'), chk('fxProp', '편지·문자·기사·수첩·공문·보고서·쪽지·재난문자 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요. 🔍 크게 보기·📌 보관도 있어요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
@@ -5511,6 +5690,22 @@ async function playScreen(p, fresh) {
   const greeting = () => { const i = p.snap.fmIndex ?? -1; return i < 0 ? b.first_mes : b.alternate_greetings[i]; };
   const applyMem = () => E.setAppLore(PLAY_TAG, memLore(p.mem));
   const persist = async () => { p.snap = E.snapshot(); await playSave(p); };
+  // 📌 종이 소품 보관: p.mem.docs 에 글만 저장 (그림 없음, 최대 40개)
+  PROP_HOOK.keep = async (d) => {
+    const m = p.mem; m.docs ||= []; const key = d.kind + '|' + (d.rows || []).join('/').slice(0, 80);
+    if (m.docs.some((x) => x.key === key)) return 'dup';
+    m.docs.unshift({ id: crypto.randomUUID(), key, kind: d.kind, title: d.title, rows: d.rows, t: Date.now() });
+    if (m.docs.length > 40) m.docs.length = 40;
+    await persist(); try { status(); } catch { /* 화면 갱신 실패는 무시 */ }
+    return 'ok';
+  };
+  const docsSheet = () => {
+    const m = p.mem; m.docs ||= [];
+    const c = sheet(`📁 보관한 문서 (${m.docs.length})`,
+      m.docs.length ? h('div', {}, m.docs.map((d) => h('div', { class: 'row', style: { gap: '6px', margin: '6px 0', alignItems: 'center' } },
+        h('button', { class: 'btn grow', style: { textAlign: 'left' }, onclick: () => paperBig(d.kind, d.rows, d.title) }, `${(PROP_KINDS.find((k) => k[0] === d.kind) || [])[1] || '📄'} ${clip(d.title || '(제목 없음)', 30)}`),
+        h('button', { class: 'btn small', 'aria-label': '지우기', onclick: async () => { m.docs = m.docs.filter((x) => x.id !== d.id); await persist(); c(); docsSheet(); } }, '🗑')))) : h('p', { class: 'hint' }, '아직 없어요. 이야기 속 공문·보고서·쪽지를 펼친 뒤 📌 보관을 눌러 보세요.'));
+  };
   // 📅 이어하기 요약: 열 때 지난 줄거리·인물 근황을 한눈에 (AI 호출 없이 기록에서 바로 만들어요)
   const recapEl = h('div', { class: 'pp-recap' });
   const introEl = h('div', { class: 'pp-recap pp-intro' });
@@ -5687,6 +5882,7 @@ async function playScreen(p, fresh) {
       h('div', { class: 'ps-btns' },
         h('button', { class: 'btn small', onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 보기'),
         h('button', { class: 'btn small', onclick: () => timelineSheet() }, '🗓 연표'),
+        h('button', { class: 'btn small', onclick: () => docsSheet() }, `📁 보관 문서${(p.mem.docs || []).length ? ' ' + p.mem.docs.length : ''}`),
         h('button', { class: 'btn small', onclick: () => castSheet() }, '👥 인물 근황'),
         h('button', { class: 'btn small', onclick: () => povSheet() }, '👁 인물 시점'),
         h('button', { class: 'btn small', onclick: () => duelSheet() }, '⚔️ 대결'),
