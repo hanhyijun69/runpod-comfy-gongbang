@@ -3598,9 +3598,31 @@ function factMatchOld(facts, text, who) {
 }
 function factPick(facts, n) { const m = facts.filter(factMust).slice(-Math.round(n * 0.8)); return [...m, ...facts.filter((f) => !factMust(f)).slice(-(n - m.length))]; }
 // 열린 떡밥: 가장 오래된 큰 줄기 몇 개 + 최근 것 (예전엔 최근 14개만 넣어서 오래된 떡밥이 조용히 잊혔어요)
+// 기록 AI용: 오래된 것 + 가운데를 돌아가며 한 묶음 + 최근 것 (떡밥이 40개를 넘으면 가운데 것은 영영 안 보여서 풀렸다고 표시할 기회가 없었어요)
+function threadRot(list, n, turn) {
+  if (list.length <= n) return list;
+  const a = Math.round(n * 0.25), z = Math.round(n * 0.45), m = n - a - z; const mid = list.slice(a, list.length - z);
+  if (!mid.length) return threadPick(list, n);
+  const st = ((Math.floor(turn / 4) * m) % mid.length); const rot = [...mid.slice(st), ...mid.slice(0, st)].slice(0, m).sort((x, y) => mid.indexOf(x) - mid.indexOf(y));
+  return [...list.slice(0, a), ...rot, ...list.slice(-z)];
+}
 function threadPick(list, n) { return list.length > n ? [...list.slice(0, Math.round(n * 0.4)), ...list.slice(-(n - Math.round(n * 0.4)))] : list; }
-function memLore(mem, recall = '', extra = []) {
+// 🎯 지금 장면에 나온 이름(인물·장소·위키 키)이 들어간 오래된 사실·떡밥을 골라요. 기본 목록(최근 위주)에 못 든 옛 일이 그 사람이 다시 나올 때 되살아나게요
+function sceneNames(mem, scene) {
+  const low = String(scene || ''); if (!low.trim()) return [];
+  const out = new Set();
+  for (const n of Object.keys(mem.cast || {})) if (n.length >= 2 && low.includes(n)) out.add(n);
+  for (const w of mem.wiki || []) for (const k of [w.name, ...(w.keys || [])]) { const t = String(k || '').trim(); if (t.length >= 2 && low.includes(t)) { out.add(w.name); break; } }
+  return [...out];
+}
+function sceneExtra(list, picked, names, textOf, n) {
+  if (!names.length) return [];
+  const got = new Set(picked);
+  return list.filter((x) => !got.has(x) && names.some((nm) => textOf(x).includes(nm))).slice(-n);
+}
+function memLore(mem, recall = '', extra = [], scene = '') {
   const out = [...extra];
+  const sNames = sceneNames(mem, scene);
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
   out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   const intro = (mem.intro || []).filter((x) => x && !x.done);
@@ -3615,10 +3637,11 @@ function memLore(mem, recall = '', extra = []) {
   const evGo = (mem.bondEv || []).filter((e) => e.state === 'go' && BOND_EV[e.kind]);
   if (evGo.length) out.push({ name: '💞 관계 이벤트', always: true, order: 955, content: `[이번 답에서 열 관계 장면 — 쌓여 온 마음이 문턱을 넘었어. 지금 흐름·장소·인물 성격이 허락하는 선에서 아래 장면을 자연스럽게 열어(갑자기 끼워 넣지 말고, 계기를 만들어 이어지게). 상대의 반응·결과는 미리 정하지 말고, 상대가 {{user}}일 때는 {{user}}의 말·행동·속마음을 대신 쓰지 마]\n${evGo.map((e) => '- ' + BOND_EV[e.kind].cue(e.a, e.b)).join('\n')}` });
   const facts = (mem.facts || []).filter((f) => f && f.text);
-  if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl = factPick(facts, 50).sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
+  if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl0 = factPick(facts, 50); const fl = [...fl0, ...sceneExtra(facts, fl0, sNames, (f) => `${(f.who || []).join(' ')} ${f.text}`, 10)].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
     out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- ${factLine(f)}`).join('\n')}` }); }
-  const openTh = threadPick((mem.threads || []).filter((t) => t && !t.done && t.text), 16);
-  if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}` });
+  const openAll = (mem.threads || []).filter((t) => t && !t.done && t.text);
+  const openTh = threadPick(openAll, 16); const thNear = sceneExtra(openAll, openTh, sNames, (t) => t.text, 6);
+  if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}${thNear.length ? `\n(지금 장면의 인물·장소와 이어진 옛 떡밥 — 잊지 말고, 맞으면 단서 하나쯤 다시 비춰)\n${thNear.map((t) => `- [${t.when || ''}] ${t.text}`).join('\n')}` : ''}` });
   for (const [name, c] of Object.entries(mem.cast || {})) {
     if (!c || !c.voice || !c.voice.trim()) continue;
     const w = mem.wiki.find((x) => x.name === name);
@@ -4058,7 +4081,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
     Object.keys(mem.bonds || {}).length && (() => { const bs = Object.values(mem.bonds).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).slice(-16); return bs.length ? `마음의 온도(지금 값, −100~100 · a의 마음 → b · 이번 대화로 움직인 만큼만 bond에 변화량으로 적어):\n${bs.map((r) => `- ${r.a} → ${r.b}: 호감 ${r.like}(${bondWord('like', r.like)}), 신뢰 ${r.trust}(${bondWord('trust', r.trust)})`).join('\n')}` : ''; })(),
     (mem.facts || []).length && `확정된 사실(번호 · 이미 적힌 것이니 facts에 다시 적지 마. 이번 대화에서 끝났거나 뒤집힌 것은 factsDone에 번호로):\n${factPick(mem.facts, 60).sort((x, y) => mem.facts.indexOf(x) - mem.facts.indexOf(y)).map((f) => `${mem.facts.indexOf(f) + 1}. ${factLine(f)}`).join('\n')}`,
-    (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadPick(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40).join('\n')}`,
+    (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadRot(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40, mem.recordedTo || 0).join('\n')}`,
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
     K.calOf(b) && `이야기 달력: D+0 = ${cw(`D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}. 이번 기록의 "when"은 반드시 "D+n HH:MM" 형식(24시간, 예: "D+3 20:10")으로 적어 — 대화 속 마지막 장면의 시각이야. 시각이 글에 안 나오면 분위기(밤·낮)와 앞 시점에서 가장 그럴듯하게 추정해. 시점은 앞 시점보다 앞서면 안 돼(회상 장면은 제외).`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
@@ -7252,7 +7275,7 @@ async function playScreen(p, fresh) {
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
       let pre = null; // 🧠 뜻으로 옛 기억 찾기 (보야지 키를 넣고 켠 경우만)
       if (emb.isOn(state.settings)) { try { pendInfo.stage = '뜻으로 옛 기억을 찾는 중'; const docs = recallDocs(p.mem, msgs, p.opts.keep, qText, b, user, warnSkip(p)); const sem = await emb.similar(state.settings, qText + (last ? '\n' + clip(last.data, 400) : ''), docs.map((d) => d.text), () => saveSettings()); if (sem.err) plog('🧠 뜻 검색 건너뜀: ' + sem.err, 'error'); else plog(`🧠 뜻이 가까운 옛 기억 ${sem.size}개 찾음`); pre = { docs, sem }; } catch (e) { plog('🧠 뜻 검색 실패: ' + (e.message || e), 'error'); } }
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])], (last ? String(last.data || '').replace(BUZZ_RE, ' ').slice(-1500) : '') + '\n' + qText)); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
@@ -7322,8 +7345,8 @@ async function playScreen(p, fresh) {
   const addWarn = (at, kind, names, why, msg) => { p.warns ||= []; const w = p.warns.find((x) => x.at === at && x.kind === kind); if (w) Object.assign(w, { names, why, msg, ok: false }); else p.warns.push({ at, kind, names, why, msg, ok: false }); if (p.warns.length > 200) p.warns.splice(0, p.warns.length - 200); persist(); draw(); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
-    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
-    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었던|있었지|있었는데|있었을|있었으면|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
+    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n'); // '> 관찰 메모: 잃은 것: 민수…' 같은 정리 줄은 등장이 아니에요
+    const skip = /잃은|잃었|희생|떠나보낸|빼앗긴|회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었던|있었지|있었는데|있었을|있었으면|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
     const hits = [];
     const deadNames = new Set(deadNow(p.mem));
     const prevU = (() => { const mm = E.messages(); const u = mm[idx - 1]; return u && u.role === 'user' ? String(u.data || '') : ''; })();
