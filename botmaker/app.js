@@ -8870,6 +8870,8 @@ async function playScreen(p, fresh) {
       if (d && d !== day) { day = d; days.push(d); out.push(`<h2 class="day" id="d${days.length}">${esc(d)}</h2>`); }
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch(() => '');
+      // 소품·문서 표식([문자]·[수첩]·[공문]…)도 플레이 화면처럼 카드로 바꾸고, 책에서는 펼친 채로 넣어요 (안 그러면 표식이 글자 그대로 남아요)
+      if (role !== 'user') { const rd = readOf(); try { if (rd.fxDocs !== false || rd.fxProp !== false) propPrep(body); if (rd.fxDocs !== false) dossify(body, user); if (rd.fxProp !== false) propify(body, rd, user); body.querySelectorAll('details').forEach((e) => { e.open = true; }); } catch (e) { console.warn('책 소품 카드 실패', e); } }
       body.querySelectorAll('script, button, style').forEach((e) => e.remove());
       if (!o.buzz) { const wrap = buzzWrapOf(body); if (wrap) wrap.remove(); }
       else body.querySelectorAll('[data-gb] span').forEach((e) => { if (/전문 보기|게시글 보기/.test(e.textContent) && !e.children.length) e.remove(); });
@@ -8895,7 +8897,7 @@ img{max-width:100%}img.ill{display:block;width:100%;height:auto;border-radius:12
 footer{margin-top:60px;text-align:center;color:#6f6c86;font-size:12.5px}
 @media print{.toc{display:none}.body,.body *{color:#111 !important}html,body{background:#fff;color:#111}.u .body{color:#333}header p,h2.day,.who{color:#555}section{break-inside:avoid-page}}`;
     const date = new Date().toLocaleDateString('ko-KR');
-    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.title || b.name)}</title><style>${css}${st.on ? colorCss(st) : ''}</style></head><body>${bg ? `<div>${bg}</div>` : ''}
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(p.title || b.name)}</title><style>${css}${propOnlyCss()}${st.on ? colorCss(st) : ''}</style></head><body>${bg ? `<div>${bg}</div>` : ''}
 <header><h1>${esc(p.title || b.name)}</h1><p>${esc(b.name || '')}</p><p>${esc(date)} · 대화 ${msgs.length}개${nPic ? ` · 삽화 ${nPic}장` : ''}${p.mem.when ? ` · ${esc(cw(p.mem.when))}까지` : ''}</p></header>
 ${days.length > 2 ? (() => { const links = `<nav>${days.map((d, i) => `<a href="#d${i + 1}">${esc(d)}</a>`).join('')}</nav>`; return days.length > 10 ? `<details class="toc"><summary>차례 (${days.length}개 날짜)</summary>${links}</details>` : `<div class="toc"><b>차례</b>${links}</div>`; })() : ''}
 ${out.join('\n')}
@@ -8971,7 +8973,7 @@ ${out.join('\n')}
     const out = h('div', {});
     let c = () => {};
     const go = async (who, btn) => {
-      if (!who) return;
+      if (!who) return toast('먼저 인물을 골라 주세요');
       out.replaceChildren(h('p', { class: 'hint' }, h('span', { class: 'spin' }), ` ${who}의 눈으로 다시 쓰는 중… (30초~1분)`));
       document.querySelectorAll('.pov-pick button').forEach((x) => { x.disabled = true; });
       try { const pv = await povWrite(idx, who, mode); c(); povView(pv); }
@@ -9020,8 +9022,11 @@ ${out.join('\n')}
       `\n장소: ${o.place || '알아서 (두 사람이 이 세계에서 맞붙을 법한 곳)'}`, `방식: ${o.rule}`, `승자: ${o.pick || '알아서 (티어와 상성대로)'}`,
       `지금 상태: ${o.now ? '이야기 속 지금 상태 그대로 (부상·변신·지친 정도 반영)' : '둘 다 다치지 않은 온전한 상태'}`].filter(Boolean).join('\n');
     const j = await ai.chatJson(state.settings, ai.PLAY_DUEL_SYSTEM, prompt, { maxTokens: 7000 });
-    const byName = (obj) => { obj = obj && typeof obj === 'object' ? obj : {}; const vals = Object.values(obj).map(String); const pick = (n, i) => String(obj[n] || Object.entries(obj).find(([k]) => k.includes(n) || n.includes(k.replace(/^[AB]\s*[:.]?\s*/, '')))?.[1] || vals[i] || ''); return { [o.a]: pick(o.a, 0), [o.b]: pick(o.b, 1) }; };
-    Object.assign(d, { title: String(j.title || `${o.a} vs ${o.b}`), place: String(j.place || o.place || ''), text: String(j.text || '').trim(), winner: String(j.winner || ''), result: String(j.result || ''), analysis: byName(j.analysis), aftermath: byName(j.aftermath) });
+    // 열쇠가 이름 대신 "A"·"B"로 올 때도 있어요: 'A'만 남기고 지우면 빈 글자가 돼 모든 이름에 걸려서, 두 사람 칸이 같은 글로 채워지던 문제를 막아요
+    const abKey = (k) => (/^\s*A\s*[:.]?\s*/.test(k) ? 0 : /^\s*B\s*[:.]?\s*/.test(k) ? 1 : -1);
+    const byName = (obj) => { obj = obj && typeof obj === 'object' ? obj : {}; const ents = Object.entries(obj); const vals = ents.map(([, v]) => String(v)); const pick = (n, i) => { if (obj[n]) return String(obj[n]); const hit = ents.find(([k]) => { const bare = k.replace(/^\s*[AB]\s*[:.]?\s*/, '').trim(); return k.includes(n) || (bare && n.includes(bare)); }) || ents.find(([k]) => k.replace(/^\s*[AB]\s*[:.]?\s*/, '').trim() === '' && abKey(k) === i); return String((hit && hit[1]) || vals[i] || ''); }; return { [o.a]: pick(o.a, 0), [o.b]: pick(o.b, 1) }; };
+    const win = String(j.winner || '').trim(); const winner = /^A$/i.test(win) ? o.a : /^B$/i.test(win) ? o.b : win;
+    Object.assign(d, { title: String(j.title || `${o.a} vs ${o.b}`), place: String(j.place || o.place || ''), text: String(j.text || '').trim(), winner, result: String(j.result || ''), analysis: byName(j.analysis), aftermath: byName(j.aftermath) });
     if (!d.text) throw new Error('전투 장면이 비어 있어요');
     p.duels ||= []; p.duels.unshift(d);
     for (const old of p.duels.splice(20)) for (const x of old.ill || []) db.setKv(illKey(x), null);
