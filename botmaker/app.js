@@ -4622,14 +4622,17 @@ const PAPER_CSS = `
 function propSibs(pEl, stopRe) {
   const nxt = []; let closed = false, q = pEl.nextElementSibling;
   for (let n = 0; q && n < 12; n++, q = q.nextElementSibling) {
-    if (!/^(P|OL|UL)$/.test(q.tagName) || stopRe.test(q.innerHTML)) break;
+    if (!/^(P|OL|UL|TABLE)$/.test(q.tagName) || stopRe.test(q.innerHTML)) break;
     nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.textContent)) { closed = true; break; }
   }
   return { nxt, closed };
 }
-const propBlockHtml = (q) => /^(OL|UL)$/.test(q.tagName)
-  ? [...q.children].map((li, i) => (q.tagName === 'OL' ? ((+q.getAttribute('start') || 1) + i) + '. ' : '- ') + li.innerHTML).join('<br>')
-  : q.innerHTML;
+const propBlockHtml = (q) => {
+  const flat = (x) => x.replace(/<\/?p[^>]*>/gi, (m) => (m[1] === '/' ? '<br>' : '')).replace(/(<br\s*\/?>\s*)+$/i, '');
+  if (/^(OL|UL)$/.test(q.tagName)) return [...q.children].map((li, i) => (q.tagName === 'OL' ? ((+q.getAttribute('start') || 1) + i) + '. ' : '- ') + flat(li.innerHTML)).join('<br>');
+  if (q.tagName === 'TABLE') return [...q.rows].map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' | ')).join('<br>');
+  return q.innerHTML;
+};
 const PAPER_KINDS = new Set(['gm', 'rp', 'scrap', 'news', 'alert']);
 const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.textContent.replace(/\s+/g, ' ').trim(); };
 // [가림:글] → 검은 줄로 가린 글, **굵게**, ~~그은 글~~
