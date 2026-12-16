@@ -4590,7 +4590,7 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [편지] 소리에게,\\n거기는 많이 춥지? 밥 거르지 말고.\\n— 서현 씀
 예) [문자] 서현: 어디야?\\n나: 지금 가는 중
 예) [기사] 균열 인근 폐업 상점 잇따라 | 4일 오전 북구 일대에서…
-예) [쪽지] 오늘 밤엔 문 열지 마.\\n날 밝으면 설명할게.\\n— 소리
+예) [서류] 제목: 정밀 검사 동의서\n대상: 민간 협조 인원 1번\n항목: 채혈 / 영상 촬영\n비고: 이상 반응 시 현장 판단에 따름\n서명:\n예) [쪽지] 오늘 밤엔 문 열지 마.\\n날 밝으면 설명할게.\\n— 소리
 예) [공문] 기관: 합동대응본부\\n문서번호: 합동대응-2026-0142호\\n시행일자: 2026. 12. 14.\\n수신: 수도권 지부장\\n보안: 대외비\\n제목: 통제구역 설정 알림\\n1. 관련: 지침 제12호.\\n구역 | 반경 | 시간\\nA | 300m | 상시\\n결재: 담당 이서진, 팀장 구민서\\n명의: 합동대응본부장
 예) [보고서] 제목: 북구 3번 균열 조사\\n등급: 위험 B+\\n작성: 한도윤\\n일시: 12. 13. 22:40\\n■ 요약\\n균열이 80m 번졌다.\\n막대: 마나 농도 | 72\\n- 발자국 7개\\n- 피해자 [가림:김아무개]
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
@@ -4640,6 +4640,19 @@ const PAPER_CSS = `
 .gm-appr i{display:block;background:#ecece4;border-bottom:1px solid #888;font-style:normal;padding:2px 0;font-weight:700}
 .gm-appr span{display:block;height:2.6em;line-height:2.6em;font-family:'Nanum Pen Script',cursive;font-size:1.45em;color:#1b3a8a !important}
 .gm-ft{font-size:.76em;color:#666 !important;margin-top:8px;text-align:center;border-top:1px solid #bbb;padding-top:5px}
+.pp-dc{position:relative;background:#fcfcf9;border:1px solid #cfcfc6;padding:16px 14px 14px;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;box-shadow:0 6px 18px #0008;overflow:hidden;color:#1c1c1c}
+.dc-top{display:flex;justify-content:space-between;gap:8px;font-size:.78em;color:#555 !important;margin-bottom:8px}
+.dc-ti{text-align:center;font-weight:800;font-size:1.45em;letter-spacing:.14em;line-height:1.35;padding:8px 0 10px;margin-bottom:10px;border-top:3px double #1c1c1c;border-bottom:3px double #1c1c1c;word-break:keep-all}
+.dc-stamp{position:absolute;top:34px;right:8px;transform:rotate(-12deg);border:3px solid #b3262e;color:#b3262e !important;font-weight:800;font-size:1.1em;padding:1px 8px;letter-spacing:.15em;border-radius:3px;opacity:.82;mix-blend-mode:multiply}
+.dc-kv{display:grid;grid-template-columns:5.2em 1fr;border-top:1px solid #999;border-left:1px solid #999;font-size:.95em;margin:6px 0 10px}
+.dc-kv>*{padding:6px 8px;border-right:1px solid #999;border-bottom:1px solid #999;line-height:1.55}.dc-kv b{background:#efefe8;font-weight:800;text-align:center;font-size:.92em}
+.dc-bd{font-size:.96em;line-height:1.75}.dc-ok{text-align:center;margin:14px 0 4px;font-size:.92em}
+.dc-sg{margin-top:14px;border-top:1px solid #999;padding-top:10px}
+.dc-sr{display:flex;align-items:flex-end;gap:8px;margin:12px 0 4px;font-size:.95em}.dc-sr b{flex:none;font-weight:800}
+.dc-ln{flex:1;min-width:0;border-bottom:1.5px solid #1c1c1c;height:2.3em;line-height:2.3em;font-family:'Nanum Pen Script',cursive;font-size:1.5em;color:#1b3a8a !important;padding-left:6px}
+.dc-in{flex:none;width:2.6em;height:2.6em;border:1.5px dashed #999;border-radius:50%;color:#999 !important;font-size:.72em;display:flex;align-items:center;justify-content:center}
+.dc-in{white-space:nowrap;letter-spacing:0}.dc-in.on{font-size:.68em;border:2.5px solid #b3262e;color:#b3262e !important;border-style:solid;transform:rotate(6deg);font-weight:800;mix-blend-mode:multiply}
+.dc-org{text-align:center;font-size:.9em;margin-top:12px;font-weight:700;letter-spacing:.1em}
 .pp-rp{background:#f7f7f4;border:1px solid #bdbdb3;font-family:'Noto Sans KR',sans-serif;box-shadow:0 6px 18px #0008;overflow:hidden}
 .rp-top{background:#2a3350;color:#e6ebff !important;padding:9px 14px;display:flex;justify-content:space-between;align-items:center;font-size:.86em}
 .rp-top *{color:#e6ebff !important}.rp-top b{letter-spacing:.1em}.rp-top .rp-grade{background:#c0392b;color:#fff !important;font-weight:700;padding:1px 8px;border-radius:3px;font-size:.9em}
@@ -4674,7 +4687,7 @@ const propBlockHtml = (q) => {
   if (q.tagName === 'TABLE') return [...q.rows].map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' | ')).join('<br>');
   return q.innerHTML;
 };
-const PAPER_KINDS = new Set(['gm', 'rp', 'scrap', 'news', 'alert']);
+const PAPER_KINDS = new Set(['doc', 'gm', 'rp', 'scrap', 'news', 'alert']);
 const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.textContent.replace(/\s+/g, ' ').trim(); };
 // [가림:글] → 검은 줄로 가린 글, **굵게**, ~~그은 글~~
 const inl = (t) => {
@@ -4742,6 +4755,35 @@ function paperGm(rows) {
     foot && h('div', { class: 'gm-ft' }, foot));
   return { el, title: title || L[0] || '', badge: stamp };
 }
+function paperDoc(rows) {
+  const L = rows.map(ptxt).filter(Boolean);
+  const kv = [], body = [], signs = []; let title = '', org = '', no = '', date = '', stamp = '', hadSign = false;
+  for (const l of L) {
+    let m;
+    if ((m = l.match(KV('제목|문서명|서식')))) title = m[2];
+    else if ((m = l.match(KV('기관|발급기관|발신|발급처')))) org = m[2];
+    else if ((m = l.match(KV('문서번호|번호')))) no = m[2];
+    else if ((m = l.match(KV('작성일|발급일|일자|날짜')))) date = m[2];
+    else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
+    else if ((m = l.match(KV('서명|서명란|날인|동의자|서약자|신청인|본인|갑|을')))) { hadSign = true; signs.push([m[1] === '서명란' || m[1] === '날인' ? '서명' : m[1], m[2].replace(/\s*\((인|서명)\)\s*$/, '').trim()]); }
+    else if (!/^\d+[.)]/.test(l) && !isRow(l) && (m = l.match(/^([^:：|\d][^:：|]{0,7})\s*[:：]\s*(.*)$/))) kv.push([m[1].trim(), m[2]]);
+    else body.push(l);
+  }
+  const needSign = hadSign || /동의서|계약서|서약서|확약|각서|신청서|승낙|위임장|합의서/.test(title);
+  if (needSign && !signs.length) signs.push(['서명', '']);
+  if (!stamp && /대외비|기밀|비밀|극비/.test(L.join(' '))) stamp = /극비/.test(L.join(' ')) ? '극비' : /기밀|비밀/.test(L.join(' ')) ? '비밀' : '대외비';
+  const el = h('div', { class: 'pp pp-dc' },
+    (org || no) && h('div', { class: 'dc-top' }, h('span', {}, org), h('span', {}, no && '문서번호 ' + no)),
+    stamp && h('div', { class: 'dc-stamp' }, stamp),
+    h('div', { class: 'dc-ti' }, inl(title || '서류')),
+    kv.length > 0 && h('div', { class: 'dc-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, inl(v))])),
+    body.length > 0 && h('div', { class: 'dc-bd' }, ppBody(body)),
+    needSign && h('div', { class: 'dc-ok' }, '위와 같이 확인합니다.'),
+    date && h('div', { class: 'dc-ok' }, date),
+    signs.length > 0 && h('div', { class: 'dc-sg' }, signs.map(([k, v]) => h('div', { class: 'dc-sr' }, h('b', {}, k + ':'), h('span', { class: 'dc-ln' }, v), h('span', { class: 'dc-in' + (v ? ' on' : '') }, v ? v.trim().split(/\s+/).pop().slice(0, 3) : '(인)')))),
+    needSign && org && h('div', { class: 'dc-org' }, org));
+  return { el, title: title || L[0] || '', badge: stamp };
+}
 function paperRp(rows) {
   const L = rows.map(ptxt).filter(Boolean);
   const kv = [], body = []; let title = '', grade = '', label = '';
@@ -4793,7 +4835,7 @@ function paperAlert(rows) {
     h('div', { class: 'al-bx' }, body.map((l) => { const m = l.match(/^\[([^\]]{1,20})\]\s*(.*)$/); return h('p', { class: 'pp-p' }, m ? [h('b', {}, '[' + m[1] + '] '), inl(m[2])] : inl(l)); })));
   return { el, title: (L[0] || '').replace(/^\[[^\]]*\]\s*/, ''), badge: '' };
 }
-const PAPER_FN = { gm: paperGm, rp: paperRp, scrap: paperScrap, news: paperNews, alert: paperAlert };
+const PAPER_FN = { doc: paperDoc, gm: paperGm, rp: paperRp, scrap: paperScrap, news: paperNews, alert: paperAlert };
 const PROP_HOOK = { keep: null, docs: () => [] }; // 플레이 화면이 넣어 줘요 (보관 📌)
 function paperBig(kind, rows, title) {
   const w = h('div', { class: 'pp-big' }, PAPER_FN[kind](rows).el);
