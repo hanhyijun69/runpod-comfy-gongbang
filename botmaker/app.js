@@ -4477,6 +4477,8 @@ function makeWeather(layer, canvas) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && kind && kind !== 'fog' && !raf && canvas.isConnected) raf = requestAnimationFrame(frame); });
   addEventListener('resize', () => { if (canvas.isConnected && kind && kind !== 'fog') init(); });
   return {
+    // 칸 크기가 바뀌면 캔버스 해상도도 맞춰요 (안 맞으면 입자가 세로로 길게 늘어져 글자를 가리는 줄처럼 보여요)
+    resize() { if (canvas.isConnected && kind && kind !== 'fog' && (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight)) init(); },
     set(k, hv) {
       if (k === kind && !!hv === heavy) return;
       clearTimeout(swapT);
@@ -5595,21 +5597,37 @@ async function playScreen(p, fresh) {
   const skyEl = h('div', { class: 'pp-sky', hidden: true });
   const cutLayer = h('div', { class: 'cutlayer' });
   const lastChar = () => { let ms; try { ms = E.messages(); } catch { return null; } for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === 'char') return { i, text: String(ms[i].data || '') }; return null; };
-  const curWhen = () => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
+  // 📍 지금 읽고 있는 답: 맨 아래 근처면 최신 답, 위로 올려 읽는 중이면 화면 가운데 글 (그 글의 분위기·시각·날씨로 연출)
+  let fxFocus = null;
+  const focusIdx = () => {
+    let ms; try { ms = E.messages(); } catch { return null; }
+    if (!ms.length) return null;
+    const last = ms.length - 1;
+    if (host.scrollHeight - host.scrollTop - host.clientHeight < 150) return last;
+    const hr = host.getBoundingClientRect(), mid = hr.top + hr.height * 0.4;
+    let best = null;
+    for (const m of host.querySelectorAll('.m[data-idx]')) { const r = m.getBoundingClientRect(); if (r.bottom >= mid) { best = Number(m.dataset.idx); break; } }
+    if (best == null || !Number.isFinite(best)) return last;
+    return Math.min(best, last);
+  };
+  const curWhen = (upTo) => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
     const ms = E.messages();
-    for (let i = ms.length - 1, n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
+    for (let i = Math.min(ms.length - 1, upTo == null ? 1e9 : upTo), n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
     return (p.mem && p.mem.when) || '';
   };
   const wxLayer = h('div', { class: 'wxlayer' }, h('div', { class: 'wxfog' }, h('i'), h('i'), h('i')));
   const wxCanvas = h('canvas', { class: 'wxcv' }); wxLayer.prepend(wxCanvas);
   const wx = makeWeather(wxLayer, wxCanvas);
   const wxPlace = () => { Object.assign(wxLayer.style, { top: host.offsetTop + 'px', left: host.offsetLeft + 'px', width: host.offsetWidth + 'px', height: host.offsetHeight + 'px' }); };
-  try { new ResizeObserver(() => { wxPlace(); }).observe(host); } catch { /* 없으면 갱신 때만 */ }
+  try { new ResizeObserver(() => { wxPlace(); wx.resize(); }).observe(host); } catch { /* 없으면 갱신 때만 */ }
   const fxUpdate = () => {
     const rd = readOf();
     let mood = '';
     try {
-      const w = curWhen(); const pw = K.parseWhen(w); const lc = lastChar();
+      const fi = focusIdx(); fxFocus = fi; const atEnd = fi == null || fi >= E.messages().length - 1;
+      const w = curWhen(atEnd ? null : fi); const pw = K.parseWhen(w);
+      let lc = lastChar();
+      if (!atEnd) { const ms0 = E.messages(); for (let i = fi; i >= 0; i--) if (ms0[i].role === 'char') { lc = { i, text: String(ms0[i].data || '') }; break; } }
       const hr = pw.h != null ? pw.h + (pw.m || 0) / 60 : null;
       mood = rd.fxMood !== false ? moodOf(lc && lc.text, hr) : '';
       if (rd.fxBar !== false && (pw.day != null || pw.h != null)) {
@@ -5624,7 +5642,7 @@ async function playScreen(p, fresh) {
     host.classList.toggle('fx-kb', fxOn('fxKb'));
     try { // 🌧 날씨 입자: 최근 답 3개의 글에서
       const ms = msgsSafe() || []; const txts = [];
-      for (let i = ms.length - 1; i >= 0 && txts.length < 3; i--) if (ms[i].role === 'char') txts.push(String(ms[i].data || ''));
+      for (let i = (fxFocus == null ? ms.length - 1 : Math.min(fxFocus, ms.length - 1)); i >= 0 && txts.length < 3; i--) if (ms[i].role === 'char') txts.push(String(ms[i].data || ''));
       const w = fxOn('fxWx') ? weatherOf(txts, mood) : { kind: '' };
       wxPlace(); wx.set(w.kind, w.heavy);
     } catch (e) { console.warn('날씨 연출 실패', e); }
@@ -6011,6 +6029,9 @@ async function playScreen(p, fresh) {
   let fxLive = null; // 방금 온 답 {idx, done}: 글자 흔들림을 한 번만
   const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
   host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
+  // 📍 스크롤하면 읽는 자리에 맞게 분위기·날씨 연출을 바꿔요 (읽는 답이 바뀔 때만)
+  { let fxRaf = 0, fxT = 0, lastFi = null;
+    host.addEventListener('scroll', () => { if (fxRaf) return; fxRaf = requestAnimationFrame(() => { fxRaf = 0; clearTimeout(fxT); fxT = setTimeout(() => { try { const fi = focusIdx(); if (fi !== lastFi) { lastFi = fi; fxUpdate(); } } catch (e) { console.warn('연출 실패', e); } }, 220); }); }, { passive: true }); }
   // 📖 넓게 읽기: 위로 올려 지난 글을 읽는 동안엔 입력창·장 이동 줄을 접어 글 칸을 넓혀요. 맨 아래로 오면 다시 나와요 (Aa에서 끌 수 있어요)
   { let lastTop = host.scrollTop, roomRaf = 0, userAt = 0; // 손가락·휠로 직접 올릴 때만 접어요 (글이 다시 그려지며 위치가 바뀐 건 빼요)
     for (const ev of ['touchmove', 'wheel']) host.addEventListener(ev, () => { userAt = Date.now(); }, { passive: true });
