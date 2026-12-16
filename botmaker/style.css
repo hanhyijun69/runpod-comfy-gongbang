@@ -35,7 +35,7 @@ header.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: 
 .cloud { font-size: 13px; color: var(--dim); }
 
 /* 입력 */
-input[type=text], input[type=number], input[type=search], input[type=password], textarea, select { width: 100%; background: var(--paper); border: 1px solid var(--line2); border-radius: 10px; padding: 9px 11px; }
+input[type=text], input:not([type]), input[type=number], input[type=search], input[type=password], textarea, select { width: 100%; background: var(--paper); border: 1px solid var(--line2); border-radius: 10px; padding: 9px 11px; }
 textarea { min-height: 90px; resize: vertical; }
 textarea.tall { min-height: 42vh; }
 label.f { display: block; margin: 12px 0 4px; font-size: 13px; color: var(--dim); font-weight: 600; }
@@ -1379,3 +1379,7 @@ body:has(.sheet-bg) #toast.has-act { top: auto; bottom: calc(60px + env(safe-are
 .pp-col.reading .pp-chapnav { display: none; }
 .pp-col.reading .pp-foot .pp-foot-in { display: none; }
 .pp-col.reading .pp-foot { padding-top: 4px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
+
+/* 🌙 어두운 화면: 그림 없는 칸(첫 글자 칸)이 하얗게 번쩍이지 않게 */
+html[data-theme=dark] .ptile .ph { background: #2e2a40; color: #c9bdff; }
+html[data-theme=dark] .wk-photo:has(> .wk-nopic) { background: #2e2a40; }
