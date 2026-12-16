@@ -142,11 +142,19 @@ export async function push(s, db, bot, { remote } = {}) {
         bot = await join(s, bot.id, md, mine.blobs, fresh);
         bot.updated = Math.max(Date.now(), g.updated + 1, (bot.updated || 0) + 1);
         for (const x of g.blobs || []) { const im = (bot.images || []).find((y) => 'img:' + y.id === x.key); if (im && im.blob instanceof Blob && im.blob.size === x.size && (fresh.has(x.key) || !mine.blobs.has(x.key))) sent[x.key] = im.blob.size + ':' + im.blob.type; }
+        // 클라우드에 지금 없는 그림(다른 기기가 지워서 정리된 것)을 이 기기가 다시 살렸으면, '이미 올렸다'는 기록을 지워서 파일도 다시 올려요 (안 그러면 글만 있고 그림은 빈 채로 남아요)
+        const there = new Set((g.blobs || []).map((x) => x.key));
+        for (const k of Object.keys(sent)) if (!there.has(k)) delete sent[k];
         await db.putBot(bot);
         merged = true;
       }
     }
+  } else if (r && !r.deleted && base && (bot.updated || 0) !== base.updated && (bot.updated || 0) <= r.updated) {
+    // 이 기기 시계가 느려서 방금 고친 시각이 클라우드보다 옛날로 찍힌 경우: 그대로 올리면 서버가 조용히 무시해요(더 새것만 받음). 클라우드는 마지막으로 맞춘 그대로니 시각만 앞으로 당겨 올려요
+    bot = { ...bot, updated: r.updated + 1 };
+    await db.putBot(bot);
   }
+  if (r && r.deleted) for (const k of Object.keys(sent)) delete sent[k]; // 클라우드에서 지워진 봇을 다시 올릴 땐 그림 파일도 지워져 있으니 전부 다시 올려요
   const { data, blobs } = split(bot);
   for (const [key, blob] of blobs) {
     const sig = blob.size + ':' + blob.type;
@@ -157,7 +165,8 @@ export async function push(s, db, bot, { remote } = {}) {
   }
   for (const k of Object.keys(sent)) if (!blobs.has(k)) { delete sent[k]; }
   const updated = bot.updated || Date.now();
-  await rpc(s, 'bm_put', { p_id: bot.id, p_name: bot.name || '', p_updated: updated, p_data: data });
+  const put = await rpc(s, 'bm_put', { p_id: bot.id, p_name: bot.name || '', p_updated: updated, p_data: data });
+  if (put === false) { await db.setKv(sentKey(bot.id), sent); return { stale: true }; } // (서버가 알려 주면) 그 사이 클라우드가 더 새것이 됨 → 기준을 바꾸지 않고 다음에 받아서 합쳐요
   await rpc(s, 'bm_blob_keep', { p_id: bot.id, p_keys: [...blobs.keys()] });
   await db.setKv(sentKey(bot.id), sent);
   await setBase(db, bot.id, updated, data);
@@ -170,41 +179,46 @@ export async function remove(s, id) {
 }
 
 // 클라우드와 맞추기: 클라우드가 더 새로우면 받아서 덮고(덮기 전 버전은 onBefore로 남겨요), 이 기기가 더 새로우면 올려요.
-export async function sync(s, db, { onBefore, onProgress, only } = {}) { // only: 봇 id 목록이면 그 봇들만 맞춰요
+export async function sync(s, db, { onBefore, onProgress, only, skip } = {}) { // only: 봇 id 목록이면 그 봇들만 맞춰요 · skip: 이 기기에서 지웠는데 아직 클라우드에 못 알린 봇 id (다시 받아 오지 않게)
   if (!configured(s)) return { pulled: [], pushed: 0 };
   const want = only ? new Set(only) : null;
-  const remote = ((await rpc(s, 'bm_list', {})) || []).filter((r) => !want || want.has(r.id));
+  const remote = ((await rpc(s, 'bm_list', {})) || []).filter((r) => (!want || want.has(r.id)) && !(skip && skip.has(r.id)));
   const local = (await db.listBots()).filter((b) => !want || want.has(b.id));
   const byId = new Map(local.map((b) => [b.id, b]));
   const pulled = [];
-  const done = new Set();
+  const done = new Set(), late = new Set();
   let pushed = 0;
-  for (const r of remote) {
+  // 봇 하나가 탈이 나도(그림 하나가 안 받아짐, 서버 오류 등) 나머지 봇은 계속 맞춰요. 예전엔 첫 오류에서 전부 멈춰서 봇 하나 때문에 모든 봇이 안 맞춰졌어요
+  let error = null;
+  const guard = async (name, fn) => { try { await fn(); } catch (e) { if (/연결하지 못했어요|코드가 틀렸어요/.test(e.message)) throw e; error ||= `"${name || '봇'}": ${e.message}`; } };
+  for (const r of remote) await guard(r.name, async () => {
     const l = byId.get(r.id);
-    if (r.deleted) { if (l && (l.updated || 0) <= r.updated) { await db.deleteBot(r.id); pulled.push({ id: r.id, name: r.name, deleted: true }); } continue; }
+    if (r.deleted) { if (l && (l.updated || 0) <= r.updated) { await db.deleteBot(r.id); pulled.push({ id: r.id, name: r.name, deleted: true }); } return; }
     const base = l ? await db.getKv(baseKey(r.id)) : null;
-    if (l && base && (l.updated || 0) !== r.updated && (l.updated || 0) > base.updated && r.updated > base.updated) {
+    const localChanged = !!(l && base && (l.updated || 0) !== base.updated); // 시계가 느린 기기는 고친 시각이 기준보다 옛날일 수도 있어요
+    if (localChanged && (l.updated || 0) !== r.updated && r.updated > base.updated) {
       // 이 기기도, 클라우드도 마지막으로 맞춘 뒤에 바뀌었어요 → 덮지 않고 합쳐요
       if (onProgress) onProgress(`☁️ "${r.name || '봇'}" 합치는 중`);
       if (onBefore) await onBefore(l, r);
       const res = await push(s, db, l, { remote: r });
       if (res.merged) pulled.push({ id: r.id, name: r.name, by: r.edited_by, merged: true });
       done.add(r.id);
-      continue;
+      return;
     }
     if (l && !base && (l.updated || 0) === r.updated && !hasEmptyBlob(l)) await setBase(db, r.id, r.updated, split(l).data); // 처음 한 번: 지금 모습을 기준으로 적어 둬요
+    if (localChanged && r.updated === base.updated && (l.updated || 0) < r.updated) { late.add(r.id); return; } // 클라우드는 그대로, 이 기기만 고쳤는데 시각이 뒤처짐 → 받아 덮지 말고 올려요
     if (!l || (l.updated || 0) < r.updated || ((l.updated || 0) === r.updated && hasEmptyBlob(l))) {
       const heal = !!l && (l.updated || 0) === r.updated;
       if (onProgress) onProgress(`☁️ "${r.name || '봇'}" 받는 중`);
       const g = await rpc(s, 'bm_get', { p_id: r.id });
-      if (!g || !g.data || !g.data.id) continue;
+      if (!g || !g.data || !g.data.id) return;
       const have = new Map();
       if (l) { for (const im of l.images || []) if (im.blob) have.set('img:' + im.id, im.blob); }
       const sentOld = (l && (await db.getKv(sentKey(r.id)))) || {};
       const fresh = new Set((g.blobs || []).filter((x) => { const mb = have.get(x.key); return mb && mb.size !== x.size && sentOld[x.key] === mb.size + ':' + mb.type; }).map((x) => x.key));
       const bot = await join(s, r.id, g.data, have, fresh);
       bot.updated = r.updated;
-      if (heal && hasEmptyBlob(bot) && (bot.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length >= (l.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length) continue; // 아직도 못 받았으면 그대로
+      if (heal && hasEmptyBlob(bot) && (bot.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length >= (l.images || []).filter((im) => im.blob instanceof Blob && !im.blob.size).length) return; // 아직도 못 받았으면 그대로
       if (l && onBefore && !heal) await onBefore(l, r);
       await db.putBot(bot);
       // 방금 받은 그림은 클라우드에 이미 있으니 다시 올리지 않게 적어 둬요
@@ -214,19 +228,19 @@ export async function sync(s, db, { onBefore, onProgress, only } = {}) { // only
       if (!hasEmptyBlob(bot)) await setBase(db, r.id, r.updated, g.data);
       pulled.push({ id: r.id, name: r.name, by: heal ? '' : r.edited_by, heal });
     }
-  }
+  });
   const remoteIds = new Map(remote.map((r) => [r.id, r]));
-  for (const l of local) {
+  for (const l of local) await guard(l.name, async () => {
     const r = remoteIds.get(l.id);
-    if (done.has(l.id)) continue;
-    if (!r || (!r.deleted && (l.updated || 0) > r.updated)) {
+    if (done.has(l.id)) return;
+    if (!r || (!r.deleted && ((l.updated || 0) > r.updated || late.has(l.id)))) {
       if (onProgress) onProgress(`☁️ "${l.name || '봇'}" 올리는 중`);
       const res = await push(s, db, l, { remote: r || null });
       if (res.merged) pulled.push({ id: l.id, name: l.name, by: r.edited_by, merged: true });
       pushed++;
     }
-  }
-  return { pulled, pushed };
+  });
+  return { pulled, pushed, error };
 }
 
 export const backupStatus = (s) => rpc(s, 'bm_backup_status', {});
@@ -311,8 +325,9 @@ export async function playSeen(db, id, data, updated) {
 }
 export const PLAY_FULL_EVERY = 150, PLAY_FULL_MS = 6 * 60 * 60 * 1000; // 혹시 모를 어긋남 대비로 가끔은 전체를 올려요
 // 이야기 올리기: 바뀐 곳만(patch) 보내고, 처음이거나 기준이 어긋나면 전체(full)를 보내요.
-// 돌려주는 값: { mode: 'patch'|'full'|'same'|'stale', bytes: 보낸 글 크기, full: 전체였다면 크기 }
-export async function playPush(s, db, p) {
+// 돌려주는 값: { mode: 'patch'|'full'|'same'|'stale'|'conflict', bytes: 보낸 글 크기, full: 전체였다면 크기 }
+// conflict: 이 기기가 마지막으로 본 뒤에 클라우드의 이야기가 바뀜(다른 기기·Claude) → 덮지 않고 알려요. force 면 그래도 이 기기 것으로 덮어요.
+export async function playPush(s, db, p, { force } = {}) {
   const doc = JSON.parse(JSON.stringify(p));
   const tree = playTree(doc);
   const updated = doc.updated || Date.now();
@@ -333,6 +348,13 @@ export async function playPush(s, db, p) {
         if (ok === true) { await db.setKv(sentPlayKey(p.id), { updated, tree, n: (st.n || 0) + 1, at: st.at }); return { mode: 'patch', bytes: body.length, full }; }
       }
     }
+  }
+  // 전체를 올리기 전에: 클라우드 것이 이 기기가 마지막으로 맞춘 모습에서 더 나아갔는지 봐요. 예전엔 그냥 덮어서, 열어 둔 채 오래된 화면에서 한마디 보내면 다른 기기에서 진행한 이야기가 통째로 사라졌어요
+  if (st && !force) {
+    let row = null;
+    try { row = ((await rpc(s, 'bm_play_list', { p_bot: p.botId })) || []).find((x) => x.id === p.id) || null; } catch (e) { if (/연결하지 못했어요|bad code|코드가 틀렸어요/.test(e.message)) throw e; }
+    if (row && row.deleted) { await playForget(db, p.id); return { mode: 'stale', bytes: 0 }; }
+    if (row && row.updated > st.updated && row.updated !== updated) return { mode: 'conflict', bytes: 0, remote: row.updated };
   }
   const body = JSON.stringify(doc);
   const ok = await rpc(s, 'bm_play_put', { ...meta, p_updated: updated, p_data: doc });

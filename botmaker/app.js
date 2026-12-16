@@ -58,6 +58,8 @@ ai.setRole('side', GEO_PLACES_SYSTEM, GEO_LORE_SYSTEM, gb.LOOK_SYSTEM, ib.ERA_LO
 ai.setRole('light', ib.PLACE_SYSTEM);
 
 // ---------- 작은 도구 ----------
+// 그림 없는 칸에 넣는 첫 글자: 이모지(두 칸짜리 글자)가 반쪽으로 깨지지 않게, '[장비] 이름'은 괄호 말고 글자를 써요
+const ch1 = (s) => { const t = String(s || ''); const m = t.match(/[\p{L}\p{N}\p{Extended_Pictographic}]/u); return m ? m[0] : (Array.from(t.trim())[0] || '?'); };
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -350,14 +352,57 @@ const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올�
 let savedSig = '';
 const blobNos = new WeakMap(); let blobSeq = 0;
 const blobNo = (bl) => { let n = blobNos.get(bl); if (!n) { n = ++blobSeq; blobNos.set(bl, n); } return n; };
-async function saveNow() {
+// 🪟 같은 봇을 두 창(탭 두 개, 또는 설치한 앱 + 브라우저)에서 열어 두고 고치면, 예전엔 나중에 저장한 창이 봇을 통째로 덮어써서 다른 창에서 고친 글이 말없이 사라졌어요.
+// 이제 저장 직전에 "내가 마지막으로 본 뒤에 다른 창이 저장했는지"를 보고, 그랬으면 덮지 않고 합쳐요(같은 칸을 둘 다 고쳤으면 이 창 것).
+let tabBase = null; // { id, updated, json }: 이 창이 마지막으로 읽거나 적은 봇 (그림 파일은 표식으로)
+function tabMark(bot) { return JSON.stringify(bot, function (k, v) { return v instanceof Blob ? { __blob: this && this.id ? 'img:' + this.id : 'k:' + k + ':' + v.size } : v; }); }
+function tabNote(bot) { try { tabBase = bot ? { id: bot.id, updated: bot.updated || 0, json: tabMark(bot) } : null; } catch { tabBase = null; } }
+async function tabMerge() {
+  const b = state.bot;
+  if (!b || !tabBase || tabBase.id !== b.id) return false;
+  const theirs = await db.getBot(b.id);
+  if (!theirs || (theirs.updated || 0) === tabBase.updated) return false;
+  const blobs = new Map();
+  const grab = (bot) => JSON.stringify(bot, function (k, v) { if (v instanceof Blob) { const key = this && this.id ? 'img:' + this.id : 'k:' + k + ':' + v.size; if (!blobs.has(key) || !blobs.get(key).size) blobs.set(key, v); } return v; });
+  grab(theirs); grab(b); // 같은 그림이면 이 창 것을 써요
+  const canon = (v) => JSON.stringify(v, (k, x) => (k === 'updated' ? undefined : x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
+  const mine = JSON.parse(tabMark(b));
+  const merged = cloud.merge3(JSON.parse(tabBase.json), mine, JSON.parse(tabMark(theirs)));
+  if (canon(merged) === canon(mine)) return false; // 다른 창에서 온 새 내용이 없어요 (이 창이 직접 받아 적은 경우 등)
+  const fill = (v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.__blob === 'string' && Object.keys(v).length === 1) return blobs.get(v.__blob) || new Blob([]);
+    if (Array.isArray(v)) return v.map(fill);
+    if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = fill(v[k]); }
+    return v;
+  };
+  const out = fill(merged);
+  if (!out || !Array.isArray(out.lore) || !Array.isArray(out.images)) return false;
+  out.updated = Math.max(Date.now(), (theirs.updated || 0) + 1);
+  out.lore.forEach((l) => { l.ext ||= {}; });
+  for (const k of Object.keys(b)) delete b[k];
+  Object.assign(b, out); // 같은 봇 객체를 그대로 써요 (플레이 화면 등이 쥐고 있는 봇이 끊기지 않게)
+  return true;
+}
+async function saveNow(opt) {
   clearTimeout(saveTimer);
   if (state.bot && !state.viewOnly) {
     try { syncLoreSkills(state.bot); } catch {}
     // 바뀐 게 없으면 다시 적지 않아요: 그림 수백 장짜리 봇을 1분마다(클라우드 맞출 때마다) 통째로 다시 쓰면 폰이 느려지고 뜨거워져요
     let sig = '';
-    try { sig = state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { sig = ''; }
-    if (!sig || sig !== savedSig) { await db.putBot(state.bot); savedSig = sig; }
+    const mkSig = () => { try { return state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { return ''; } };
+    sig = mkSig();
+    if (!sig || sig !== savedSig) {
+      const bot = state.bot; let merged = false;
+      // 닫히는 중(새로고침·탭 닫기)엔 시간이 없어 바로 적어요
+      if (!(opt && opt.fast)) { try { merged = await tabMerge(); } catch (e) { console.warn('다른 창과 합치기', e); } }
+      if (state.bot !== bot) return; // 기다리는 사이 다른 봇으로 넘어갔어요
+      if (merged) sig = mkSig();
+      await db.putBot(bot); savedSig = sig; tabNote(bot);
+      if (merged) {
+        if (!document.querySelector('.playpage')) { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); if (document.querySelector('.board')) renderBot(); }
+        toast('🪟 다른 창에서 고친 내용과 합쳤어요', 5000);
+      }
+    }
     const u = state.bot.updated || 0;
     if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
   }
@@ -388,7 +433,7 @@ const getBk = () => (bkUI ||= bk.createUI({
   playSave: (p) => playSave(p), playList: (id) => playList(id),
   beforeBot: async (id) => { if (state.bot && state.bot.id === id) await saveNow(); },
   afterBot: async (id) => {
-    if (state.bot && state.bot.id === id) { const f = await db.getBot(id); if (f) { f.lore.forEach((l) => { l.ext ||= {}; }); state.bot = f; cloudStamp.set(id, f.updated || 0); renderBot(); } }
+    if (state.bot && state.bot.id === id) { const f = await db.getBot(id); if (f) { f.lore.forEach((l) => { l.ext ||= {}; }); state.bot = f; tabNote(f); cloudStamp.set(id, f.updated || 0); renderBot(); } }
     else if (!state.bot) home();
   },
 }));
@@ -417,7 +462,7 @@ async function cloudFlush() {
         // 열어 둔 사이 Claude·다른 기기가 고친 내용과 합쳤어요. 화면의 봇도 합친 것으로 바꿔요 (안 바꾸면 다음 저장 때 옛 모습으로 되돌아가요)
         if (state.bot && state.bot.id === id) {
           if ((state.bot.updated || 0) > (b.updated || 0)) { await db.putBot(state.bot); cloudPending.add(id); again = true; } // 합치는 사이 또 고쳤으면 한 번 더 합쳐요
-          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
+          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
         }
         toast('☁️ 다른 곳에서 고친 내용과 합쳤어요', 4000);
       }
@@ -426,6 +471,29 @@ async function cloudFlush() {
   } catch (e) { cloudMark('bad', e.message); }
   cloudBusy = false;
   if (again) { if (cloudPending.size) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 300); } else cloudSync(); }
+}
+// 🗑 지우기 대기줄: 봇·이야기를 지울 때 클라우드에 못 알리면(인터넷 끊김·동기화 일시정지) 다음에 맞출 때 지운 것이 도로 내려와 되살아났어요.
+// 지운 것을 이 기기에 적어 두고(kv 'cloudDel'), 클라우드에 알릴 때까지 다시 시도해요. 그동안은 그 봇·이야기를 받아 오지 않아요.
+let delChain = Promise.resolve();
+const delQueue = async () => (await db.getKv('cloudDel').catch(() => null)) || [];
+function cloudDelLater(t, id) {
+  delChain = delChain.then(async () => { const q = await delQueue(); if (!q.some((x) => x.t === t && x.id === id)) { q.push({ t, id, at: Date.now() }); await db.setKv('cloudDel', q); } }).catch(() => {});
+  return cloudDelFlush();
+}
+function cloudDelFlush() {
+  delChain = delChain.then(async () => {
+    let q = await delQueue();
+    if (!q.length || !cloud.configured(state.settings)) return q;
+    const left = [];
+    for (const x of q) {
+      if (x.t === 'bot' ? await db.getBot(x.id).catch(() => null) : await db.getKv('play:' + x.id).catch(() => null)) continue; // 그 사이 다시 생겼으면(백업 파일로 되살림 등) 지우지 않아요
+      try { if (x.t === 'bot') await cloud.remove(state.settings, x.id); else await cloud.playDelete(state.settings, x.id); }
+      catch (e) { if (Date.now() - (x.at || 0) < 30 * 86400000) left.push(x); cloudMark('bad', e.message); }
+    }
+    await db.setKv('cloudDel', left);
+    return left;
+  }).catch(() => []);
+  return delChain;
 }
 // 🛟 클라우드 자동 백업 상태 (매일 새벽 3시에 서버가 찍어요. Claude에게 말하면 복원해 줘요)
 const BACKUP_STALE_MS = 2 * 86400000;
@@ -499,7 +567,7 @@ async function doBackupRestore(close, sn, b, what) {
       for (let i = 0; i < 40 && cloudBusy; i++) await new Promise((r) => setTimeout(r, 500));
       await cloudSync(true);
       const fresh = await db.getBot(b.id);
-      if (fresh && state.bot && state.bot.id === b.id) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
+      if (fresh && state.bot && state.bot.id === b.id) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
       else if (!state.bot) home();
     } else {
       // 열려 있던 이야기 화면을 닫고, 목록을 클라우드 모습으로 다시 맞춰요
@@ -530,8 +598,9 @@ async function cloudSync(quiet = true) {
   cloudBusy = true;
   try {
     await saveNow();
-    const r = await cloud.sync(state.settings, db, { onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) });
-    cloudMark('ok');
+    const left = await cloudDelFlush(); // 지운 것부터 클라우드에 알려요 (못 알린 봇은 이번엔 받지 않아요)
+    const r = await cloud.sync(state.settings, db, { onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}), skip: new Set((left || []).filter((x) => x.t === 'bot').map((x) => x.id)) });
+    if (r.error) { cloudMark('bad', r.error); if (!quiet) toast('☁️ 일부 봇을 못 맞췄어요 — ' + r.error, 7000); } else if (!(left || []).length) cloudMark('ok');
     // Claude가 관계·티어·도감·세력 등을 고쳤으면, 로어북의 [·자동] 칸도 앱이 다시 맞춰요
     for (const x of r.pulled.filter((y) => y.by === 'claude' && !y.deleted)) {
       const bb = await db.getBot(x.id);
@@ -544,7 +613,7 @@ async function cloudSync(quiet = true) {
     const mine = state.bot && r.pulled.find((x) => x.id === state.bot.id);
     if (mine && !mine.deleted) {
       const fresh = await db.getBot(state.bot.id);
-      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
+      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
@@ -641,7 +710,7 @@ async function home() {
       const icon = b.images.find((i) => i.kind === 'icon');
       const meta = new Date(b.updated).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
       return h('div', { class: 'botcard' + (kid ? ' storycard' : ''), onclick: () => openBot(b.id) },
-        icon ? sImg(icon, {}, 160) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
+        icon ? sImg(icon, {}, 160) : h('div', { class: 'ph' }, ch1(b.name)),
         h('div', { class: 'grow' },
           h('div', { class: 't' }, b.story ? '📖 ' + b.story.title : (b.name || '(이름 없음)'), b.story ? h('span', { class: 'story-pill' }, '이야기 봇') : ''),
           h('div', { class: 's' }, b.story ? `원본: ${b.name || '(이름 없음)'} · ${meta}` : `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${(kids.get(b.id) || []).length ? `📖 이야기 ${(kids.get(b.id) || []).length} · ` : ''}${meta}`)),
@@ -706,6 +775,7 @@ async function openBot(id) {
   if (!bot) return home();
   bot.lore.forEach((l) => { l.ext ||= {}; });
   state.bot = bot;
+  tabNote(bot);
   masteryUses = null;
   try { if (syncLoreSkills(bot)) touch(); } catch {}
   cloudStamp.set(bot.id, bot.updated || 0); // 열기만 한 봇은 다시 올리지 않아요 (고치면 updated 가 바뀌어 올라가요)
@@ -825,7 +895,7 @@ function cardView() {
   const topNameOf = (l) => { const a = ancestors(l); return a.length ? a[a.length - 1].name : ''; };
   const q = (ui.q || '').trim().toLowerCase();
   const hit = (l) => (l.name + ' ' + (l.keys || []).join(' ') + ' ' + plain(l.content || '')).toLowerCase().includes(q);
-  const faceTile = (l) => { const pic = picsOf(b, l)[0]; const pl = extOf(l).__play; return h('div', { class: 'ptile' + (pl ? (pl.isNew ? ' pw-new' : ' pw-chg') : ''), onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320, { focus: true }) : h('span', { class: 'ph' }, (l.name || '?').slice(0, 1)), pl && h('span', { class: 'pw-badge pw-tb' + (pl.isNew ? ' new' : '') }, pl.isNew ? '새로' : `바뀜 ${pl.list.length}`), h('span', { class: 'pn' }, l.name)); };
+  const faceTile = (l) => { const pic = picsOf(b, l)[0]; const pl = extOf(l).__play; return h('div', { class: 'ptile' + (pl ? (pl.isNew ? ' pw-new' : ' pw-chg') : ''), onclick: () => profileSheet(l) }, pic ? sImg(pic, {}, 320, { focus: true }) : h('span', { class: 'ph' }, ch1(l.name)), pl && h('span', { class: 'pw-badge pw-tb' + (pl.isNew ? ' new' : '') }, pl.isNew ? '새로' : `바뀜 ${pl.list.length}`), h('span', { class: 'pn' }, l.name)); };
   const loreBody = () => {
     if (q) { const xs = nodes.filter(hit); return [h('div', { class: 'hint', style: { margin: '2px 0 8px' } }, `"${ui.q.trim()}" 찾은 항목 ${xs.length}`), ...xs.map((l) => nodeCard(l))]; }
     if (ui.folder === '@person') return [h('div', { class: 'ptiles' }, persons.map(faceTile)), !persons.length && h('div', { class: 'hint' }, '종류가 "인물"인 항목이 없어요')];
@@ -1233,7 +1303,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   const formBar = h('div', { class: 'wk-forms' });
   const showForm = (i) => {
     const f = forms[i];
-    photo.replaceChildren(f ? h('img', { src: blobUrl(f.im), alt: f.label, onclick: () => zoomImage(zoomList, Math.max(0, zoomList.indexOf(f.im))) }) : h('div', { class: 'wk-nopic' }, name.slice(0, 1)));
+    photo.replaceChildren(f ? h('img', { src: blobUrl(f.im), alt: f.label, onclick: () => zoomImage(zoomList, Math.max(0, zoomList.indexOf(f.im))) }) : h('div', { class: 'wk-nopic' }, ch1(name)));
     [...formBar.children].forEach((x, k) => x.classList.toggle('on', k === i));
   };
   if (forms.length > 1) forms.forEach((f, i) => formBar.append(h('button', { onclick: () => showForm(i) }, f.label)));
@@ -1301,7 +1371,7 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
     secs.push({ title: '관계', el: h('div', { class: 'wk-rels' }, parsed.rels.map((r) => {
       const t = byName.get(r.name); const pic = t && picsOf(b, t)[0];
       return h('div', { class: 'wk-rel' + (t ? ' ln' : ''), onclick: t ? () => go(t) : null },
-        pic ? sImg(pic, {}, 120) : h('span', { class: 'wk-rph' }, r.name.slice(0, 1)),
+        pic ? sImg(pic, {}, 120) : h('span', { class: 'wk-rph' }, ch1(r.name)),
         h('div', {}, h('b', { class: t ? 'wl' : '' }, r.name), h('small', {}, link(r.text))));
     })) });
   }
@@ -1563,6 +1633,8 @@ async function resolveLore(b, note = () => {}, update = () => {}) {
     if (j.world === 'fictional' || j.world === 'earth') g.world = j.world;
     noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.items) ? j.items : []).map((x) => [+x.i, x]));
+    // AI 답에 위치가 하나도 없으면(빈 답·다른 모양) '못 놓음'으로 굳히지 않아요. 굳히면 다시 안 찾게 돼서 핀이 영영 안 생겨요
+    if (!got.size) throw new Error('AI가 위치를 하나도 안 알려 줬어요');
     part.forEach((l, k) => {
       const x = got.get(k);
       g.lore[bidOf(l)] = geoFromAI(b, x, x ? { q: String(x.q || '').slice(0, 80), where: String(x.where || '').slice(0, 40), kind: ['person', 'place', 'portal', 'danger', 'faction', 'event'].includes(x.kind) ? x.kind : 'place' } : {});
@@ -1610,6 +1682,7 @@ async function resolvePlayPlaces(b, p, note = () => {}, update = async () => {})
     if (j.world === 'fictional' || j.world === 'earth') m.geoWorld = j.world;
     noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.places) ? j.places : []).map((x) => [+x.i, x]));
+    if (!got.size) throw new Error('AI가 위치를 하나도 안 알려 줬어요');
     part.forEach((x, k) => {
       const r = got.get(k);
       m.geo[geoKey(x.where)] = geoFromAI(b, r, { q: String((r && r.q) || '').slice(0, 80), label: String((r && r.label) || x.where).slice(0, 30) });
@@ -2531,7 +2604,7 @@ function moreMenu() {
         h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
       ]],
       ['', [
-        h('button', { class: 'danger', onclick: async () => { if (b.story) { close(); deleteStoryBot(b); return; } if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, b.story ? '🗑 이야기 지우기' : '봇 지우기')),
+        h('button', { class: 'danger', onclick: async () => { if (b.story) { close(); deleteStoryBot(b); return; } if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloudDelLater('bot', b.id); state.bot = null; close(); home(); } } }, h('b', {}, b.story ? '🗑 이야기 지우기' : '봇 지우기')),
       ]],
     ]));
 }
@@ -3062,7 +3135,7 @@ async function playRemove(p) {
   await db.setKv(playsKey(p.botId), (await playList(p.botId)).filter((x) => x.id !== p.id));
   playPending.delete(p.id);
   cloud.playForget(db, p.id).catch(() => {});
-  if (cloud.configured(state.settings)) cloud.playDelete(state.settings, p.id).catch((e) => cloudMark('bad', e.message));
+  if (state.settings && state.settings.cloud) cloudDelLater('play', p.id);
 }
 // ☁️ 이야기도 클라우드로: 어느 기기에서든 같은 이야기를 이어 해요 (나중에 저장한 쪽이 이겨요)
 const playPending = new Set();
@@ -3084,17 +3157,48 @@ async function playFlush() {
       playPending.delete(id);
       const p = await db.getKv(playKey(id));
       if (!p) continue;
-      try { const r = await cloud.playPush(state.settings, db, { ...p, mem: { ...p.mem, prev: null } }); playSent.n++; playSent.bytes += r.bytes || 0; playSent.full += r.full || r.bytes || 0; playSent[r.mode] = (playSent[r.mode] || 0) + 1; cloudMark('ok'); }
+      try { const r = await cloud.playPush(state.settings, db, { ...p, mem: { ...p.mem, prev: null } }, { force: playForce.delete(id) }); playSent.n++; playSent.bytes += r.bytes || 0; playSent.full += r.full || r.bytes || 0; playSent[r.mode] = (playSent[r.mode] || 0) + 1; cloudMark('ok'); if (r.mode === 'stale') playStaleNote(p); if (r.mode === 'conflict') playConflictNote(p); }
       catch (e) { playPending.add(id); cloudMark('bad', e.message); throw e; }
     }
   } catch (e) { console.warn('이야기 올리기 실패', e); }
   playPushing = false;
 }
+// 이 기기의 이야기가 클라우드에 안 올라갔을 때(다른 기기에서 더 진행했거나 그쪽에서 지움) 한 번 알려요. 예전엔 아무 말 없이 이 기기에만 남았어요
+const staleTold = new Set();
+function playStaleNote(p) {
+  if (!p || staleTold.has(p.id)) return; staleTold.add(p.id);
+  toast(`☁️ "${p.title || '이야기'}": 다른 기기에서 더 진행했거나 지운 이야기라, 여기서 쓴 내용은 클라우드에 올라가지 않았어요 (이 기기에는 그대로 있어요). 이야기를 나갔다 다시 열면 최신 것을 받을지 물어봐요`, 12000);
+}
+// 두 곳에서 같은 이야기가 따로 진행됐을 때: 덮지 않고 어느 쪽을 남길지 물어요
+const playForce = new Set(), conflictTold = new Map();
+function playConflictNote(p) {
+  if (Date.now() - (conflictTold.get(p.id) || 0) < 60000) return; conflictTold.set(p.id, Date.now());
+  toast(`☁️ "${p.title || '이야기'}"가 다른 곳(다른 기기·Claude)에서도 바뀌었어요. 덮지 않고 기다리는 중이에요`, 20000, ['어느 쪽 남길지 고르기', () => playConflictSheet(p.id)]);
+}
+function playConflictSheet(id) {
+  const close = sheet('☁️ 이야기가 두 곳에서 달라졌어요',
+    h('p', { class: 'hint' }, '이 기기에서 이어 쓴 것과, 클라우드(다른 기기나 Claude가 고친 것)가 서로 달라요. 둘을 합칠 수는 없어서 한쪽을 골라야 해요. 고르기 전까지 이 기기 것은 이 기기에만 있어요.'),
+    h('div', { class: 'menu' },
+      h('button', { onclick: async () => {
+        close();
+        try {
+          const g = await cloud.playGet(state.settings, id);
+          if (!g || !g.data || !g.data.id) { toast('클라우드에서 이야기를 못 받았어요'); return; }
+          const mine = await db.getKv(playKey(id)); if (mine) await db.setKv('playbak:' + id, mine); // 이 기기 것은 사본으로 남겨요
+          const pg = document.querySelector('.playpage'); if (pg) { if (pg.__close) pg.__close(); else pg.remove(); } // 먼저 옛 화면을 닫아요 (닫기 전에 저장하면 옛 화면이 다시 덮을 수 있어요)
+          await cloud.playSeen(db, id, g.data, g.updated); const np = g.data; np.updated = g.updated; playPending.delete(id); await playSave(np, true);
+          if (pg) playScreen(np);
+          toast('☁️ 클라우드 것으로 바꿨어요 (이 기기에서 쓰던 건 사본으로 남겨 뒀어요)', 6000);
+        } catch (e) { toast(e.message || String(e), 6000); }
+      } }, h('b', {}, '☁️ 클라우드 것 받기'), h('small', {}, '다른 기기·Claude 쪽이 최신일 때. 이 기기에서 그 뒤에 쓴 답은 화면에서 사라져요 (사본은 남겨요)')),
+      h('button', { onclick: () => { close(); playForce.add(id); playPushSoon(id, 200); toast('이 기기 것으로 올려요'); } }, h('b', {}, '📱 이 기기 것으로 덮기'), h('small', {}, '지금 이 화면의 이야기가 맞을 때. 다른 곳에서 진행한 부분은 사라져요'))));
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden && playPending.size) { clearTimeout(playPushTimer); playFlush(); } });
 // 이 봇의 이야기 목록을 클라우드와 맞춰요. 클라우드가 더 새로우면 목록에 ☁️ 표시만 해 두고, 열 때 받아요.
 async function playCloudMerge(botId) {
   if (!cloud.configured(state.settings)) return false;
-  const remote = await cloud.playList(state.settings, botId);
+  const gone = new Set((await delQueue()).filter((x) => x.t === 'play').map((x) => x.id)); // 이 기기에서 지웠는데 아직 클라우드에 못 알린 이야기는 다시 받지 않아요
+  const remote = (await cloud.playList(state.settings, botId)).filter((r) => !gone.has(r.id));
   let list = await playList(botId);
   const byId = new Map(list.map((x) => [x.id, x]));
   let changed = false;
@@ -5526,7 +5630,7 @@ async function purgeStoryBot(id) {
   await storyHandOver(id);
   await db.deleteBot(id); await db.setKv(verKey(id), []);
   for (const x of await playList(id)) await playRemove({ id: x.id, botId: id });
-  await cloud.remove(state.settings, id).catch((e) => console.warn('클라우드에서 이야기 봇 지우기', e));
+  if (state.settings && state.settings.cloud) await cloudDelLater('bot', id);
 }
 function deleteStoryBot(b) {
   if (!b || !b.story) return;
@@ -5634,7 +5738,7 @@ async function chatStartSheet(bots) {
   all.sort((p, q) => q.x.updated - p.x.updated);
   const recent = all.slice(0, 6);
   const snips = await Promise.all(recent.map((r) => db.getKv(playKey(r.x.id)).then((p) => playSnippet(p)).catch(() => '')));
-  const icon = (b) => { const ic = b.images.find((x) => x.kind === 'icon'); return ic ? h('img', { src: blobUrl(ic), alt: '' }) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)); };
+  const icon = (b) => { const ic = b.images.find((x) => x.kind === 'icon'); return ic ? h('img', { src: blobUrl(ic), alt: '' }) : h('div', { class: 'ph' }, ch1(b.name)); };
   let close;
   const resume = async (r) => {
     close(); await openBot(r.b.id);
@@ -5791,13 +5895,14 @@ async function playScreen(p, fresh) {
     if (host.scrollHeight - host.scrollTop - host.clientHeight < 150) return last;
     const hr = host.getBoundingClientRect(), mid = hr.top + hr.height * 0.4;
     let best = null;
-    for (const m of host.querySelectorAll('.m[data-idx]')) { const r = m.getBoundingClientRect(); if (r.bottom >= mid) { best = Number(m.dataset.idx); break; } }
+    for (const m of root.querySelectorAll('.m[data-idx]')) { const r = m.getBoundingClientRect(); if (r.bottom >= mid) { best = Number(m.dataset.idx); break; } }
     if (best == null || !Number.isFinite(best)) return last;
     return Math.min(best, last);
   };
   const curWhen = (upTo) => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
     const ms = E.messages();
     for (let i = Math.min(ms.length - 1, upTo == null ? 1e9 : upTo), n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
+    if (upTo != null && upTo < 8) { try { const g = [...String(greeting() || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (g.length) return g[g.length - 1][1]; } catch (_) {} } // 맨 앞(첫 메시지)을 읽는 중이면 첫 메시지의 시점
     return (p.mem && p.mem.when) || '';
   };
   const wxLayer = h('div', { class: 'wxlayer' }, h('div', { class: 'wxfog' }, h('i'), h('i'), h('i')));
@@ -6152,7 +6257,7 @@ async function playScreen(p, fresh) {
     if (!n) return logSheet();
     const x = newsList().slice(-1)[0];
     sheet('📖 이야기 상태',
-      h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => newsSheet() }, `📰 세계 소식 ${n}개 보기`, h('div', { class: 'hint' }, `최근: ${x.kind} · ${clip((x.src ? x.src + ' · ' : '') + x.title, 40)}`)),
+      h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left', whiteSpace: 'normal' }, onclick: () => newsSheet() }, `📰 세계 소식 ${n}개 보기`, h('div', { class: 'hint' }, `최근: ${x.kind} · ${clip((x.src ? x.src + ' · ' : '') + x.title, 40)}`)),
       h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => logSheet() }, '🧾 진행 기록·AI 호출 횟수'),
       h('button', { class: 'btn', style: { width: '100%', margin: '4px 0', textAlign: 'left' }, onclick: () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ }) }, '📖 이야기 기록 (기억한 인물·장소·사건)'));
   };
@@ -7521,9 +7626,13 @@ async function playScreen(p, fresh) {
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
+    const len0 = E.messages().length;
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
     const al = E.lastAlert();
-    if (al && al.type === 'error') { failed = al.msg; toast('리스: ' + al.msg, 7000); }
+    // 리스 엔진의 오류 알림은 한 번 뜨면 그대로 남아 있어요. 새 답이 실제로 붙었으면(끝이 봇 답이고 말이 늘었으면) 예전 오류로 보고 넘어가요
+    // (안 그러면 한 번 실패한 뒤로 모든 답이 '못 받음'으로 처리돼 오류 알림이 계속 뜨고, 다시 쓴 답 후보·경고·자동 이어쓰기가 멈췄어요)
+    { const mmA = E.messages(); const got = mmA.length > len0 && mmA[mmA.length - 1].role === 'char';
+      if (al && al.type === 'error' && !got) { failed = al.msg; toast('리스: ' + al.msg, 7000); } }
     { const mm0 = E.messages(); const lastM = mm0[mm0.length - 1];
       if (failed) plog('⚠️ 답을 못 받았어요: ' + failed, 'error');
       else plog(`✅ 답 받음 · ${Math.round((Date.now() - t0) / 1000)}초${lastM && lastM.role === 'char' ? ` · ${String(lastM.data || '').length}자` : ''}`); }
@@ -7683,7 +7792,7 @@ async function playScreen(p, fresh) {
     } else if (!story) { if (!auto) toast('저장할 설정을 찾지 못했어요. 이야기로 보낼게요', 4000); return run(t); }
     if (story) run(story);
   };
-  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); if (p.opts.autoNote !== false && directiveLook(t)) return noteFromChat(t, true); run(t); };
+  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); if (!inp.value.trim()) { const mm = E.messages(); if (mm.length && mm[mm.length - 1].role === 'user') return run(''); } /* 답을 못 받았거나 답만 지운 뒤(내 말로 끝남)엔 '이야기 이어가기'를 또 붙이지 않고 그 말의 답만 받아요 */ const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); if (p.opts.autoNote !== false && directiveLook(t)) return noteFromChat(t, true); run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
   // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
   const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
@@ -8262,7 +8371,7 @@ async function playScreen(p, fresh) {
         const isP = !/^(🆕|📦|💞)/.test(g); const l = isP && b.lore.find((x) => x.name === g); const pic = l && picsOf(b, l)[0];
         const needStage = rs.some((r) => r.on && r.mode === 'stage' && CHG_KIND[r.c.kind].time);
         return h('div', { class: 'mg-grp' },
-          h('div', { class: 'mg-gh' }, pic ? sImg(pic, { class: 'mg-face' }, 80, { focus: true }) : isP ? h('span', { class: 'mg-face ph' }, g.slice(0, 1)) : '', h('b', { class: 'grow' }, g), h('small', {}, `${rs.length}개 중 ${rs.filter((r) => r.on).length}개`)),
+          h('div', { class: 'mg-gh' }, pic ? sImg(pic, { class: 'mg-face' }, 80, { focus: true }) : isP ? h('span', { class: 'mg-face ph' }, ch1(g)) : '', h('b', { class: 'grow' }, g), h('small', {}, `${rs.length}개 중 ${rs.filter((r) => r.on).length}개`)),
           isP && needStage && h('div', { class: 'mg-stage' }, '⏳ 새 시기 이름 ', h('input', { value: stageNames[g] ?? `${dayOfLabel(rs.find((r) => CHG_KIND[r.c.kind].time).c.when) || '이야기'} 이후`, oninput: (e) => { stageNames[g] = e.target.value; } })),
           rs.map((r) => { const c = r.c; const k = CHG_KIND[c.kind] || { icon: '•', name: '' };
             return h('div', { class: 'mg-it' },
@@ -8783,7 +8892,7 @@ async function playScreen(p, fresh) {
         const face = faceOf(n);
         return h('div', { class: 'cast-card' + (dead ? ' dead' : '') },
           h('div', { class: 'cast-top' }, (() => {
-            const el = face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, n.slice(0, 1));
+            const el = face ? h('img', { src: face, alt: n }) : h('div', { class: 'cast-noface' }, ch1(n));
             // 🌱 자라거나 늙은 인물은 그 시기에 새로 그린 얼굴을 보여 줘요
             if (lk.age && lk.age.img) ageBlob(lk.age.img).then((blob) => { if (!blob || !el.isConnected) return; const im = h('img', { src: URL.createObjectURL(blob), alt: n }); el.replaceWith(im); });
             return el;
@@ -8915,7 +9024,7 @@ ${out.join('\n')}
   const personLore = (n) => b.lore.find((l) => !groupIdOf(l) && l.name === n) || null;
   const peopleAll = () => b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person' && l.name).map((l) => l.name);
   const recentCast = () => Object.entries(p.mem.cast || {}).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).map(([n]) => n);
-  const faceBox = (n, cls) => { const u = faceOf(n); return u ? h('img', { class: cls || 'vs-face', src: u, alt: n }) : h('div', { class: (cls || 'vs-face') + ' none' }, String(n || '?').slice(0, 1)); };
+  const faceBox = (n, cls) => { const u = faceOf(n); return u ? h('img', { class: cls || 'vs-face', src: u, alt: n }) : h('div', { class: (cls || 'vs-face') + ' none' }, ch1(n)); };
   const nowOf = (n) => {
     const c = (p.mem.cast || {})[n] || {}; const lk = (p.mem.looks || {})[n] || {};
     return [c.where && `있는 곳: ${c.where}`, c.doing && `하는 일: ${c.doing}`, c.state && `상태: ${c.state}`, lk.form && lk.form.ko && `변신·전투: ${lk.form.ko}`, lk.perm && lk.perm.ko && `몸의 변화: ${lk.perm.ko}`, lk.temp && lk.temp.ko && `지금 모습: ${lk.temp.ko}`, lk.outfit && lk.outfit.ko && `옷차림: ${lk.outfit.ko}`, lk.held && lk.held.ko && `손에 든 장비: ${lk.held.ko}`].filter(Boolean).join(' · ');
@@ -9266,7 +9375,7 @@ async function origChangeCount(b, force) {
 async function pullOrigFresh(b) {
   if (!b || !b.story || !b.story.of || !cloud.configured(state.settings) || cloudBusy) return;
   cloudBusy = true;
-  try { await saveNow(); await cloud.sync(state.settings, db, { only: [b.story.of], onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) }); origCnt.delete(b.id); }
+  try { await saveNow(); const r = await cloud.sync(state.settings, db, { only: [b.story.of], onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) }); origCnt.delete(b.id); if (r && r.error) throw new Error(r.error); }
   catch (e) { toast('☁️ 원본을 클라우드에서 못 받았어요 (이 기기에 있는 걸로 확인할게요): ' + (e.message || e), 6000); }
   finally { cloudBusy = false; }
 }
@@ -10409,7 +10518,7 @@ function tierView() {
   const faceOf = (n) => {
     const im = n === (b.name || '주인공') ? (b.images.find((i) => i.kind === 'icon') || b.images.find((i) => i.main && i.face))
       : (b.images.find((i) => i.who === n && i.face && !i.era) || b.images.find((i) => i.name === `${n}_대표`) || b.images.find((i) => i.who === n && !i.stage));
-    return im ? sImg(im, {}, 160) : h('span', { class: 'ph' }, n.slice(0, 1));
+    return im ? sImg(im, {}, 160) : h('span', { class: 'ph' }, ch1(n));
   };
   const save = () => { syncTierLore(b); touch(); };
   const rowOk = (n) => c.items[n] && c.rows.some((r) => r.name === c.items[n].tier);
@@ -10856,7 +10965,7 @@ function itemWiki(b, it, opts = {}) {
   if (peopleLore.length) body.push(sec(sk ? '쓰는 사람' : '가진 사람', h('div', { class: 'wk-rels' }, peopleLore.map(({ n, x }) => {
     const p = picsOf(b, x)[0];
     const role = splitNames(it.owner).includes(n) ? (sk ? '지금 익힘' : '지금 주인') : it.origin === n ? (sk ? '창시자' : '만든 이') : (sk ? '이어받았던 사람' : '이전 주인');
-    return h('div', { class: 'wk-rel ln', onclick: () => goLore(x) }, p ? sImg(p, {}, 120) : h('span', { class: 'wk-rph' }, n.slice(0, 1)), h('div', {}, h('b', { class: 'wl' }, n), h('small', {}, role)));
+    return h('div', { class: 'wk-rel ln', onclick: () => goLore(x) }, p ? sImg(p, {}, 120) : h('span', { class: 'wk-rph' }, ch1(n)), h('div', {}, h('b', { class: 'wl' }, n), h('small', {}, role)));
   }))));
   if (related.length) body.push(sec('이어진 것', itemChips(b, related, goItem)));
   if (!body.length) body.push(h('p', { class: 'hint' }, '아직 적힌 글이 없어요. ✎ 고치기에서 효과와 설명을 써 보세요.'));
@@ -11293,7 +11402,7 @@ function factionsPane() {
     paneHead(`🏛 세력 ${w.factions.length}`, h('button', { class: 'btn small primary', onclick: () => factionSheet(b, null) }, '+ 추가'), aiBtn, w.factions.length ? h('button', { class: 'btn small', onclick: () => moduleOutSheet('factions') }, '📦 리스 모듈로') : null),
     loreToggle(b, 'factions', syncFactionLore, '세력마다 "[세력] 이름" 항목이 생기고, 인물 로어북엔 "[소속·자동]" 한 줄이 들어가요'),
     map,
-    map && h('div', { class: 'row', style: { justifyContent: 'center', gap: '10px', marginBottom: '10px', fontSize: '12px' } }, Object.entries(FREL).map(([k, c]) => h('span', { style: { color: c, fontWeight: 700 } }, '● ' + k))),
+    map && h('div', { class: 'row', style: { justifyContent: 'center', gap: '10px', marginBottom: '10px', fontSize: '12px' } }, Object.entries(FREL).map(([k, c]) => h('span', { style: { fontWeight: 700 } }, h('span', { style: { color: c } }, '● '), k))),
     lone.length > 0 && h('p', { class: 'hint', style: { textAlign: 'center' } }, `점선 칸(${lone.map((f) => f.name).join(', ')})은 아직 다른 세력과 사이가 없어요. 눌러서 정할 수 있어요.`),
     w.factions.length ? h('div', { class: 'items' }, w.factions.map((f) => {
       const rs = f.ranks.length ? f.ranks : [''];
@@ -11305,7 +11414,7 @@ function factionsPane() {
           const ms = f.members.filter((m) => m.rank === r || (i === rs.length - 1 && !rs.includes(m.rank)));
           return ms.length ? h('div', { class: 'orow' }, r && h('span', { class: 'orank' }, r), ms.map((m) => h('span', { class: 'oname' }, m.name))) : null;
         })),
-        rels.length > 0 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, rels.map((r) => h('span', { class: 'flag', style: { borderColor: FREL[r.kind], color: FREL[r.kind] } }, `${r.kind} · ${r.a === f.name ? r.b : r.a}`))));
+        rels.length > 0 && h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, rels.map((r) => h('span', { class: 'flag', style: { borderColor: FREL[r.kind] } }, h('span', { style: { color: FREL[r.kind] } }, '● '), `${r.kind} · ${r.a === f.name ? r.b : r.a}`))));
     })) : h('p', { class: 'hint' }, '나라·가문·길드 같은 세력을 + 추가로 넣거나 ✨ 설정에서 찾기를 눌러 보세요. 구성원·계급·동맹/적대가 그림으로 보여요.'));
 }
 
@@ -11878,7 +11987,8 @@ async function downloadRelay() {
 }
 
 // ---------- 시작 ----------
-window.addEventListener('pagehide', saveNow);
+window.addEventListener('pagehide', () => { saveNow({ fast: true }); });
+window.addEventListener('beforeunload', () => { saveNow({ fast: true }); }); // 새로고침·탭 닫기 직전: pagehide 에서 시작한 저장은 끝나기 전에 끊길 수 있어 한 박자 먼저 적어요
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 window.addEventListener('hashchange', () => {
   const m = location.hash.match(/^#(?:bot|play)\/(.+)$/);
