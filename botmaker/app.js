@@ -9664,6 +9664,20 @@ function stickUnderBar(el) {
   requestAnimationFrame(() => { const sb = document.querySelector('.subbar'); if (sb) el.style.top = Math.round(sb.getBoundingClientRect().bottom) + 'px'; });
   return el;
 }
+// 이야기 봇 편집 화면의 티어는 "시작 때 설정"이에요. 이야기 속에서 바뀐 등급(각성 등)은 여기 안 섞이니, 바뀐 걸 알려 줘요.
+function storyTierNote(b, c) {
+  if (!b.story || state.viewOnly) return '';
+  const box = h('div', { class: 'hint', style: { background: 'var(--card, #222)', borderRadius: '10px', padding: '10px 12px', margin: '0 0 10px', display: 'none' } });
+  (async () => {
+    const x = (await playList(b.id)).filter((y) => !y.deleted).find((y) => y.id === b.story.playId) || (await playList(b.id)).filter((y) => !y.deleted)[0];
+    const p = x && await db.getKv(playKey(x.id)); const st = (p && p.mem && p.mem.stat) || {};
+    const rows = Object.entries(st).map(([who, m]) => { const hh = m[tierShort(c)]; return hh && hh.length ? [who, hh[hh.length - 1].to] : null; }).filter(Boolean);
+    if (!rows.length || state.bot !== b) return;
+    box.style.display = '';
+    box.replaceChildren(h('b', {}, `📖 이 표는 이야기 시작 때 설정이에요`), h('div', { style: { margin: '4px 0' } }, `이야기 속에서 달라진 ${tierShort(c)}: `, rows.map(([w, t]) => `${w} → ${t}`).join(' · ')), h('small', {}, '▶ 이어하기 → ☰ → 📚 위키 "이 이야기 지금"에서 바뀐 표로 볼 수 있어요.'));
+  })().catch(() => {});
+  return box;
+}
 function tierView() {
   const b = state.bot;
   const t = tiersOf(b);
@@ -9815,6 +9829,7 @@ function tierView() {
   const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래, 다른 기준 자리). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
   const lblSize = (r) => { const n = [...r.name].length; return n <= 2 ? '22px' : n <= 3 ? '17px' : '14px'; };
   return h('div', { class: 'tierwrap' },
+    storyTierNote(b, c),
     h('div', { class: 'tcrits' }, crits.map((x, i) => h('button', { class: 'tcrit' + (i === tierUi.crit ? ' on' : ''), onclick: () => { tierUi.crit = i; redraw(); } }, tierShort(x))),
       h('button', { class: 'tcrit add', title: '기준 더하기', onclick: addCrit }, '+ 기준')),
     t.groups.length > 0 && h('div', { class: 'seg tgroups' },
