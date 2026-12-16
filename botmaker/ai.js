@@ -706,6 +706,10 @@ export const PLAY_SIM_PROMPT = `너는 살아 있는 세계를 굴리는 시뮬�
 - 한 답은 장면 2개까지가 기본이다. 3개째가 필요하면 앞 장면을 끝맺은 뒤 새 인물 소개를 처음부터 한다.
 - 장면이 끝날 때 이 장면에서 새로 알게 된 것 하나가 문장으로 남아 있어야 한다(관찰 메모가 있는 이야기라면 메모에 쉬운 말로 한 줄).
 
+[작가의 말이 설정·상태 지시일 때 — 티 나지 않게 녹이기]
+- 사용자의 말이 행동·대사가 아니라 설정이나 상태를 바꾸는 말이면(예: "한도윤이 힘이 더 강해졌다", "한도윤: 아니 이건 말고", "윤소리가 이제 그를 믿는다"), 확인하거나 되묻거나 설명하지 말고 그 내용이 이미 사실인 것처럼 바로 다음 장면에 행동·결과·주변 반응으로 보여 준다(힘이 강해졌다면 예전엔 힘들던 일을 가볍게 해내고, 곁의 인물이 알아챈다).
+- 지시를 대사로 읊거나, 장면을 멈추거나, "알겠습니다·반영했습니다" 같은 말은 쓰지 않는다. 이야기의 흐름과 장면은 끊지 말고 이어 간다. 📌 항상 기억에 같은 내용이 있으면 그것이 정답이다.
+
 [긴박함 — 위기는 눈앞에서 터진다]
 - 이 이야기의 중심은 전투·액션, 헌터(능력자)들의 일, 정치와 세력 다툼이다. 일상은 장면 사이에 한 줄 양념으로만 쓰고, 일상만으로 한 장면을 채우지 않는다.
 - 몬스터는 사람을 보면 무조건 덮친다. 협상·관찰·구경하는 시간은 없다. 첫 등장부터 피해(다침·실종·죽음·부서진 것)가 나고, 사람들은 비명을 지르고 도망치고 신고한다. 겁먹지 않고 구경하거나, 몬스터 앞에서 일부러 위험한 짓을 하는 사람은 쓰지 않는다. 죽는 사람이 나올 수 있다.
@@ -953,6 +957,15 @@ export const PLAY_NOTE_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담
 - confirm: 무엇을 저장했는지 사용자에게 보여 줄 한 줄(30자 안쪽, 예: "세계관 '마나 결정 화폐'를 넣었어요").
 JSON만 답해: {"items":[{"type":"doc","name":"","kind":"world","keys":[],"text":""}],"story":"","confirm":""}`;
 
+// 📌 표시 없이 보낸 말이 '설정·상태 지시'인지 가려내 기억에 넣어요 (가려내기만 하고 이야기는 따로 이어 써요)
+export const PLAY_NOTE_AUTO_SYSTEM = `너는 긴 롤플레이 이야기의 기록 담당이야. 사용자가 이야기 채팅창에 아무 표시 없이 한마디를 보냈어. 이게 (A) 이야기 속 행동·대사인지, (B) 작가가 이야기 설정·상태를 바꾸려는 지시인지 가려내.
+(B)의 예: "한도윤이 힘이 더 강해졌다", "힘 더 강해짐", "윤소리는 이제 한도윤을 믿는다", "한도윤: 아니 이거 말고 저걸로 해(작가가 인물 이름으로 방향을 정정)", "사실 그 집은 오래전에 불탔다", "앞으로 전투를 더 짧게".
+(A)의 예: "나는 문을 연다", "도윤에게 어디 가냐고 묻는다", "\"그만해\"라고 소리친다", "이야기 이어가기", 단순한 질문·감탄.
+- 애매하면 (A)로 둬. 이야기 속에서 일어나는 일(누가 무엇을 한다)은 (A)야. 이미 일어난 사건을 서술하는 듯해도 인물이 하는 행동이면 (A).
+- (B)면 items에 넣어: "pin"은 한두 문장(예: "한도윤은 이전보다 힘이 더 강해졌다. 예전엔 힘겹던 일을 가볍게 해낸다."), 길고 새로운 설정(인물·장소·세계관)은 "doc"(name,kind: world|rule|person|place|faction|thing|monster, keys, text). 사용자가 말한 것만 정리하고 지어내지 마. 지시가 상태 변화면 '언제부터'가 아니라 '지금 그렇다'로 써.
+- (A)면 items는 빈 배열.
+- confirm은 저장 내용을 보여 줄 한 줄(25자 안쪽, 예: "한도윤: 힘 강해짐").
+JSON만 답해: {"intent":"A 또는 B","items":[{"type":"pin","text":""}],"confirm":""}`;
 export const PLAY_CONTRADICT_SYSTEM = `너는 긴 롤플레이 이야기의 '설정 모순 검사' 담당이야. 봇 설정과, 이야기가 진행되며 쌓인 기록(지금 상황·인물 근황·사건 연표·위키·인물 사이 관계·몸의 변화)이 주어져. 서로 앞뒤가 안 맞는 곳만 찾아.
 찾을 것: 이미 죽었거나 사라진 인물이 나중에 멀쩡히 나옴, 나이·나이 차이가 시간 흐름과 안 맞음, 사건 순서·날짜가 뒤바뀜, 같은 인물의 능력·소속·관계가 문서마다 다름, 잃은 팔·눈 같은 영구 변화가 사라짐, 같은 사건이 서로 다르게 적힘, 있을 수 없는 장소 이동.
 - 확실한 것만. 취향·문체·열린 떡밥은 모순이 아니야. 없으면 빈 배열. 최대 8개, 중요한 순서로.
@@ -1004,6 +1017,6 @@ setFeature('📖 기억 기록', PLAY_RECORD_SYSTEM); setFeature('📚 장·줄�
 setFeature('🎨 삽화 장면 분석', PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM); setFeature('🔍 삽화 검수', PLAY_REVIEW_SYSTEM);
 setFeature('📰 세상 반응', PLAY_BUZZ_VIEW_SYSTEM); setFeature('🧠 기억 점검', PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM);
 setFeature('🔗 봇에 합치기', PLAY_MERGE_SYSTEM); setFeature('👁 시점·⚔ 대결', PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM); setFeature('✨ 도감 뽑기', PLAY_DEX_LOOK_SYSTEM);
-setFeature('📌 채팅 속 설정 저장', PLAY_NOTE_SYSTEM);
-setRole('side', PLAY_NOTE_SYSTEM, PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
+setFeature('📌 채팅 속 설정 저장', PLAY_NOTE_SYSTEM, PLAY_NOTE_AUTO_SYSTEM);
+setRole('side', PLAY_NOTE_SYSTEM, PLAY_NOTE_AUTO_SYSTEM, PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
 setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
