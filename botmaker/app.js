@@ -6038,7 +6038,9 @@ async function playScreen(p, fresh) {
     for (const ev of ['touchmove', 'wheel']) host.addEventListener(ev, () => { userAt = Date.now(); }, { passive: true });
     host.addEventListener('scroll', () => { if (roomRaf) return; roomRaf = requestAnimationFrame(() => { roomRaf = 0;
       const pg = host.closest('.pp-col'); if (!pg) return; const t = host.scrollTop;
+      if (nearBottom()) pg.classList.remove('readpin');
       if (readOf().fxRoom === false || busyNow || nearBottom() || document.activeElement === inp) pg.classList.remove('reading');
+      else if (pg.classList.contains('readpin')) pg.classList.remove('reading');
       else if (t < lastTop - 24 && Date.now() - userAt < 700) pg.classList.add('reading');
       lastTop = t; }); }, { passive: true });
     inp.addEventListener('focus', () => { const pg = host.closest('.pp-col'); if (pg) pg.classList.remove('reading'); }); }
@@ -7788,7 +7790,9 @@ async function playScreen(p, fresh) {
     h('div', { class: 'pp-main' }, h('div', { class: 'pp-col' },
     skyEl, info, chapBar, recapEl, introEl, bondEl, host, chapNav,
     h('div', { class: 'pp-foot' + (footFold() ? ' folded' : '') },
-    h('button', { class: 'pp-fold', title: '아래 입력창 접기·펴기', onclick: (e) => { const f = e.currentTarget.parentNode; const on = !f.classList.contains('folded'); f.classList.toggle('folded', on); try { localStorage.setItem('gb.footFold', on ? '1' : '0'); } catch (_) {} } }, h('span', { class: 'pp-fold-t' })),
+    h('button', { class: 'pp-fold', title: '아래 입력창 접기·펴기', onclick: (e) => { const f = e.currentTarget.parentNode; const pg = f.closest('.pp-col');
+      if (pg && pg.classList.contains('reading')) { pg.classList.remove('reading'); pg.classList.add('readpin'); f.classList.remove('folded'); try { localStorage.setItem('gb.footFold', '0'); } catch (_) {} return; } // 위로 읽는 중에도 한 번에 펴져요 (직접 연 동안은 자동으로 안 접혀요)
+      const on = !f.classList.contains('folded'); f.classList.toggle('folded', on); try { localStorage.setItem('gb.footFold', on ? '1' : '0'); } catch (_) {} } }, h('span', { class: 'pp-fold-t' })),
     h('div', { class: 'pp-foot-in' },
     h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'nowrap' } }, h('div', { class: 'grow' }, inp), send),
     h('div', { class: 'row pp-acts', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
