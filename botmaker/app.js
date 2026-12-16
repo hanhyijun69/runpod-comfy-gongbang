@@ -472,6 +472,29 @@ async function cloudFlush() {
   cloudBusy = false;
   if (again) { if (cloudPending.size) { clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudFlush, 300); } else cloudSync(); }
 }
+// 🗑 지우기 대기줄: 봇·이야기를 지울 때 클라우드에 못 알리면(인터넷 끊김·동기화 일시정지) 다음에 맞출 때 지운 것이 도로 내려와 되살아났어요.
+// 지운 것을 이 기기에 적어 두고(kv 'cloudDel'), 클라우드에 알릴 때까지 다시 시도해요. 그동안은 그 봇·이야기를 받아 오지 않아요.
+let delChain = Promise.resolve();
+const delQueue = async () => (await db.getKv('cloudDel').catch(() => null)) || [];
+function cloudDelLater(t, id) {
+  delChain = delChain.then(async () => { const q = await delQueue(); if (!q.some((x) => x.t === t && x.id === id)) { q.push({ t, id, at: Date.now() }); await db.setKv('cloudDel', q); } }).catch(() => {});
+  return cloudDelFlush();
+}
+function cloudDelFlush() {
+  delChain = delChain.then(async () => {
+    let q = await delQueue();
+    if (!q.length || !cloud.configured(state.settings)) return q;
+    const left = [];
+    for (const x of q) {
+      if (x.t === 'bot' ? await db.getBot(x.id).catch(() => null) : await db.getKv('play:' + x.id).catch(() => null)) continue; // 그 사이 다시 생겼으면(백업 파일로 되살림 등) 지우지 않아요
+      try { if (x.t === 'bot') await cloud.remove(state.settings, x.id); else await cloud.playDelete(state.settings, x.id); }
+      catch (e) { if (Date.now() - (x.at || 0) < 30 * 86400000) left.push(x); cloudMark('bad', e.message); }
+    }
+    await db.setKv('cloudDel', left);
+    return left;
+  }).catch(() => []);
+  return delChain;
+}
 // 🛟 클라우드 자동 백업 상태 (매일 새벽 3시에 서버가 찍어요. Claude에게 말하면 복원해 줘요)
 const BACKUP_STALE_MS = 2 * 86400000;
 function backupAgo(ms) { const d = Date.now() - ms; return d < 3600000 ? '방금' : d < 86400000 ? Math.floor(d / 3600000) + '시간 전' : Math.floor(d / 86400000) + '일 전'; }
@@ -575,8 +598,9 @@ async function cloudSync(quiet = true) {
   cloudBusy = true;
   try {
     await saveNow();
-    const r = await cloud.sync(state.settings, db, { onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) });
-    cloudMark('ok');
+    const left = await cloudDelFlush(); // 지운 것부터 클라우드에 알려요 (못 알린 봇은 이번엔 받지 않아요)
+    const r = await cloud.sync(state.settings, db, { onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}), skip: new Set((left || []).filter((x) => x.t === 'bot').map((x) => x.id)) });
+    if (r.error) { cloudMark('bad', r.error); if (!quiet) toast('☁️ 일부 봇을 못 맞췄어요 — ' + r.error, 7000); } else if (!(left || []).length) cloudMark('ok');
     // Claude가 관계·티어·도감·세력 등을 고쳤으면, 로어북의 [·자동] 칸도 앱이 다시 맞춰요
     for (const x of r.pulled.filter((y) => y.by === 'claude' && !y.deleted)) {
       const bb = await db.getBot(x.id);
@@ -2580,7 +2604,7 @@ function moreMenu() {
         h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
       ]],
       ['', [
-        h('button', { class: 'danger', onclick: async () => { if (b.story) { close(); deleteStoryBot(b); return; } if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, b.story ? '🗑 이야기 지우기' : '봇 지우기')),
+        h('button', { class: 'danger', onclick: async () => { if (b.story) { close(); deleteStoryBot(b); return; } if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloudDelLater('bot', b.id); state.bot = null; close(); home(); } } }, h('b', {}, b.story ? '🗑 이야기 지우기' : '봇 지우기')),
       ]],
     ]));
 }
@@ -3111,7 +3135,7 @@ async function playRemove(p) {
   await db.setKv(playsKey(p.botId), (await playList(p.botId)).filter((x) => x.id !== p.id));
   playPending.delete(p.id);
   cloud.playForget(db, p.id).catch(() => {});
-  if (cloud.configured(state.settings)) cloud.playDelete(state.settings, p.id).catch((e) => cloudMark('bad', e.message));
+  if (state.settings && state.settings.cloud) cloudDelLater('play', p.id);
 }
 // ☁️ 이야기도 클라우드로: 어느 기기에서든 같은 이야기를 이어 해요 (나중에 저장한 쪽이 이겨요)
 const playPending = new Set();
@@ -3133,17 +3157,48 @@ async function playFlush() {
       playPending.delete(id);
       const p = await db.getKv(playKey(id));
       if (!p) continue;
-      try { const r = await cloud.playPush(state.settings, db, { ...p, mem: { ...p.mem, prev: null } }); playSent.n++; playSent.bytes += r.bytes || 0; playSent.full += r.full || r.bytes || 0; playSent[r.mode] = (playSent[r.mode] || 0) + 1; cloudMark('ok'); }
+      try { const r = await cloud.playPush(state.settings, db, { ...p, mem: { ...p.mem, prev: null } }, { force: playForce.delete(id) }); playSent.n++; playSent.bytes += r.bytes || 0; playSent.full += r.full || r.bytes || 0; playSent[r.mode] = (playSent[r.mode] || 0) + 1; cloudMark('ok'); if (r.mode === 'stale') playStaleNote(p); if (r.mode === 'conflict') playConflictNote(p); }
       catch (e) { playPending.add(id); cloudMark('bad', e.message); throw e; }
     }
   } catch (e) { console.warn('이야기 올리기 실패', e); }
   playPushing = false;
 }
+// 이 기기의 이야기가 클라우드에 안 올라갔을 때(다른 기기에서 더 진행했거나 그쪽에서 지움) 한 번 알려요. 예전엔 아무 말 없이 이 기기에만 남았어요
+const staleTold = new Set();
+function playStaleNote(p) {
+  if (!p || staleTold.has(p.id)) return; staleTold.add(p.id);
+  toast(`☁️ "${p.title || '이야기'}": 다른 기기에서 더 진행했거나 지운 이야기라, 여기서 쓴 내용은 클라우드에 올라가지 않았어요 (이 기기에는 그대로 있어요). 이야기를 나갔다 다시 열면 최신 것을 받을지 물어봐요`, 12000);
+}
+// 두 곳에서 같은 이야기가 따로 진행됐을 때: 덮지 않고 어느 쪽을 남길지 물어요
+const playForce = new Set(), conflictTold = new Map();
+function playConflictNote(p) {
+  if (Date.now() - (conflictTold.get(p.id) || 0) < 60000) return; conflictTold.set(p.id, Date.now());
+  toast(`☁️ "${p.title || '이야기'}"가 다른 곳(다른 기기·Claude)에서도 바뀌었어요. 덮지 않고 기다리는 중이에요`, 20000, ['어느 쪽 남길지 고르기', () => playConflictSheet(p.id)]);
+}
+function playConflictSheet(id) {
+  const close = sheet('☁️ 이야기가 두 곳에서 달라졌어요',
+    h('p', { class: 'hint' }, '이 기기에서 이어 쓴 것과, 클라우드(다른 기기나 Claude가 고친 것)가 서로 달라요. 둘을 합칠 수는 없어서 한쪽을 골라야 해요. 고르기 전까지 이 기기 것은 이 기기에만 있어요.'),
+    h('div', { class: 'menu' },
+      h('button', { onclick: async () => {
+        close();
+        try {
+          const g = await cloud.playGet(state.settings, id);
+          if (!g || !g.data || !g.data.id) { toast('클라우드에서 이야기를 못 받았어요'); return; }
+          const mine = await db.getKv(playKey(id)); if (mine) await db.setKv('playbak:' + id, mine); // 이 기기 것은 사본으로 남겨요
+          const pg = document.querySelector('.playpage'); if (pg) { if (pg.__close) pg.__close(); else pg.remove(); } // 먼저 옛 화면을 닫아요 (닫기 전에 저장하면 옛 화면이 다시 덮을 수 있어요)
+          await cloud.playSeen(db, id, g.data, g.updated); const np = g.data; np.updated = g.updated; playPending.delete(id); await playSave(np, true);
+          if (pg) playScreen(np);
+          toast('☁️ 클라우드 것으로 바꿨어요 (이 기기에서 쓰던 건 사본으로 남겨 뒀어요)', 6000);
+        } catch (e) { toast(e.message || String(e), 6000); }
+      } }, h('b', {}, '☁️ 클라우드 것 받기'), h('small', {}, '다른 기기·Claude 쪽이 최신일 때. 이 기기에서 그 뒤에 쓴 답은 화면에서 사라져요 (사본은 남겨요)')),
+      h('button', { onclick: () => { close(); playForce.add(id); playPushSoon(id, 200); toast('이 기기 것으로 올려요'); } }, h('b', {}, '📱 이 기기 것으로 덮기'), h('small', {}, '지금 이 화면의 이야기가 맞을 때. 다른 곳에서 진행한 부분은 사라져요'))));
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden && playPending.size) { clearTimeout(playPushTimer); playFlush(); } });
 // 이 봇의 이야기 목록을 클라우드와 맞춰요. 클라우드가 더 새로우면 목록에 ☁️ 표시만 해 두고, 열 때 받아요.
 async function playCloudMerge(botId) {
   if (!cloud.configured(state.settings)) return false;
-  const remote = await cloud.playList(state.settings, botId);
+  const gone = new Set((await delQueue()).filter((x) => x.t === 'play').map((x) => x.id)); // 이 기기에서 지웠는데 아직 클라우드에 못 알린 이야기는 다시 받지 않아요
+  const remote = (await cloud.playList(state.settings, botId)).filter((r) => !gone.has(r.id));
   let list = await playList(botId);
   const byId = new Map(list.map((x) => [x.id, x]));
   let changed = false;
@@ -5575,7 +5630,7 @@ async function purgeStoryBot(id) {
   await storyHandOver(id);
   await db.deleteBot(id); await db.setKv(verKey(id), []);
   for (const x of await playList(id)) await playRemove({ id: x.id, botId: id });
-  await cloud.remove(state.settings, id).catch((e) => console.warn('클라우드에서 이야기 봇 지우기', e));
+  if (state.settings && state.settings.cloud) await cloudDelLater('bot', id);
 }
 function deleteStoryBot(b) {
   if (!b || !b.story) return;
@@ -9315,7 +9370,7 @@ async function origChangeCount(b, force) {
 async function pullOrigFresh(b) {
   if (!b || !b.story || !b.story.of || !cloud.configured(state.settings) || cloudBusy) return;
   cloudBusy = true;
-  try { await saveNow(); await cloud.sync(state.settings, db, { only: [b.story.of], onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) }); origCnt.delete(b.id); }
+  try { await saveNow(); const r = await cloud.sync(state.settings, db, { only: [b.story.of], onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) }); origCnt.delete(b.id); if (r && r.error) throw new Error(r.error); }
   catch (e) { toast('☁️ 원본을 클라우드에서 못 받았어요 (이 기기에 있는 걸로 확인할게요): ' + (e.message || e), 6000); }
   finally { cloudBusy = false; }
 }
