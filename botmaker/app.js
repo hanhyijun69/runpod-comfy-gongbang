@@ -4572,7 +4572,7 @@ function readCss(r, dialog) {
 .pr-in{margin:0 10px 10px;padding:14px 16px;border-radius:6px;font-size:.95em;color:#2b241a !important}
 .pr-in *{color:inherit !important}
 .pr-letter{background:#f1e6cf;font-family:'Nanum Myeongjo','Batang',serif;line-height:1.85;box-shadow:inset 0 0 0 1px #d8c8a3}
-.pr-doc{background:#f4f4f2;border:1px solid #c8c8c0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+.pr-doc{background:#f4f4f2;border:1px solid #c8c8c0;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:.92em;line-height:1.75;word-break:keep-all}
 .pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Nanum Pen Script','Gaegu',cursive;font-size:1.05em}
 .pr-news{background:#e9e6dd;font-family:'Nanum Myeongjo','Batang',serif;border-top:3px double #333}
 .pr-hd{font-weight:800;font-size:1.15em;line-height:1.35;margin-bottom:.4em;padding-bottom:.35em;border-bottom:1px solid #8a867a}
@@ -4616,6 +4616,7 @@ const PAPER_CSS = `
 .pp-big{zoom:1.18;padding:4px 0}
 .pp{font-size:14px;line-height:1.6;color:#1c1c1c;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
 .pp *{color:inherit}
+.pp p,.pp li{color:inherit !important}
 .pp-p{margin:.3em 0}
 .pp-red{background:#111;color:#111 !important;border-radius:2px;padding:0 3px;user-select:none}
 .pp-tb{width:100%;border-collapse:collapse;font-size:.88em;margin:.5em 0;font-family:'Noto Sans KR',sans-serif}
@@ -4714,7 +4715,7 @@ function paperGm(rows) {
     else if ((m = l.match(mk))) meta.push([m[1], m[2]]);
     else if ((m = l.match(KV('제목')))) title = m[2];
     else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
-    else if ((m = l.match(KV('결재')))) m[2].split(/[,，/]/).forEach((x) => { const t = x.trim().split(/\s+/); if (t[0]) appr.push([t[0], t.slice(1).join(' ')]); });
+    else if ((m = l.match(KV('결재')))) m[2].split(/[,，/]/).forEach((x) => { const t = x.trim().split(/\s+/); if (!t[0]) return; if (t.length === 2 && /(관|장|원|사|위원|총리|대통령|실장|대리)$/.test(t[1])) appr.push([t.join(' '), '']); else appr.push([t[0], t.slice(1).join(' ')]); });
     else if ((m = l.match(KV('명의|서명')))) sign = m[2];
     else if ((m = l.match(KV('붙임')))) attach = m[2];
     else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
@@ -4890,7 +4891,7 @@ const DH_CSS = `
 .dh-card[open]>.dh-in{animation:dhOpen .35s ease-out}
 @keyframes dhOpen{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.dh-card[open]>.dh-in{animation:none}}
-.dh-in{margin:0 10px 10px;padding:14px 16px;border-radius:6px;font-size:.95em;color:#2b241a !important;background:#f4f4f2;border:1px solid #c8c8c0;font-family:ui-monospace,Menlo,Consolas,monospace;position:relative}
+.dh-in{margin:0 10px 10px;padding:14px 16px;border-radius:6px;font-size:.95em;color:#2b241a !important;background:#f4f4f2;border:1px solid #c8c8c0;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;line-height:1.75;word-break:keep-all;position:relative}
 .dh-in *{color:inherit !important}
 .dh-in h5{margin:0 0 8px;padding-bottom:6px;text-align:center;font-size:1.05em;letter-spacing:.3em;border-bottom:2px solid #333}
 .dh-in .dh-r{margin:.2em 0;font-size:.88em;word-break:keep-all;overflow-wrap:anywhere}.dh-in .dh-r b{font-weight:800}
