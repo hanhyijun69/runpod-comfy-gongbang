@@ -4573,7 +4573,7 @@ function readCss(r, dialog) {
 .pr-in *{color:inherit !important}
 .pr-letter{background:#f1e6cf;font-family:'Nanum Myeongjo','Batang',serif;line-height:1.85;box-shadow:inset 0 0 0 1px #d8c8a3}
 .pr-doc{background:#f4f4f2;border:1px solid #c8c8c0;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:.92em;line-height:1.75;word-break:keep-all}
-.pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.2em;font-weight:700}
+.pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.1em;font-weight:500}
 .pr-news{background:#e9e6dd;font-family:'Nanum Myeongjo','Batang',serif;border-top:3px double #333}
 .pr-hd{font-weight:800;font-size:1.15em;line-height:1.35;margin-bottom:.4em;padding-bottom:.35em;border-bottom:1px solid #8a867a}
 .pr-sms{background:#0f1118;padding:10px;color:#eee !important}
@@ -4661,7 +4661,7 @@ const PAPER_CSS = `
 .rp-bd{padding:12px 14px 14px;font-size:.96em}.rp-bd h4{margin:0 0 6px;font-size:1.15em;line-height:1.35}
 .rp-kv{display:grid;grid-template-columns:5em 1fr;gap:2px 8px;font-size:.88em;background:#ebebe5;padding:7px 9px;border-radius:5px;margin-bottom:6px}.rp-kv b{color:#555 !important}
 .pp-scrapw{padding:6px 6px 4px}
-.pp-scrap{position:relative;padding:18px 18px 22px;background:radial-gradient(ellipse at 20% 15%,#fff7 0,#fff0 40%),linear-gradient(115deg,#e9ddc0 0,#f4ecd4 22%,#dccfae 24%,#f2e8cc 48%,#e2d5b4 51%,#f5edd6 75%,#d8caa8 78%,#efe4c6 100%);color:#2b241a;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.4em;font-weight:700;line-height:1.5;word-break:keep-all;transform:rotate(-1.4deg);clip-path:polygon(0 2%,6% 0,14% 1.5%,25% 0,38% 1%,52% 0,66% 1.5%,79% 0,92% 1%,100% 2%,99% 25%,100% 48%,98.5% 72%,100% 97%,88% 100%,72% 98.5%,55% 100%,38% 98.5%,20% 100%,7% 98.5%,0 100%,1% 70%,0 45%,1.2% 22%);filter:drop-shadow(0 5px 7px #000a)}
+.pp-scrap{position:relative;padding:18px 18px 22px;background:radial-gradient(ellipse at 20% 15%,#fff7 0,#fff0 40%),linear-gradient(115deg,#e9ddc0 0,#f4ecd4 22%,#dccfae 24%,#f2e8cc 48%,#e2d5b4 51%,#f5edd6 75%,#d8caa8 78%,#efe4c6 100%);color:#2b241a;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.3em;font-weight:500;line-height:1.5;word-break:keep-all;transform:rotate(-1.4deg);clip-path:polygon(0 2%,6% 0,14% 1.5%,25% 0,38% 1%,52% 0,66% 1.5%,79% 0,92% 1%,100% 2%,99% 25%,100% 48%,98.5% 72%,100% 97%,88% 100%,72% 98.5%,55% 100%,38% 98.5%,20% 100%,7% 98.5%,0 100%,1% 70%,0 45%,1.2% 22%);filter:drop-shadow(0 5px 7px #000a)}
 .pp-scrap s{text-decoration-thickness:2px}.sc-sm{display:block;font-size:.7em;color:#7a6d55 !important;margin-top:8px;text-align:right}
 .sc-stain{position:absolute;left:14px;bottom:10px;width:44px;height:44px;border-radius:50%;border:3px solid #8a4a2a33;box-shadow:inset 0 0 8px #8a4a2a22}
 .pp-nw{background:#ebe7dc;font-family:'Nanum Myeongjo','Batang',serif;border-top:4px double #222;padding:10px 14px 14px;box-shadow:0 6px 18px #0008;color:#1d1a14}
