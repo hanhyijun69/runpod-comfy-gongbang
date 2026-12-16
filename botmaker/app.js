@@ -4477,6 +4477,8 @@ function makeWeather(layer, canvas) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && kind && kind !== 'fog' && !raf && canvas.isConnected) raf = requestAnimationFrame(frame); });
   addEventListener('resize', () => { if (canvas.isConnected && kind && kind !== 'fog') init(); });
   return {
+    // 칸 크기가 바뀌면 캔버스 해상도도 맞춰요 (안 맞으면 입자가 세로로 길게 늘어져 글자를 가리는 줄처럼 보여요)
+    resize() { if (canvas.isConnected && kind && kind !== 'fog' && (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight)) init(); },
     set(k, hv) {
       if (k === kind && !!hv === heavy) return;
       clearTimeout(swapT);
@@ -5604,7 +5606,7 @@ async function playScreen(p, fresh) {
   const wxCanvas = h('canvas', { class: 'wxcv' }); wxLayer.prepend(wxCanvas);
   const wx = makeWeather(wxLayer, wxCanvas);
   const wxPlace = () => { Object.assign(wxLayer.style, { top: host.offsetTop + 'px', left: host.offsetLeft + 'px', width: host.offsetWidth + 'px', height: host.offsetHeight + 'px' }); };
-  try { new ResizeObserver(() => { wxPlace(); }).observe(host); } catch { /* 없으면 갱신 때만 */ }
+  try { new ResizeObserver(() => { wxPlace(); wx.resize(); }).observe(host); } catch { /* 없으면 갱신 때만 */ }
   const fxUpdate = () => {
     const rd = readOf();
     let mood = '';
@@ -6296,7 +6298,7 @@ async function playScreen(p, fresh) {
       const hr = host.getBoundingClientRect();
       for (const el of root.querySelectorAll('.m[data-idx]')) { const r = el.getBoundingClientRect(); if (r.bottom > hr.top + 4) { anchor = { idx: el.dataset.idx, off: r.top - hr.top }; break; } }
     }
-    parts.push(h('button', { class: 'gsw tobottom', style: { position: 'sticky', bottom: '12px', marginLeft: 'auto', display: (follow || stuck) ? 'none' : 'block', padding: '6px 12px', boxShadow: '0 2px 10px #0006' }, onclick: () => { host.scrollTop = host.scrollHeight; } }, '↓ 맨 아래로'));
+    parts.push(h('button', { class: 'gsw tobottom', style: { position: 'sticky', bottom: '8px', marginLeft: 'auto', display: (follow || stuck) ? 'none' : 'block', padding: '3px 9px', fontSize: '12px', opacity: '.8', boxShadow: '0 1px 6px #0005' }, onclick: () => { host.scrollTop = host.scrollHeight; } }, '↓ 맨 아래로'));
     root.replaceChildren(...parts);
     const place = () => {
       if (follow) { if (stuck || lastCount < 0 || pending) host.scrollTop = host.scrollHeight; return; }
