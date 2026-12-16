@@ -9664,6 +9664,27 @@ function stickUnderBar(el) {
   requestAnimationFrame(() => { const sb = document.querySelector('.subbar'); if (sb) el.style.top = Math.round(sb.getBoundingClientRect().bottom) + 'px'; });
   return el;
 }
+// 이야기 봇은 그 이야기만의 복사본이라, 이야기 속에서 바뀐 등급(각성의 깊이 등)을 티어 표에 따라가게 해요 (원본 봇은 그대로).
+// 이미 반영한 만큼은 b.story.statSeen에 적어 두어서, 손으로 옮긴 건 다음에 덮어쓰지 않아요.
+const statBusy = new WeakSet();
+function storyTierNote(b, c) {
+  if (!b.story || state.viewOnly || statBusy.has(b)) return '';
+  statBusy.add(b);
+  (async () => {
+    const x = (await playList(b.id)).filter((y) => !y.deleted).find((y) => y.id === b.story.playId) || (await playList(b.id)).filter((y) => !y.deleted)[0];
+    const p = x && await db.getKv(playKey(x.id)); const st = (p && p.mem && p.mem.stat) || {};
+    const seen = (b.story.statSeen ||= {}); const t = tiersOf(b); let n = 0;
+    for (const [who, m] of Object.entries(st)) for (const [what, hh] of Object.entries(m)) {
+      if (what === '소속' || !hh.length) continue;
+      const k = who + '|' + what; if ((seen[k] || 0) >= hh.length) continue;
+      const cr = tierCrits(t).find((q) => tierShort(q) === what); if (!cr) continue;
+      cr.items[who] = { ...(cr.items[who] || {}), tier: hh[hh.length - 1].to, note: (cr.items[who] && cr.items[who].note) || '' };
+      seen[k] = hh.length; n++;
+    }
+    if (n && state.bot === b) { touch(); redraw(); toast(`이야기 속에서 바뀐 등급 ${n}개를 티어에 반영했어요`, 5000); }
+  })().catch(() => {}).finally(() => { statBusy.delete(b); });
+  return '';
+}
 function tierView() {
   const b = state.bot;
   const t = tiersOf(b);
@@ -9815,6 +9836,7 @@ function tierView() {
   const lore = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.toLore, onchange: (e) => { t.toLore = e.target.checked; save(); toast(t.toLore ? '인물마다 로어북 끝에 "[티어·자동]" 한 줄을 넣었어요(동급·바로 위·바로 아래, 다른 기준 자리). 티어를 바꾸면 같이 바뀌어요' : '로어북에서 뺐어요', 6000); } }), ' 로어북과 연동');
   const lblSize = (r) => { const n = [...r.name].length; return n <= 2 ? '22px' : n <= 3 ? '17px' : '14px'; };
   return h('div', { class: 'tierwrap' },
+    storyTierNote(b, c),
     h('div', { class: 'tcrits' }, crits.map((x, i) => h('button', { class: 'tcrit' + (i === tierUi.crit ? ' on' : ''), onclick: () => { tierUi.crit = i; redraw(); } }, tierShort(x))),
       h('button', { class: 'tcrit add', title: '기준 더하기', onclick: addCrit }, '+ 기준')),
     t.groups.length > 0 && h('div', { class: 'seg tgroups' },
