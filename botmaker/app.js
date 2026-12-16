@@ -9133,7 +9133,7 @@ function memSheet(p, ctx) {
           h('input', { value: (lk[k] && lk[k].tags) || '', placeholder: '그림 태그 (영어, 비워 두면 다음 기록 때 채워요)', style: { width: '100%', marginTop: '2px', fontSize: '12px' }, onchange: async (e) => { lk[k] = { ...(lk[k] || { ko: '' }), tags: e.target.value.trim() }; await save(); } }))),
         (lk.wardrobe || []).length ? h('div', { style: { margin: '6px 0' } }, h('div', { class: 'hint', style: { margin: '0 0 2px' } }, '👕 이 이야기에서 생긴 옷차림 (다시 입으면 같은 그림으로 그려요)'),
           h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, lk.wardrobe.map((o, i) => h('span', { class: 'chip', title: o.tags, style: { border: '1px solid var(--line)', borderRadius: '999px', padding: '2px 8px', fontSize: '12px' } }, o.name + ' ',
-            h('button', { class: 'gsw', style: { border: 'none', background: 'none', cursor: 'pointer' }, title: '지우기', onclick: async () => { lk.wardrobe.splice(i, 1); await save(); draw(); } }, '×'))))) : null,
+            h('button', { class: 'gsw', style: { border: 'none', background: 'none', cursor: 'pointer', minWidth: '32px', minHeight: '32px' }, title: '지우기', onclick: async () => { lk.wardrobe.splice(i, 1); await save(); draw(); } }, '×'))))) : null,
         h('div', { class: 'row', style: { gap: '6px' } },
           h('button', { class: 'btn small', onclick: async () => { lk.locked = !lk.locked; await save(); draw(); } }, lk.locked ? '🔓 풀기' : '🔒 잠그기'),
           h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${name}"의 지금 모습 기록을 지울까요?`)) return; delete m.looks[name]; await save(); draw(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 없어요. 이야기에서 누군가의 겉모습이 바뀌면 생겨요.'),
