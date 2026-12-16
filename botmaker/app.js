@@ -617,7 +617,7 @@ async function home() {
   state.bot = null;
   state.nav++;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-  const bots = (await db.listBots()).sort((a, b) => b.updated - a.updated);
+  const bots = (await db.listBots()).filter((b) => !pendingDel.has(b.id)).sort((a, b) => b.updated - a.updated);
   const prompt = h('textarea', { class: 'hero-in', rows: 3, placeholder: '어떤 봇을 만들까요?\n예) 조선 궁궐 배경, 무뚝뚝하지만 다정한 호위무사. 궁궐 인물들 로어북도.' });
   const go = h('button', { class: 'btn primary' }, '✨ AI로 만들기');
   const full = h('input', { type: 'checkbox', checked: state.settings.draftFull !== false, onchange: (e) => { state.settings.draftFull = e.target.checked; saveSettings(); } });
@@ -644,7 +644,8 @@ async function home() {
         icon ? sImg(icon, {}, 160) : h('div', { class: 'ph' }, (b.name || '?').slice(0, 1)),
         h('div', { class: 'grow' },
           h('div', { class: 't' }, b.story ? '📖 ' + b.story.title : (b.name || '(이름 없음)'), b.story ? h('span', { class: 'story-pill' }, '이야기 봇') : ''),
-          h('div', { class: 's' }, b.story ? `원본: ${b.name || '(이름 없음)'} · ${meta}` : `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${(kids.get(b.id) || []).length ? `📖 이야기 ${(kids.get(b.id) || []).length} · ` : ''}${meta}`)));
+          h('div', { class: 's' }, b.story ? `원본: ${b.name || '(이름 없음)'} · ${meta}` : `로어북 ${b.lore.filter((l) => !groupIdOf(l)).length} · 그림 ${b.images.length} · ${(kids.get(b.id) || []).length ? `📖 이야기 ${(kids.get(b.id) || []).length} · ` : ''}${meta}`)),
+        b.story ? h('button', { class: 'btn small ghost', title: '이 이야기 메뉴', 'aria-label': '이야기 메뉴', style: { fontSize: '20px', padding: '6px 12px' }, onclick: (e) => { e.stopPropagation(); storyRowMenu(b); } }, '⋯') : '');
     }) : [h('div', { class: 'empty' }, bots.length ? '찾는 봇이 없어요.' : '아직 봇이 없어요. 위에 적어서 AI로 만들거나 파일을 가져오세요.')]));
   };
   draw();
@@ -2516,7 +2517,7 @@ function moreMenu() {
         h('button', { onclick: () => { close(); settingsSheet(); } }, h('b', {}, '설정')),
       ]],
       ['', [
-        h('button', { class: 'danger', onclick: async () => { if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, '봇 지우기')),
+        h('button', { class: 'danger', onclick: async () => { if (b.story) { close(); deleteStoryBot(b); return; } if (confirm(`"${b.story ? '📖 ' + b.story.title : (b.name || '이 봇')}"을 지울까요? 되돌릴 수 없어요.` + (!b.story && (await db.listBots()).some((x) => x.story && x.story.of === b.id) ? '\n이 봇에서 시작한 📖 이야기 봇들은 지워지지 않고 그림을 가진 채 따로 남아요.' : ''))) { clearTimeout(saveTimer); await storyHandOver(b.id); await db.deleteBot(b.id); await db.setKv(verKey(b.id), []); for (const x of await playList(b.id)) await playRemove({ id: x.id, botId: b.id }); cloud.remove(state.settings, b.id).catch(() => {}); state.bot = null; close(); home(); } } }, h('b', {}, b.story ? '🗑 이야기 지우기' : '봇 지우기')),
       ]],
     ]));
 }
@@ -4923,6 +4924,46 @@ async function storyHandOver(id) {
     y.updated = Date.now(); await db.putBot(y);
     if (cloud.configured(state.settings)) cloud.push(state.settings, db, y).catch((e) => console.warn('이야기 봇 올리기', e));
   }
+}
+// 🗑 이야기 지우기: 확인 한 번 → 목록에서 바로 사라지고, 9초 동안 ↶ 되돌리기가 돼요. 시간이 지나면(또는 앱을 닫으면) 그때 진짜 지워요.
+// 지워지는 건 이 이야기 봇과 그 이야기(대화·기억)뿐이에요. 원본 봇과 원본의 그림은 건드리지 않고, 이 봇이 가진 그림을 빌려 쓰던 다른 이야기 봇엔 그림 파일을 넘겨 줘요(storyHandOver).
+const pendingDel = new Set();
+async function purgeStoryBot(id) {
+  const b = await db.getBot(id).catch(() => null);
+  if (!b) return;
+  await storyHandOver(id);
+  await db.deleteBot(id); await db.setKv(verKey(id), []);
+  for (const x of await playList(id)) await playRemove({ id: x.id, botId: id });
+  await cloud.remove(state.settings, id).catch((e) => console.warn('클라우드에서 이야기 봇 지우기', e));
+}
+function deleteStoryBot(b) {
+  if (!b || !b.story) return;
+  if (!confirm(`"📖 ${b.story.title}"을 지울까요?\n\n이 이야기의 대화·기억·그림이 지워져요.\n원본 봇("${b.name || '이름 없음'}")과 원본 그림은 그대로예요.\n지운 뒤 9초 동안은 ↶ 되돌리기가 돼요.`)) return;
+  const id = b.id; pendingDel.add(id);
+  clearTimeout(saveTimer);
+  if (state.bot && state.bot.id === id) state.bot = null;
+  document.querySelectorAll('.playpage').forEach((x) => { if (x.__close) x.__close(); else x.remove(); });
+  let done = false, timer;
+  const onHide = () => { if (document.hidden) commit(); };
+  const commit = async () => {
+    if (done) return; done = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onHide);
+    try { await purgeStoryBot(id); } catch (e) { console.warn('이야기 지우기', e); toast('이야기를 지우다 멈췄어요: ' + (e.message || e), 6000); }
+    pendingDel.delete(id);
+  };
+  document.addEventListener('visibilitychange', onHide);
+  timer = setTimeout(commit, 9000);
+  home();
+  toast(`🗑 "${b.story.title}"을 지웠어요`, 9000, ['↶ 되돌리기', () => {
+    if (done) return; done = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onHide);
+    pendingDel.delete(id); toast('되돌렸어요'); home();
+  }]);
+}
+// 홈 목록의 이야기 줄 ⋯ 메뉴
+function storyRowMenu(b) {
+  const close = sheet('📖 ' + b.story.title, h('div', { class: 'menu' },
+    h('button', { onclick: () => { close(); openBot(b.id); } }, h('b', {}, '📖 열기')),
+    h('button', { onclick: async () => { const t = prompt('이야기 이름', b.story.title); if (t && t.trim()) { const x = await db.getBot(b.id); x.story.title = t.trim(); x.updated = Date.now(); await db.putBot(x); cloudPushSoon(x.id); close(); home(); } } }, h('b', {}, '✏️ 이름 바꾸기')),
+    h('button', { class: 'danger', onclick: () => { close(); deleteStoryBot(b); } }, h('b', {}, '🗑 이야기 지우기'), h('small', {}, '대화·기억·그림이 지워져요. 원본 봇은 그대로예요 (9초 안엔 되돌리기)'))));
 }
 // 숨겨 둔 채팅 화면이 있으면 그대로 다시 보여 주고, 없으면 이야기를 열어요
 function showPlay() { const pg = document.querySelector('.playpage'); if (pg && pg.__show) pg.__show(); else playStory(); }
@@ -8445,6 +8486,12 @@ ${out.join('\n')}
         h('button', { onclick: () => { c(); recap(true); host.scrollTop = 0; } }, h('b', {}, '📅 지난 이야기'), h('small', {}, '지금까지 줄거리·최근 일·인물 근황 요약을 맨 위에 띄워요')),
         h('button', { onclick: () => { c(); forkSheet(); } }, h('b', {}, '🔀 갈림길'), h('small', {}, '지금 지점을 저장하고 "다르게 했다면?"을 새 이야기로 해 봐요. 원래 이야기는 그대로예요')),
         h('button', { onclick: () => { c(); optSheet(); } }, h('b', {}, '⚙ 설정'), h('small', {}, '기억 · 삽화 · 세상 반응 · 글자 색 · 프롬프트')),
+        h('button', { class: 'danger', onclick: async () => {
+          c();
+          if (b.story) { closeMe(); deleteStoryBot(b); return; }
+          if (!confirm(`"${p.title}"을 지울까요? 대화와 기록이 모두 지워져요.`)) return;
+          await playRemove({ id: p.id, botId: b.id }); closeMe(); playHome();
+        } }, h('b', {}, '🗑 이야기 지우기'), h('small', {}, b.story ? '이 이야기와 이야기 봇을 지워요. 원본 봇은 그대로, 9초 안엔 되돌리기' : '이 이야기의 대화와 기록을 지워요')),
       ]],
       ['🧠 기억 관리 (점검·정리·바뀐 것)', [
         h('button', { onclick: () => { c(); memCheckSheet(); } }, h('b', {}, '🧠 기억 점검'), h('small', {}, '오래전 일을 Claude가 아직 기억하는지 문제를 내서 확인하고, 빠진 건 채워요. 설정 모순 검사도 여기 있어요')),
