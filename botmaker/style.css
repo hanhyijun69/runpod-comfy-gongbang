@@ -169,6 +169,7 @@ main.home { padding: 14px; max-width: 760px; margin: 0 auto; }
 
 .gbpill { pointer-events: none; position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); z-index: 25; background: #fff; border: 1px solid var(--line2); border-radius: 999px; padding: 5px 12px; font-size: 13px; box-shadow: 0 4px 14px #0001; }
 label.chk { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 999px; font-size: 13px; }
+label.chk:has(small) { border-radius: 10px; padding: 6px 10px; } /* 설명 줄이 붙은 긴 체크 항목은 알약 모양이면 타원처럼 찌그러져요 */
 
 /* 💡 보드 */
 .bplane { position: absolute; left: 0; top: 0; width: 4000px; height: 4000px; transform-origin: 0 0; }
@@ -1373,3 +1374,7 @@ body:has(.sheet-bg) #toast.has-act { top: auto; bottom: calc(60px + env(safe-are
   .pp-acts { flex-wrap: wrap !important; }
   .pp-acts .btn { flex: 1 1 0 !important; white-space: nowrap; }
 }
+/* 📖 넓게 읽기: 위로 올려 읽는 동안 아래 칸 접기 */
+.pp-col.reading .pp-chapnav { display: none; }
+.pp-col.reading .pp-foot .pp-foot-in { display: none; }
+.pp-col.reading .pp-foot { padding-top: 4px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
