@@ -4573,7 +4573,7 @@ function readCss(r, dialog) {
 .pr-in *{color:inherit !important}
 .pr-letter{background:#f1e6cf;font-family:'Nanum Myeongjo','Batang',serif;line-height:1.85;box-shadow:inset 0 0 0 1px #d8c8a3}
 .pr-doc{background:#f4f4f2;border:1px solid #c8c8c0;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:.92em;line-height:1.75;word-break:keep-all}
-.pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Nanum Pen Script','Gaegu',cursive;font-size:1.05em}
+.pr-note{background:#f6eaa6;background-image:repeating-linear-gradient(transparent 0 1.7em,#d9c96e55 1.7em calc(1.7em + 1px));line-height:1.7em;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.2em;font-weight:700}
 .pr-news{background:#e9e6dd;font-family:'Nanum Myeongjo','Batang',serif;border-top:3px double #333}
 .pr-hd{font-weight:800;font-size:1.15em;line-height:1.35;margin-bottom:.4em;padding-bottom:.35em;border-bottom:1px solid #8a867a}
 .pr-sms{background:#0f1118;padding:10px;color:#eee !important}
@@ -4599,13 +4599,13 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 - 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘.
 - 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
 const PROP_KINDS = [
-  ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
-  ['news', '📰', '기사', /^(기사|신문|호외)$/], ['note', '📓', '수첩', /^(수첩|메모|일기|노트|기록)$/], ['doc', '📄', '서류', /^(서류|문서|계약서)$/],
-  ['gm', '📄', '공문', /^(공문|공고|통지서|통보|지침|명령서)$/], ['rp', '📑', '보고서', /^(보고서|조사서|리포트|보고)$/],
+  ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서|이메일|메일|전자우편)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
+  ['news', '📰', '기사', /^(기사|신문|호외)$/], ['note', '📓', '수첩', /^(수첩|메모|일기|노트|기록)$/], ['doc', '📄', '서류', /^(서류|문서|계약서|진단서|소견서|처방전|영수증|증명서|허가증|신청서|확인서|각서|서약서|위임장|합의서|명세서|청구서)$/],
+  ['gm', '📄', '공문', /^(공문|공고|통지서|통보|지침|명령서|공지|안내문|고지|공시)$/], ['rp', '📑', '보고서', /^(보고서|조사서|리포트|보고)$/],
   ['scrap', '🗒️', '쪽지', /^(쪽지)$/], ['alert', '🚨', '재난문자', /^(재난문자|긴급문자|재난|긴급재난문자|속보문자)$/],
 ];
 const propKind = (w) => PROP_KINDS.find((k) => k[3].test(w));
-const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '문자', '메시지', '메세지', '카톡', '톡', 'DM', '디엠', '기사', '신문', '호외', '수첩', '메모', '일기', '노트', '기록', '서류', '문서', '계약서', '공문', '공고', '통지서', '통보', '지침', '명령서', '보고서', '조사서', '리포트', '보고', '쪽지', '재난문자', '긴급문자', '긴급재난문자', '속보문자', '재난'].join('|') + ')\\s*\\]\\s*');
+const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '이메일', '메일', '전자우편', '문자', '메시지', '메세지', '카톡', '톡', 'DM', '디엠', '기사', '신문', '호외', '수첩', '메모', '일기', '노트', '기록', '서류', '문서', '계약서', '진단서', '소견서', '처방전', '영수증', '증명서', '허가증', '신청서', '확인서', '각서', '서약서', '위임장', '합의서', '명세서', '청구서', '공문', '공고', '통지서', '통보', '지침', '명령서', '공지', '안내문', '고지', '공시', '보고서', '조사서', '리포트', '보고', '쪽지', '재난문자', '긴급문자', '긴급재난문자', '속보문자', '재난'].join('|') + ')\\s*\\]\\s*');
 
 // 📄 종이 모양 소품 (공문·보고서·쪽지·기사·재난문자): 글자는 AI가 쓴 그대로, 관인·결재란·도장 같은 장식만 붙여요
 const PAPER_CSS = `
@@ -4643,7 +4643,8 @@ const PAPER_CSS = `
 .pp-dc{position:relative;background:#fcfcf9;border:1px solid #cfcfc6;padding:16px 14px 14px;font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;box-shadow:0 6px 18px #0008;overflow:hidden;color:#1c1c1c}
 .dc-top{display:flex;justify-content:space-between;gap:8px;font-size:.78em;color:#555 !important;margin-bottom:8px}
 .dc-ti{text-align:center;font-weight:800;font-size:1.45em;letter-spacing:.14em;line-height:1.35;padding:8px 0 10px;margin-bottom:10px;border-top:3px double #1c1c1c;border-bottom:3px double #1c1c1c;word-break:keep-all}
-.dc-stamp{position:absolute;top:34px;right:8px;transform:rotate(-12deg);border:3px solid #b3262e;color:#b3262e !important;font-weight:800;font-size:1.1em;padding:1px 8px;letter-spacing:.15em;border-radius:3px;opacity:.82;mix-blend-mode:multiply}
+.dc-ti-sm{font-size:.95em;letter-spacing:.12em;padding:4px 0 6px;border-top:1px solid #1c1c1c;border-bottom:1px solid #1c1c1c}
+.dc-stamp{position:absolute;bottom:16px;right:10px;transform:rotate(-12deg);border:3px solid #b3262e;color:#b3262e !important;font-weight:800;font-size:1.1em;padding:1px 8px;letter-spacing:.15em;border-radius:3px;opacity:.82;mix-blend-mode:multiply}
 .dc-kv{display:grid;grid-template-columns:5.2em 1fr;border-top:1px solid #999;border-left:1px solid #999;font-size:.95em;margin:6px 0 10px}
 .dc-kv>*{padding:6px 8px;border-right:1px solid #999;border-bottom:1px solid #999;line-height:1.55}.dc-kv b{background:#efefe8;font-weight:800;text-align:center;font-size:.92em}
 .dc-bd{font-size:.96em;line-height:1.75}.dc-ok{text-align:center;margin:14px 0 4px;font-size:.92em}
@@ -4659,7 +4660,7 @@ const PAPER_CSS = `
 .rp-bd{padding:12px 14px 14px;font-size:.96em}.rp-bd h4{margin:0 0 6px;font-size:1.15em;line-height:1.35}
 .rp-kv{display:grid;grid-template-columns:5em 1fr;gap:2px 8px;font-size:.88em;background:#ebebe5;padding:7px 9px;border-radius:5px;margin-bottom:6px}.rp-kv b{color:#555 !important}
 .pp-scrapw{padding:6px 6px 4px}
-.pp-scrap{position:relative;padding:18px 18px 22px;background:radial-gradient(ellipse at 20% 15%,#fff7 0,#fff0 40%),linear-gradient(115deg,#e9ddc0 0,#f4ecd4 22%,#dccfae 24%,#f2e8cc 48%,#e2d5b4 51%,#f5edd6 75%,#d8caa8 78%,#efe4c6 100%);color:#2b241a;font-family:'Nanum Pen Script','Gaegu',cursive;font-size:1.8em;line-height:1.35;transform:rotate(-1.4deg);clip-path:polygon(0 2%,6% 0,14% 1.5%,25% 0,38% 1%,52% 0,66% 1.5%,79% 0,92% 1%,100% 2%,99% 25%,100% 48%,98.5% 72%,100% 97%,88% 100%,72% 98.5%,55% 100%,38% 98.5%,20% 100%,7% 98.5%,0 100%,1% 70%,0 45%,1.2% 22%);filter:drop-shadow(0 5px 7px #000a)}
+.pp-scrap{position:relative;padding:18px 18px 22px;background:radial-gradient(ellipse at 20% 15%,#fff7 0,#fff0 40%),linear-gradient(115deg,#e9ddc0 0,#f4ecd4 22%,#dccfae 24%,#f2e8cc 48%,#e2d5b4 51%,#f5edd6 75%,#d8caa8 78%,#efe4c6 100%);color:#2b241a;font-family:'Gaegu','Nanum Pen Script','Noto Sans KR','Malgun Gothic',sans-serif;font-size:1.4em;font-weight:700;line-height:1.5;word-break:keep-all;transform:rotate(-1.4deg);clip-path:polygon(0 2%,6% 0,14% 1.5%,25% 0,38% 1%,52% 0,66% 1.5%,79% 0,92% 1%,100% 2%,99% 25%,100% 48%,98.5% 72%,100% 97%,88% 100%,72% 98.5%,55% 100%,38% 98.5%,20% 100%,7% 98.5%,0 100%,1% 70%,0 45%,1.2% 22%);filter:drop-shadow(0 5px 7px #000a)}
 .pp-scrap s{text-decoration-thickness:2px}.sc-sm{display:block;font-size:.7em;color:#7a6d55 !important;margin-top:8px;text-align:right}
 .sc-stain{position:absolute;left:14px;bottom:10px;width:44px;height:44px;border-radius:50%;border:3px solid #8a4a2a33;box-shadow:inset 0 0 8px #8a4a2a22}
 .pp-nw{background:#ebe7dc;font-family:'Nanum Myeongjo','Batang',serif;border-top:4px double #222;padding:10px 14px 14px;box-shadow:0 6px 18px #0008;color:#1d1a14}
@@ -4769,13 +4770,15 @@ function paperDoc(rows) {
     else if (!/^\d+[.)]/.test(l) && !isRow(l) && (m = l.match(/^([^:：|\d][^:：|]{0,7})\s*[:：]\s*(.*)$/))) kv.push([m[1].trim(), m[2]]);
     else body.push(l);
   }
+  // 제목: 줄이 없으면: 첫 줄이 짧은 이름(예: '조건')이면 그걸 제목으로, 아니면 큰 제목 대신 작은 '추가 기재' 줄
+  if (!title && body.length && body[0] === L[0] && body[0].length <= 24 && !/[.。!?]$/.test(body[0])) title = body.shift();
   const needSign = hadSign || /동의서|계약서|서약서|확약|각서|신청서|승낙|위임장|합의서/.test(title);
   if (needSign && !signs.length) signs.push(['서명', '']);
   if (!stamp && /대외비|기밀|비밀|극비/.test(L.join(' '))) stamp = /극비/.test(L.join(' ')) ? '극비' : /기밀|비밀/.test(L.join(' ')) ? '비밀' : '대외비';
   const el = h('div', { class: 'pp pp-dc' },
     (org || no) && h('div', { class: 'dc-top' }, h('span', {}, org), h('span', {}, no && '문서번호 ' + no)),
     stamp && h('div', { class: 'dc-stamp' }, stamp),
-    h('div', { class: 'dc-ti' }, inl(title || '서류')),
+    h('div', { class: 'dc-ti' + (title ? '' : ' dc-ti-sm') }, inl(title || '추가 기재')),
     kv.length > 0 && h('div', { class: 'dc-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, inl(v))])),
     body.length > 0 && h('div', { class: 'dc-bd' }, ppBody(body)),
     needSign && h('div', { class: 'dc-ok' }, '위와 같이 확인합니다.'),
@@ -4801,7 +4804,14 @@ function paperRp(rows) {
     h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length > 0 && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
   return { el, title: title || L[0] || '', badge: grade };
 }
+// ✍️ 손글씨 글꼴(Gaegu·나눔손글씨 펜): 앱에 글꼴이 안 들어 있어서, 쪽지·수첩이 나올 때 한 번만 받아 와요 (못 받으면 고딕체로 읽기 좋게 나와요). 글꼴은 화면 안쪽(shadow)이 아니라 문서 머리에 걸어야 해요
+let handFontOn = false;
+function ensureHandFont() {
+  if (handFontOn || typeof document === 'undefined') return; handFontOn = true;
+  try { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Nanum+Pen+Script&display=swap'; document.head.append(l); } catch {}
+}
 function paperScrap(rows) {
+  ensureHandFont();
   const L = rows.map(ptxt).filter(Boolean);
   const sg = L.length > 1 && /^[—–-]{1,2}\s*\S/.test(L[L.length - 1]) ? L.pop() : '';
   const el = h('div', { class: 'pp-scrapw' }, h('div', { class: 'pp pp-scrap' }, h('div', {}, L.map((l, i) => [i ? h('br') : '', inl(l)])), sg && h('span', { class: 'sc-sm' }, sg), h('i', { class: 'sc-stain' })));
@@ -4843,6 +4853,7 @@ function paperBig(kind, rows, title) {
 }
 function propCard(kind, rows, user) {
   const [key, ico, label] = kind;
+  if (key === 'note') ensureHandFont();
   const paper = PAPER_KINDS.has(key) ? PAPER_FN[key](rows) : null;
   const inner = paper ? h('div', { class: 'pr-paper' }, paper.el, h('div', { class: 'pr-act' },
     h('button', { class: 'pr-btn', onclick: (e) => { e.stopPropagation(); paperBig(key, rows, paper.title); } }, '🔍 크게 보기'),
@@ -4969,11 +4980,25 @@ const DH_CSS = `
 .dh-d{font-size:.78em;color:#8d8aa5;flex:none}`;
 const dhEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const dhHue = (n) => { let x = 0; for (const c of n) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+// 의뢰서·심사표·통지서도 서류와 같은 종이 양식으로 (옛 회색 상자 모양 대신)
+const DH_PAPER = { req: ['의뢰서', ''], exam: ['심사표', ''], death: ['사망 통지서', '사망 확인'], miss: ['실종 통지서', '접수 완료'], notice: ['통지서', '접수 완료'] };
 function dhCard(kind, rows, user, date) {
   const [key, ico, label] = kind;
-  const inner = h('div', { class: 'dh-in dh-' + key });
   const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
-  if (key === 'chat') {
+  let paperDoc2 = null;
+  if (DH_PAPER[key]) {
+    const [ti, st] = DH_PAPER[key];
+    const pr = rows.slice();
+    if (!pr.some((x) => /^\s*(?:제목|문서명|서식)\s*[:：]/.test(plain(x)))) pr.unshift('제목: ' + ti);
+    if (st && !pr.some((x) => /^\s*(?:보안|도장)\s*[:：]/.test(plain(x)))) pr.push('도장: ' + st);
+    paperDoc2 = { rows: pr, paper: paperDoc(pr) };
+  }
+  const inner = paperDoc2
+    ? h('div', { class: 'pr-paper' }, paperDoc2.paper.el, h('div', { class: 'pr-act' },
+      h('button', { class: 'pr-btn', onclick: (e) => { e.stopPropagation(); paperBig('doc', paperDoc2.rows, paperDoc2.paper.title); } }, '🔍 크게 보기'),
+      h('button', { class: 'pr-btn', onclick: async (e) => { e.stopPropagation(); const b = e.currentTarget; if (!PROP_HOOK.keep) return toast('이 화면에서는 보관할 수 없어요'); const r = await PROP_HOOK.keep({ kind: 'doc', title: paperDoc2.paper.title, rows: paperDoc2.rows.map(ptxt) }); b.textContent = r === 'dup' ? '📌 이미 보관함' : '📌 보관했어요'; b.disabled = true; } }, '📌 보관')))
+    : h('div', { class: 'dh-in dh-' + key });
+  if (paperDoc2) { /* 종이 양식으로 만듦 */ } else if (key === 'chat') {
     const mine = (n) => !!n && (n === '나' || n === user);
     const parse = (x) => { const m = plain(x).match(/^([^:：]{1,12}?)\s*[:：]\s*([\s\S]+)$/); return m ? [m[1].trim(), m[2]] : null; };
     let title = '단톡방'; const body = rows.slice();
@@ -5081,7 +5106,7 @@ function dhSheet(msgs, user) {
     box.replaceChildren(...(sel.length ? sel.map((x) => dhCard(x.kind, x.rows, user, x.date)) : [h('p', { class: 'hint' }, list.length ? '이 종류는 아직 없어요.' : '아직 모인 문서가 없어요. 이야기에 의뢰서·심사표·통지서·단톡방이 나오면 여기에 쌓여요.')]));
   };
   draw();
-  sheet('🗄 문서함', h('style', {}, DH_CSS), h('p', { class: 'hint' }, '이야기에 나온 공문과 단톡방을 모아 봐요. 눌러서 펼쳐요.'), tabs, box);
+  sheet('🗄 문서함', h('style', {}, DH_CSS + PAPER_CSS), h('p', { class: 'hint' }, '이야기에 나온 공문과 단톡방을 모아 봐요. 눌러서 펼쳐요.'), tabs, box);
 }
 
 // 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
