@@ -4487,7 +4487,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1, stFocus: 1 };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, fxDocs: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1, stFocus: 1 };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], stSpeed: ['느리게', '보통', '빠르게'], stLen: ['짧게', '보통', '길게'], stDesc: ['적게', '보통', '많게'], stEvent: ['잔잔하게', '보통', '자주'], stTalk: ['적게', '보통', '많게'], stFocus: ['한 줄기', '보통', '여러 곳'],
 };
@@ -4626,8 +4626,184 @@ function propify(body, r, user) {
     }
   }
 }
+// 🗄 문서함·💬 단톡방 (소품 카드와 따로: 의뢰서·심사표·통지서·단톡방 표식을 찾아 카드로 보여 주고, 서랍에 모아요. 클래스는 dh-/gc- 로 시작)
+const DH_KINDS = [
+  ['req', '📋', '의뢰서', ['의뢰서', '의뢰']], ['exam', '📊', '심사표', ['심사표', '등급심사표', '심사서']],
+  ['death', '🕯', '사망 통지서', ['사망통지서', '사망통지', '부고']], ['miss', '⚠️', '실종 통지서', ['실종통지서', '실종통지']],
+  ['notice', '📨', '통지서', ['통지서', '통지']],
+  ['cert', '🪪', '헌터 인증서', ['인증서', '사원증', '헌터증']], ['map', '📍', '현장 지도', ['현장지도', '지도']], ['hud', '⚔️', '전투 상황판', ['상황판', '전투판', 'HUD']],
+  ['board', '📌', '의뢰 게시판', ['게시판', '의뢰게시판', '의뢰목록']], ['price', '💹', '결정 시세표', ['시세표', '시세판', '시세']], ['chat', '💬', '단톡방', ['단톡방', '단톡', '채팅방', '그룹챗']],
+];
+const DH_WORDS = DH_KINDS.flatMap((k) => k[3]).sort((a, c) => c.length - a.length);
+const DH_OPEN = new RegExp('^\\s*\\[\\s*(' + DH_WORDS.join('|') + ')\\s*\\]\\s*');
+const dhKind = (w) => DH_KINDS.find((k) => k[3].includes(w));
+const DH_RULE = `[화면 소품 표식 — 의뢰서·심사표·통지서·단톡방·인증서·지도·전투 상황판·게시판·시세표가 이야기에 나올 때만]
+그 글을 본문과 별도 문단으로, 맨 앞에 표식을 붙여 써: [의뢰서] [심사표] [사망통지서] [실종통지서] [통지서] [단톡방] [인증서] [현장지도] [상황판] [게시판] [시세표]. 줄마다 "항목: 값"으로 쓰고(여러 문단이면 끝에 [/끝]), 따옴표는 붙이지 마.
+예) [의뢰서] 등급: E\\n내용: 하수구 정찰\\n보수: 80만\\n기한: D+5
+예) [심사표] 대상: 한도윤\\n현재 등급: B\\n심사 결과: A 승급
+예) [실종통지서] 성명: 윤소리\\n마지막 확인: 북구 제3게이트 인근\\n담당: 협회 수색2팀
+예) [단톡방] 수색2팀 단톡방\\n서현: 어디야?\\n한도윤: 5분 안에 간다\\n나: 알겠어
+- 예) [인증서] 이름: 한도윤\n등급: A\n소속: 협회 수색2팀\n능력: 마나 육체 강화\n번호: 24-0391
+예) [현장지도] 제3게이트: 게이트 발생\n협회 지부: 집결지\n대피소: 북쪽 체육관
+예) [상황판] 한도윤: HP 62 마나 34\n적1: HP 80\n적2: HP 40  (적은 이름에 '적'/몬스터 이름, 숫자는 %)
+예) [게시판] E | 하수구 정찰 | 80만\nC | 균열 봉쇄 지원 | 450만
+예) [시세표] E급 잔결정 | 12만 | +3.2%\nC급 마나핵 | 340만 | -1.1%
+- [단톡방]은 첫 줄에 방 이름, 이어서 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
+- 소품이 안 나오는 장면에는 쓰지 마. 같은 글을 본문에 풀어서 또 쓰지 마(중복 금지).`;
+const DH_CSS = `
+.dh-card{margin:14px 0;border-radius:12px;border:1px solid #4a4470;background:#1d1d27;overflow:hidden;line-height:1.5}
+.dh-card>summary{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;list-style:none;font-size:.9em;color:#d9d4f5}
+.dh-card>summary::-webkit-details-marker{display:none} .dh-card .dh-ic{font-size:1.25em} .dh-card .dh-t{font-weight:700;flex:none} .dh-card .dh-s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8d8aa5;font-size:.9em} .dh-card .dh-go{flex:none;margin-left:auto;font-size:.8em;color:#b9adff;padding:1px 9px;border:1px solid #4a4470;border-radius:999px}
+.dh-card[open] .dh-go{font-size:0}.dh-card[open] .dh-go::after{content:'접기';font-size:11px}
+.dh-card[open]>.dh-in{animation:dhOpen .35s ease-out}
+@keyframes dhOpen{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.dh-card[open]>.dh-in{animation:none}}
+.dh-in{margin:0 10px 10px;padding:14px 16px;border-radius:6px;font-size:.95em;color:#2b241a !important;background:#f4f4f2;border:1px solid #c8c8c0;font-family:ui-monospace,Menlo,Consolas,monospace;position:relative}
+.dh-in *{color:inherit !important}
+.dh-in h5{margin:0 0 8px;padding-bottom:6px;text-align:center;font-size:1.05em;letter-spacing:.3em;border-bottom:2px solid #333}
+.dh-in .dh-r{margin:.2em 0;font-size:.88em;word-break:keep-all;overflow-wrap:anywhere}.dh-in .dh-r b{font-weight:800}
+.dh-in .dh-stamp{display:inline-block;margin-top:10px;border:2px solid #c0392b;padding:0 9px;font-weight:800;transform:rotate(-6deg);border-radius:4px;color:#c0392b !important}
+.dh-in.dh-death{background:#ecebea;border-color:#555}.dh-in.dh-death .dh-stamp{border-color:#222;color:#222 !important}
+.dh-in.dh-req{background:#f1e6cf;border-color:#d8c8a3}
+.dh-in.dh-chat{padding:10px;background:#b2c7da;border-color:#8fa6ba;font-family:inherit}
+.gc-t{text-align:center;font-weight:700;font-size:.82em;color:#fff !important;background:#0004;border-radius:99px;padding:2px 0;margin-bottom:8px}
+.gc-m{display:flex;gap:6px;margin:6px 0;align-items:flex-start}.gc-av{width:34px;height:34px;border-radius:13px;flex:none;display:grid;place-items:center;font-size:.8em;color:#fff !important;font-weight:700}
+.gc-nm{font-size:.72em}.gc-b{background:#fff;border-radius:2px 12px 12px 12px;padding:5px 10px;font-size:.9em;max-width:230px;color:#111 !important}
+.gc-m.me{justify-content:flex-end}.gc-m.me .gc-b{background:#fee500;border-radius:12px 2px 12px 12px}
+
+.dh-in.dh-cert{background:linear-gradient(135deg,#1f2a44,#2e1f44);border-color:#6a5aa8;color:#e6e6f2 !important;font-family:inherit;display:flex;gap:12px}
+.dh-in.dh-cert *{color:inherit !important}.dh-cert .ci-ph{width:64px;height:84px;background:#554;border-radius:6px;flex:none;display:grid;place-items:center;font-size:1.8em}.dh-cert .ci-k{font-size:.68em;letter-spacing:.15em;color:#b9adff !important}.dh-cert .ci-rk{font-size:1.4em;font-weight:900;color:#ffd76a !important}.dh-cert .ci-n{font-weight:800}.dh-cert .ci-r{font-size:.78em;opacity:.9}
+.dh-in.dh-map{padding:0;height:190px;background:#1c2a24 repeating-linear-gradient(45deg,#ffffff08 0 8px,transparent 8px 16px);border-color:#3a5a48;overflow:hidden;font-family:inherit}
+.gm-pin{position:absolute;font-size:.7em;transform:translate(-50%,-100%);text-align:center;color:#fff !important}.gm-pin:before{content:'📍';display:block;font-size:1.8em;line-height:1}.gm-pin.g:before{content:'🌀'}.gm-pin span{background:#000a;padding:1px 6px;border-radius:5px;color:#fff !important}.gm-rg{position:absolute;width:90px;height:90px;margin:-45px;border:2px dashed #ff5a7a88;border-radius:50%;background:#ff5a7a18}
+.dh-in.dh-hud{background:#101018;border-color:#7a3a4a;color:#e6e6f2 !important;font-family:inherit}.dh-in.dh-hud *{color:inherit !important}
+.gh-r{margin:4px 0 8px}.gh-h{display:flex;justify-content:space-between;font-size:.8em}.gh-bar{height:9px;border-radius:5px;background:#2a2a38;overflow:hidden;margin:2px 0}.gh-bar i{display:block;height:100%}
+.dh-in.dh-board{background:#3b2f22;border-color:#6b4f33;display:grid;grid-template-columns:1fr 1fr;gap:10px;font-family:inherit}
+.gb-n{background:#f1e6cf;color:#2b241a !important;padding:8px;border-radius:2px;font-size:.8em;box-shadow:2px 3px 0 #0005;position:relative}.gb-n b{display:block;font-size:1.15em;padding-right:18px}.gb-n.l{transform:rotate(-1.5deg)}.gb-n.r{transform:rotate(1.5deg)}.gb-g{position:absolute;top:-6px;right:6px;background:#c0392b;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;font-weight:800;font-size:.85em;color:#fff !important}
+.dh-in.dh-price{background:#0d1117;border-color:#2a6a4a;padding:0;overflow:hidden;font-family:inherit;color:#e6e6f2 !important}.dh-in.dh-price *{color:inherit !important}
+.gp-r{display:grid;grid-template-columns:1.3fr 1fr .8fr;padding:6px 10px;border-top:1px solid #1d2a24;font-size:.85em}.gp-r.hd{background:#13201a;border-top:0;color:#7fd !important}.gp-r .up{color:#ff5a6a !important}.gp-r .dn{color:#5a9aff !important}
+.dh-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.dh-tabs button{padding:4px 11px;border-radius:999px;border:1px solid #4a4470;background:transparent;font-size:.85em;color:inherit}.dh-tabs button.on{background:#b9adff;color:#17171d;font-weight:700}
+.dh-d{font-size:.78em;color:#8d8aa5;flex:none}`;
+const dhEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const dhHue = (n) => { let x = 0; for (const c of n) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+function dhCard(kind, rows, user, date) {
+  const [key, ico, label] = kind;
+  const inner = h('div', { class: 'dh-in dh-' + key });
+  const plain = (x) => x.replace(/<[^>]+>/g, '').trim();
+  if (key === 'chat') {
+    const mine = (n) => !!n && (n === '나' || n === user);
+    const parse = (x) => { const m = plain(x).match(/^([^:：]{1,12}?)\s*[:：]\s*([\s\S]+)$/); return m ? [m[1].trim(), m[2]] : null; };
+    let title = '단톡방'; const body = rows.slice();
+    if (body.length && !parse(body[0])) title = plain(body.shift());
+    const names = new Set(); body.forEach((x) => { const p = parse(x); if (p) names.add(mine(p[0]) ? '나' : p[0]); });
+    inner.append(h('div', { class: 'gc-t' }, `${title} (${Math.max(names.size, 2)})`));
+    for (const x of body) {
+      const p = parse(x); const me = p && mine(p[0]);
+      const bb = h('div', { class: 'gc-b' }); bb.innerHTML = p ? p[1] : x;
+      if (me) inner.append(h('div', { class: 'gc-m me' }, bb));
+      else inner.append(h('div', { class: 'gc-m' }, h('div', { class: 'gc-av', style: { background: `hsl(${dhHue(p ? p[0] : '?')},45%,55%)` } }, p ? [...p[0]][0] : '?'), h('div', {}, p && h('div', { class: 'gc-nm' }, p[0]), bb)));
+    }
+  } else if (key === 'cert') {
+    const f = {}; rows.forEach((x) => { const m = plain(x).match(/^([^:：]{1,10}?)\s*[:：]\s*([\s\S]+)$/); if (m) f[m[1].trim()] = m[2]; });
+    const nm = f['이름'] || f['성명'] || '';
+    const side = h('div', {}, h('div', { class: 'ci-k' }, 'HUNTER LICENSE'), f['등급'] && h('div', { class: 'ci-rk' }, f['등급'].replace(/급?$/, '') + '급'), h('div', { class: 'ci-n' }, nm));
+    for (const [k, v] of Object.entries(f)) if (!['이름', '성명', '등급'].includes(k)) side.append(h('div', { class: 'ci-r' }, `${k}: ${plain(v)}`));
+    inner.append(h('div', { class: 'ci-ph' }, nm ? [...nm][0] : '🧑'), side);
+  } else if (key === 'map') {
+    const pts = rows.map((x) => { const m = plain(x).match(/^([^:：]{1,14}?)\s*[:：]\s*([\s\S]*)$/); return m ? [m[1].trim(), m[2]] : [plain(x), '']; });
+    pts.forEach(([n, d], i) => {
+      const hh = dhHue(n + i); const left = 14 + (hh * 7) % 72, top = 30 + (hh * 13) % 55;
+      const gate = /게이트|균열|발생/.test(n + d);
+      if (gate) inner.append(h('div', { class: 'gm-rg', style: { left: left + '%', top: (top - 12) + '%' } }));
+      inner.append(h('div', { class: 'gm-pin' + (gate ? ' g' : ''), style: { left: left + '%', top: top + '%' } }, h('span', {}, n + (d && !gate ? ` · ${plain(d).slice(0, 8)}` : ''))));
+    });
+  } else if (key === 'hud') {
+    for (const x of rows) {
+      const t = plain(x); const m = t.match(/^([^:：]{1,12}?)\s*[:：]\s*([\s\S]*)$/); const nm = m ? m[1] : t, rest = m ? m[2] : '';
+      const foe = /^적|몬스터|괴물/.test(nm);
+      const r = h('div', { class: 'gh-r' }, h('div', { class: 'gh-h' }, h('b', {}, (foe ? '👾 ' : '') + nm)));
+      const vals = [...rest.matchAll(/(HP|체력|마나|MP|기력)\s*[:=]?\s*(\d{1,3})/gi)];
+      for (const v of vals) { const mp = /마나|MP|기력/i.test(v[1]); const n = Math.min(100, +v[2]); r.firstChild.append(h('span', {}, `${mp ? '마나' : 'HP'} ${n}%`)); r.append(h('div', { class: 'gh-bar' }, h('i', { style: { width: n + '%', background: mp ? '#59f' : (foe ? '#e5a' : '#e55') } }))); }
+      const extra = rest.replace(/(HP|체력|마나|MP|기력)\s*[:=]?\s*\d{1,3}%?/gi, '').trim(); if (extra) r.append(h('div', { class: 'gh-h' }, h('span', {}, extra)));
+      inner.append(r);
+    }
+  } else if (key === 'board') {
+    rows.forEach((x, i) => { const c = plain(x).split('|').map((y) => y.trim()); const n = h('div', { class: 'gb-n ' + (i % 2 ? 'r' : 'l') }, c.length > 1 && h('span', { class: 'gb-g' }, c[0].replace(/급$/, '')), h('b', {}, c.length > 1 ? c[1] : c[0]), c.slice(2).join(' · ')); inner.append(n); });
+  } else if (key === 'price') {
+    inner.append(h('div', { class: 'gp-r hd' }, h('span', {}, '결정'), h('span', {}, '시세'), h('span', {}, '등락')));
+    for (const x of rows) { const c = plain(x).split('|').map((y) => y.trim()); const ch = c[2] || ''; const cls = /^[+▲↑]|^\d/.test(ch) && !/^[-▼↓]/.test(ch) ? 'up' : /^[-▼↓]/.test(ch) ? 'dn' : ''; inner.append(h('div', { class: 'gp-r' }, h('span', {}, c[0]), h('span', {}, c[1] || ''), h('span', { class: cls }, ch ? (/[▲▼]/.test(ch) ? ch : (cls === 'dn' ? '▼' + ch.replace(/^[-▼↓]/, '') : '▲' + ch.replace(/^[+▲↑]/, ''))) : ''))); }
+  } else {
+    inner.append(h('h5', {}, label));
+    for (const x of rows) {
+      const m = plain(x).match(/^([^:：]{1,10}?)\s*[:：]\s*([\s\S]+)$/);
+      const r = h('div', { class: 'dh-r' });
+      if (m) { r.append(h('b', {}, m[1] + ': ')); const s = h('span', {}); s.innerHTML = x.replace(/^(<[^>]+>)*[^:：<]{1,10}[:：]\s*/, ''); r.append(s); } else r.innerHTML = x;
+      inner.append(r);
+    }
+    if (key === 'death') inner.append(h('span', { class: 'dh-stamp' }, '사망 확인'));
+    else if (key === 'miss' || key === 'notice') inner.append(h('span', { class: 'dh-stamp' }, '접수 완료'));
+  }
+  const first = plain(rows.find((x) => plain(x)) || '').replace(/^[^:：]{1,10}[:：]\s*/, '').slice(0, 24);
+  return h('details', { class: 'dh-card dh-card-' + key }, h('summary', {}, h('span', { class: 'dh-ic' }, ico), h('span', { class: 'dh-t' }, key === 'chat' ? label : label), first && h('span', { class: 'dh-s' }, first + '…'), date && h('span', { class: 'dh-d' }, date), h('span', { class: 'dh-go' }, '펼치기')), inner);
+}
+// 답 글(DOM) 안의 표식 문단을 카드로 바꿔요
+function dossify(body, user) {
+  const wrap = buzzWrapOf(body);
+  const ps = [...body.querySelectorAll(':scope > p, :scope > div > p')];
+  for (let i = 0; i < ps.length; i++) {
+    const pEl = ps[i];
+    if (!body.contains(pEl) || (wrap && wrap.contains(pEl)) || pEl.closest('blockquote') || pEl.closest('details')) continue;
+    const html = pEl.innerHTML.trim(); const mk = html.match(DH_OPEN); if (!mk) continue;
+    let rest = html.slice(mk[0].length);
+    if (!/\[\s*\/\s*끝\s*\]/.test(rest)) {
+      const nxt = []; let closed = false;
+      for (let j = i + 1; j < ps.length && j <= i + 8; j++) { const q = ps[j]; if (DH_OPEN.test(q.innerHTML) || PROP_OPEN.test(q.innerHTML)) break; nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.innerHTML)) { closed = true; break; } }
+      if (closed) { rest += '<br>' + nxt.map((q) => q.innerHTML).join('<br>'); nxt.forEach((q) => q.remove()); }
+    }
+    rest = rest.replace(/\[\s*\/\s*끝\s*\]/g, '');
+    const rows = rest.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
+    const kind = dhKind(mk[1]); if (!kind || !rows.length) continue;
+    pEl.replaceWith(dhCard(kind, rows, user));
+  }
+}
+// 이야기 전체(원문)에서 문서를 모아요 → 문서함
+function dhScan(msgs) {
+  const out = [];
+  msgs.forEach((m, idx) => {
+    if (!m || m.role === 'user') return;
+    const text = String(m.data || '').replace(BUZZ_RE, ' ');
+    const paras = text.split(/\n{2,}/); let date = '';
+    for (let i = 0; i < paras.length; i++) {
+      const dm = paras[i].match(/\[시기\s*[:：]\s*([^\]]{1,30})\]/); if (dm) date = dm[1].trim();
+      const mk = paras[i].match(DH_OPEN); if (!mk) continue;
+      let rest = paras[i].slice(mk[0].length);
+      if (!/\[\s*\/\s*끝\s*\]/.test(rest)) {
+        const nxt = []; let closed = false;
+        for (let j = i + 1; j < paras.length && j <= i + 8; j++) { if (DH_OPEN.test(paras[j]) || PROP_OPEN.test(paras[j])) break; nxt.push(paras[j]); if (/\[\s*\/\s*끝\s*\]/.test(paras[j])) { closed = true; break; } }
+        if (closed) { rest += '\n' + nxt.join('\n'); i += nxt.length; }
+      }
+      const rows = rest.replace(/\[\s*\/\s*끝\s*\]/g, '').split(/\n/).map((x) => x.trim()).filter(Boolean).map(dhEsc);
+      const kind = dhKind(mk[1]); if (kind && rows.length) out.push({ kind, rows, date, idx });
+    }
+  });
+  return out;
+}
+function dhSheet(msgs, user) {
+  const list = dhScan(msgs).reverse();
+  const GROUPS = [['전체', null], ['의뢰서', ['req']], ['심사표', ['exam']], ['통지서', ['death', 'miss', 'notice']], ['단톡방', ['chat']], ['기타', ['cert', 'map', 'hud', 'board', 'price']]];
+  let cur = 0;
+  const box = h('div', {}); const tabs = h('div', { class: 'dh-tabs' });
+  const draw = () => {
+    tabs.replaceChildren(...GROUPS.map((g, i) => { const n = list.filter((x) => !g[1] || g[1].includes(x.kind[0])).length; return h('button', { class: i === cur ? 'on' : '', onclick: () => { cur = i; draw(); } }, `${g[0]} ${n}`); }));
+    const sel = list.filter((x) => !GROUPS[cur][1] || GROUPS[cur][1].includes(x.kind[0]));
+    box.replaceChildren(...(sel.length ? sel.map((x) => dhCard(x.kind, x.rows, user, x.date)) : [h('p', { class: 'hint' }, list.length ? '이 종류는 아직 없어요.' : '아직 모인 문서가 없어요. 이야기에 의뢰서·심사표·통지서·단톡방이 나오면 여기에 쌓여요.')]));
+  };
+  draw();
+  sheet('🗄 문서함', h('style', {}, DH_CSS), h('p', { class: 'hint' }, '이야기에 나온 공문과 단톡방을 모아 봐요. 눌러서 펼쳐요.'), tabs, box);
+}
+
 // 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
 function readify(body, r, b, names = []) {
+  if (r.fxDocs !== false) { try { dossify(body, state.settings.persona || '나'); } catch (e) { console.warn('문서 카드 실패', e); } }
   if (r.prop) { try { propify(body, r, state.settings.persona || '나'); } catch (e) { console.warn('소품 카드 실패', e); } }
   const wrap = buzzWrapOf(body);
   const skip = (e) => (wrap && wrap.contains(e)) || e.closest('blockquote');
@@ -4813,7 +4989,7 @@ function readControls(onChange) {
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
     chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
-    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
+    chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxDocs', '의뢰서·심사표·통지서·단톡방·인증서·현장 지도·전투 상황판·게시판·시세표는 카드로 (카톡 화면처럼 펼치고, ☰ 더보기 → 🗄 문서함에 모아요)'), chk('fxProp', '편지·문자·기사·수첩 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
     h('p', { class: 'hint' }, '보이는 모양만 바뀌어요. 이야기 글과 기억은 그대로예요.'));
@@ -5759,7 +5935,7 @@ async function playScreen(p, fresh) {
     const msgs = E.messages();
     const st = styleOf(b);
     const rd = readOf();
-    const parts = [h('style', {}, PLAY_CSS + (st.on ? colorCss(st) : '') + readCss(rd, st.dialog))];
+    const parts = [h('style', {}, PLAY_CSS + (st.on ? colorCss(st) : '') + readCss(rd, st.dialog) + (rd.fxDocs !== false ? DH_CSS : ''))];
     const bg = await E.background().catch(() => '');
     if (bg) { const d = h('div', {}); d.innerHTML = bg; parts.push(d); }
     const block = async (idx, role) => {
@@ -6867,7 +7043,7 @@ async function playScreen(p, fresh) {
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
       let pre = null; // 🧠 뜻으로 옛 기억 찾기 (보야지 키를 넣고 켠 경우만)
       if (emb.isOn(state.settings)) { try { pendInfo.stage = '뜻으로 옛 기억을 찾는 중'; const docs = recallDocs(p.mem, msgs, p.opts.keep, qText, b, user, warnSkip(p)); const sem = await emb.similar(state.settings, qText + (last ? '\n' + clip(last.data, 400) : ''), docs.map((d) => d.text), () => saveSettings()); if (sem.err) plog('🧠 뜻 검색 건너뜀: ' + sem.err, 'error'); else plog(`🧠 뜻이 가까운 옛 기억 ${sem.size}개 찾음`); pre = { docs, sem }; } catch (e) { plog('🧠 뜻 검색 실패: ' + (e.message || e), 'error'); } }
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
@@ -8480,6 +8656,7 @@ ${out.join('\n')}
         h('button', { onclick: () => { c(); guideSheet(); } }, h('b', {}, '❓ 가이드'), h('small', {}, '처음 쓰는 사람용: 화면마다 뭔지, 처음 해볼 3단계')),
         h('button', { onclick: () => { c(); wikiPage(); } }, h('b', {}, '📚 위키 (이 이야기 기준)'), h('small', {}, '인물·몬스터·세력·티어·도감을 이 이야기 지금 상태로 봐요. 원본과 다른 곳엔 바뀜 표시')),
         h('button', { onclick: () => { c(); openMem(); } }, h('b', {}, '📖 이야기 기록'), h('small', {}, 'Claude가 기억하는 것(지금 상황·인물·줄거리)을 보고 고쳐요')),
+        readOf().fxDocs !== false ? h('button', { onclick: () => { c(); dhSheet(E.messages(), user); } }, h('b', {}, '🗄 문서함'), h('small', {}, '이야기에 나온 의뢰서·심사표·통지서·단톡방·인증서·지도·게시판·시세표를 모아 봐요')) : null,
         h('button', { onclick: () => { c(); timelineSheet(); } }, h('b', {}, '🗓 세계 연표'), h('small', {}, '일어난 일을 날짜순으로 한눈에 봐요')),
         h('button', { onclick: () => { c(); castSheet(); } }, h('b', {}, '👥 인물 근황'), h('small', {}, '인물마다 지금 어디서 뭘 하는지, 다쳤는지, 옷차림까지 봐요')),
         h('button', { onclick: () => { c(); introCheck({ manual: true }).catch((e) => toast('확인 실패: ' + (e.message || e))); } }, h('b', {}, '🔄 원본에서 바뀐 것 확인'), h('small', {}, '원본 봇에 새로 생기거나 고쳐진 카드가 있는지 보고, 고른 것만 이 이야기에 들여요')),
