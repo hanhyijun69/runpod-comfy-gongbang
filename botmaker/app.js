@@ -6970,26 +6970,29 @@ async function playScreen(p, fresh) {
   const sendLabel = () => { send.textContent = inp.value.trim() ? '보내기' : '이어가기'; };
   inp.addEventListener('input', () => { sendLabel(); if (auto.on && inp.value.trim()) autoStop('직접 쓰기 시작해서'); }); sendLabel();
   // 📌 채팅에 "○○ 설정 추가해줘 / 기억해줘 / (OOC …)"라고 쓰면 이야기 답 대신 이 이야기의 기억에 넣어요 (이야기 속 행동이 섞여 있으면 그 부분만 보내요)
-  const noteFromChat = async (t) => {
-    busyNow = true; send.disabled = true; info.replaceChildren(h('span', { class: 'spin' }), ' 📌 기억에 넣을 설정을 읽는 중…');
+  const noteFromChat = async (t, auto = false) => {
+    busyNow = true; send.disabled = true; info.replaceChildren(h('span', { class: 'spin' }), auto ? ' ✍️ 이어 쓰는 중…' : ' 📌 기억에 넣을 설정을 읽는 중…');
     let j = null;
-    try { j = await ai.chatJson(state.settings, ai.PLAY_NOTE_SYSTEM, [`이야기 위키에 이미 있는 문서: ${(p.mem.wiki || []).map((w) => w.name).slice(0, 80).join(', ') || '(없음)'}`, `봇 로어북의 이름들: ${b.lore.filter((l) => !groupIdOf(l) && l.name).map((l) => l.name).slice(0, 120).join(', ')}`, `사용자가 쓴 말:\n${t}`].join('\n\n'), { maxTokens: 2500 }); }
+    try { j = await ai.chatJson(state.settings, auto ? ai.PLAY_NOTE_AUTO_SYSTEM : ai.PLAY_NOTE_SYSTEM, [`이야기 위키에 이미 있는 문서: ${(p.mem.wiki || []).map((w) => w.name).slice(0, 80).join(', ') || '(없음)'}`, `봇 로어북의 이름들: ${b.lore.filter((l) => !groupIdOf(l) && l.name).map((l) => l.name).slice(0, 120).join(', ')}`, `사용자가 쓴 말:\n${t}`].join('\n\n'), { maxTokens: 2500 }); }
     catch (e) { plog('📌 설정 읽기 실패: ' + (e.message || e), 'error'); }
     busyNow = false; send.disabled = false; status();
+    if (auto && (!j || String(j.intent || '').trim().toUpperCase() !== 'B' || !Array.isArray(j.items) || !j.items.some((x) => x && String(x.text || '').trim()))) return run(t); // 설정 지시가 아니면 그냥 이야기로
     const items = (j && Array.isArray(j.items) ? j.items : []).filter((x) => x && String(x.text || '').trim());
-    const saved = [];
-    if (j) for (const x of items) { if (x.type === 'pin') { if (addPin(p.mem, x.text, 'chat')) saved.push('📌 ' + clip(x.text, 30)); } else { const w = addUserDoc(p.mem, x); if (w) saved.push(`📖 ${w.name}`); } }
-    else saved.push(addPin(p.mem, t.replace(/^\s*(?:\(\(|\(?\s*OOC\s*[:：]?|📌)\s*/i, '').replace(/\)+\s*$/, ''), 'chat') ? '📌 ' + clip(t, 30) : ''); // AI를 못 쓰면 말 그대로 고정해요
+    const saved = []; const undo = [];
+    if (j) for (const x of items) { if (x.type === 'pin' || auto && x.type !== 'doc') { const pn = addPin(p.mem, x.text, 'chat'); if (pn) { saved.push('📌 ' + clip(x.text, 30)); undo.push({ pin: pn.id }); } } else { const w = addUserDoc(p.mem, x); if (w) { saved.push(`📖 ${w.name}`); undo.push({ doc: w.id, name: w.name, chg: (p.mem.chg || []).slice(-1)[0] && p.mem.chg.slice(-1)[0].id }); } } }
+    else { const pn = addPin(p.mem, t.replace(/^\s*(?:\(\(|\(?\s*OOC\s*[:：]?|📌)\s*/i, '').replace(/\)+\s*$/, ''), 'chat'); if (pn) { saved.push('📌 ' + clip(t, 30)); undo.push({ pin: pn.id }); } } // AI를 못 쓰면 말 그대로 고정해요
     const story = j && typeof j.story === 'string' ? j.story.trim() : '';
     if (saved.filter(Boolean).length) {
-      (p.notes ||= []).push({ t: Date.now(), text: t.slice(0, 600), saved: saved.filter(Boolean), at: E.messages().length }); if (p.notes.length > 100) p.notes.shift();
-      applyMem(); await persist(); if (!story) await draw();
+      const note = { t: Date.now(), text: t.slice(0, 600), saved: saved.filter(Boolean), at: E.messages().length + (auto ? 1 : 0), auto: !!auto }; (p.notes ||= []).push(note); if (p.notes.length > 100) p.notes.shift();
+      const undoAll = async () => { for (const u of undo) { if (u.pin) p.mem.pins = (p.mem.pins || []).filter((x) => x.id !== u.pin); if (u.doc) { p.mem.wiki = (p.mem.wiki || []).filter((x) => x.id !== u.doc); p.mem.chg = (p.mem.chg || []).filter((x) => x.id !== u.chg); } } p.notes = (p.notes || []).filter((x) => x !== note); applyMem(); await persist(); await draw(); toast('↶ 되돌렸어요 (다음 답부터 빠져요)', 4000); };
+      applyMem(); await persist(); if (!story && !auto) await draw();
       plog(`📌 이 이야기에 넣었어요: ${saved.filter(Boolean).join(', ')}`);
-      toast(`✓ ${(j && j.confirm) || '이 이야기에 저장했어요'} · ${saved.filter(Boolean).join(', ')}`, 7000, ['보기', () => memSheet(p, { E, b, user, applyMem, persist, status, recordUpTo, greeting, wait: () => recQ })]);
-    } else if (!story) { toast('저장할 설정을 찾지 못했어요. 이야기로 보낼게요', 4000); return run(t); }
+      toast(`✓ ${auto ? '반영됨' : ((j && j.confirm) || '이 이야기에 저장했어요')} · ${(auto && j && j.confirm) || saved.filter(Boolean).join(', ')}`, auto ? 6000 : 7000, ['되돌리기', undoAll]);
+      if (auto) return run(t); // 말한 그대로 이야기로 보내요 → 📌 항상 기억에 들어 있어 다음 장면에 자연스럽게 나타나요
+    } else if (!story) { if (!auto) toast('저장할 설정을 찾지 못했어요. 이야기로 보낼게요', 4000); return run(t); }
     if (story) run(story);
   };
-  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); run(t); };
+  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); if (p.opts.autoNote !== false && directiveLook(t)) return noteFromChat(t, true); run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
   // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
   const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
@@ -8567,6 +8570,9 @@ function addUserDoc(mem, d) {
 const addPin = (mem, text, src = 'user') => { const t = String(text || '').trim().slice(0, 400); if (!t) return null; const x = { id: crypto.randomUUID(), text: t, at: mem.recordedTo || 0, when: mem.when || '', src }; (mem.pins ||= []).push(x); return x; };
 // 채팅 속 "이 설정 추가해줘 / 기억해줘 / (OOC …)" 알아보기
 const NOTE_ASK_RE = /^\s*(?:\(\(|\(?\s*OOC\b|📌)|(?:설정|세계관|규칙|사실|로어|위키|기억|인물|캐릭터|캐릭|장소|세력)[^\n.!?]{0,30}?(?:추가|넣어|넣|저장|등록|적어|반영|기억)\s*(?:해\s*줘|해\s*주세요|해\s*둬|해\s*놔|해\s*주라|해\s*줄래|하자|해라|해)|기억\s*해\s*(?:줘|둬|놔|주세요|주라)/i;
+// 표시 없이 보낸 말 중 '설정·상태를 바꾸는 말'처럼 보이는 것만 골라요 (그냥 행동·대사는 AI를 부르지 않고 바로 이야기로 가요)
+const DIRECTIVE_RE = /^[^\s:："“'‘]{2,12}\s*[:：]\s*\S|(?:강해졌|약해졌|세졌|빨라졌|느려졌|커졌|작아졌|늘었|줄었|성장했|각성했|깨달았|달라졌|바뀌었|바뀐|변했|생겼|잃었|얻었|믿게|싫어하게|좋아하게|사실은|사실 |원래는|이제부터|이제 |앞으로|부터는|정정|이거 말고|이건 말고|이건 아니|아니 이거|말고 |더 (?:강|약|세|빠르|느리)|(?:강|약|세)해짐|강화|약화|해줘|했으면|됐으면|되게|으로 해$|로 해$)/;
+const directiveLook = (t) => { const s = String(t || '').trim(); if (!s || s.length > 300 || /^🎬/.test(s) || s === '이야기 이어가기') return false; return DIRECTIVE_RE.test(s.replace(/["“][^"”]*["”]|['‘][^'’]*['’]|「[^」]*」|『[^』]*』/g, ' ')); };
 const noteAsk = (t) => NOTE_ASK_RE.test(String(t || "").replace(/["“][^"”]*["”]|['‘][^'’]*['’]|「[^」]*」|『[^』]*』/g, " ")); // 따옴표 속 대사("기억해 줘")는 이야기 속 말이에요
 
 function noteDocSheet(mem, done) {
