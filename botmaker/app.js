@@ -4618,6 +4618,18 @@ const PAPER_CSS = `
 .al-hd{font-size:.8em;color:#aaa !important;margin-bottom:6px}
 .al-bx{background:#fff;color:#111;border-radius:10px;padding:10px 12px;border-left:6px solid #d62d2d;font-family:'Noto Sans KR',sans-serif}.al-bx b{color:#d62d2d !important}
 @media (prefers-reduced-motion:reduce){.pp-big{zoom:1.1}}`;
+// 소품 글이 여러 문단·번호 목록(<ol>/<ul>)으로 이어질 때: 표식 문단 뒤 형제 요소를 [/끝]까지 모아요 (마크다운 목록이 <p>가 아니라서 카드가 첫 문단에서 끊기던 문제)
+function propSibs(pEl, stopRe) {
+  const nxt = []; let closed = false, q = pEl.nextElementSibling;
+  for (let n = 0; q && n < 12; n++, q = q.nextElementSibling) {
+    if (!/^(P|OL|UL)$/.test(q.tagName) || stopRe.test(q.innerHTML)) break;
+    nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.textContent)) { closed = true; break; }
+  }
+  return { nxt, closed };
+}
+const propBlockHtml = (q) => /^(OL|UL)$/.test(q.tagName)
+  ? [...q.children].map((li, i) => (q.tagName === 'OL' ? ((+q.getAttribute('start') || 1) + i) + '. ' : '- ') + li.innerHTML).join('<br>')
+  : q.innerHTML;
 const PAPER_KINDS = new Set(['gm', 'rp', 'scrap', 'news', 'alert']);
 const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.textContent.replace(/\s+/g, ' ').trim(); };
 // [가림:글] → 검은 줄로 가린 글, **굵게**, ~~그은 글~~
@@ -4670,12 +4682,12 @@ function paperGm(rows) {
   const el = h('div', { class: 'pp pp-gm' },
     org && h('div', { class: 'gm-org' }, org, sub && h('small', {}, sub)),
     stamp && h('div', { class: 'gm-stamp' }, stamp),
-    meta.length && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])),
+    meta.length > 0 && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])),
     title && h('div', { class: 'gm-ti' }, '제목: ', title),
     h('div', { class: 'gm-bd' }, ppBody(body)),
     attach && h('div', { class: 'gm-at' }, '붙임: ' + attach + (/끝\.?$/.test(attach) ? '' : '  끝.')),
     sign && h('div', { class: 'gm-sign' }, sign, seal && h('span', { class: 'gm-seal' }, seal.slice(0, 2), h('br'), seal.slice(2))),
-    appr.length && h('div', { class: 'gm-appr' }, appr.map(([r, n]) => h('div', {}, h('i', {}, r), h('span', {}, n)))),
+    appr.length > 0 && h('div', { class: 'gm-appr' }, appr.map(([r, n]) => h('div', {}, h('i', {}, r), h('span', {}, n)))),
     foot && h('div', { class: 'gm-ft' }, foot));
   return { el, title: title || L[0] || '', badge: stamp };
 }
@@ -4692,7 +4704,7 @@ function paperRp(rows) {
   }
   const el = h('div', { class: 'pp pp-rp' },
     h('div', { class: 'rp-top' }, h('b', {}, label || '보고서'), grade && h('span', { class: 'rp-grade' }, grade)),
-    h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
+    h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length > 0 && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
   return { el, title: title || L[0] || '', badge: grade };
 }
 function paperScrap(rows) {
@@ -4782,11 +4794,10 @@ function propify(body, r, user) {
       const tail = [];
       // 여러 문단: [/끝]이 있으면 그 문단까지 (최대 8문단)
       const END = /\[\s*\/\s*(?:끝|[가-힣A-Za-z]{1,4})\s*\]/;
-      const nxt = []; let closed = false;
-      for (let j = i + 1; j < ps.length && j <= i + 8; j++) { const q = ps[j]; if (PROP_OPEN.test(q.innerHTML)) break; nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.innerHTML)) { closed = true; break; } }
+      const { nxt, closed } = propSibs(pEl, new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
       if (!END.test(rest) && closed) {
         for (const q of nxt) tail.push(q);
-        rest += '<br>' + tail.map((q) => q.innerHTML).join('<br><br>');
+        rest += '<br>' + tail.map(propBlockHtml).join('<br>');
         tail.forEach((q) => q.remove());
       }
       rest = rest.replace(/\[\s*\/\s*[가-힣]{1,6}\s*\]/g, '');
@@ -4934,9 +4945,8 @@ function dossify(body, user) {
     const html = pEl.innerHTML.trim(); const mk = html.match(DH_OPEN); if (!mk) continue;
     let rest = html.slice(mk[0].length);
     if (!/\[\s*\/\s*끝\s*\]/.test(rest)) {
-      const nxt = []; let closed = false;
-      for (let j = i + 1; j < ps.length && j <= i + 8; j++) { const q = ps[j]; if (DH_OPEN.test(q.innerHTML) || PROP_OPEN.test(q.innerHTML)) break; nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.innerHTML)) { closed = true; break; } }
-      if (closed) { rest += '<br>' + nxt.map((q) => q.innerHTML).join('<br>'); nxt.forEach((q) => q.remove()); }
+      const { nxt, closed } = propSibs(pEl, new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
+      if (closed) { rest += '<br>' + nxt.map(propBlockHtml).join('<br>'); nxt.forEach((q) => q.remove()); }
     }
     rest = rest.replace(/\[\s*\/\s*끝\s*\]/g, '');
     const rows = rest.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
