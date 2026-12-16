@@ -5761,6 +5761,7 @@ async function playScreen(p, fresh) {
   const introEl = h('div', { class: 'pp-recap pp-intro' });
   const introCheck = async (opt = {}) => {
     const manual = !!opt.manual, showAll = !!opt.all; // 🔄 버튼으로 직접 눌렀는지 / ✕로 넘겼던 것도 다시 보는지
+    if (manual && !showAll) await pullOrigFresh(b);
     // 원본 봇: 📖 이야기 봇이면 p.origId(원본)를 읽어요. 아니면 지금 봇이 원본이에요
     const ob = (p.origId && p.origId !== b.id && (await db.getBot(p.origId).catch(() => null))) || (b.story && b.story.of && (await db.getBot(b.story.of).catch(() => null))) || b;
     if (fresh && !Array.isArray(p.loreSeen)) { p.loreSeen = b.story && b.story.base ? Object.keys(b.story.base) : introLoreList(ob).map((l) => l.id); persist(); if (!(b.story && ob !== b)) return; } // 새 이야기는 지금 원본이 기준
@@ -9032,6 +9033,14 @@ async function origChangeCount(b, force) {
     if (ob && p && Array.isArray(p.loreSeen)) { const sc = introScan(p, b, ob, false); n = sc.news.length + sc.edits.length; }
   } catch (e) { console.warn('원본 바뀐 것 세기 실패', e); }
   origCnt.set(b.id, { t: Date.now(), n }); return n;
+}
+// 플레이 화면이 열려 있는 동안은 자동 클라우드 맞추기(cloudSync)가 멈춰 있어요. 그래서 Claude가 원본을 고쳐도 이 기기엔 옛날 원본이 남아 있을 수 있어서, 🔄 확인 전에 원본만 먼저 받아요
+async function pullOrigFresh(b) {
+  if (!b || !b.story || !b.story.of || !cloud.configured(state.settings) || cloudBusy) return;
+  cloudBusy = true;
+  try { await saveNow(); await cloud.sync(state.settings, db, { only: [b.story.of], onBefore: (l) => addVersion(l, '☁️ 받기 전').catch(() => {}) }); origCnt.delete(b.id); }
+  catch (e) { toast('☁️ 원본을 클라우드에서 못 받았어요 (이 기기에 있는 걸로 확인할게요): ' + (e.message || e), 6000); }
+  finally { cloudBusy = false; }
 }
 // 🔄 이야기 봇 화면에서 누르면: 열려 있는 이야기 화면(없으면 이어서 열어서) 확인 목록을 띄워요
 async function origCheckNow(b) {

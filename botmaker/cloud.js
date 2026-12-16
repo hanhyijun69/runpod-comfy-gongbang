@@ -170,10 +170,11 @@ export async function remove(s, id) {
 }
 
 // 클라우드와 맞추기: 클라우드가 더 새로우면 받아서 덮고(덮기 전 버전은 onBefore로 남겨요), 이 기기가 더 새로우면 올려요.
-export async function sync(s, db, { onBefore, onProgress } = {}) {
+export async function sync(s, db, { onBefore, onProgress, only } = {}) { // only: 봇 id 목록이면 그 봇들만 맞춰요
   if (!configured(s)) return { pulled: [], pushed: 0 };
-  const remote = (await rpc(s, 'bm_list', {})) || [];
-  const local = await db.listBots();
+  const want = only ? new Set(only) : null;
+  const remote = ((await rpc(s, 'bm_list', {})) || []).filter((r) => !want || want.has(r.id));
+  const local = (await db.listBots()).filter((b) => !want || want.has(b.id));
   const byId = new Map(local.map((b) => [b.id, b]));
   const pulled = [];
   const done = new Set();
