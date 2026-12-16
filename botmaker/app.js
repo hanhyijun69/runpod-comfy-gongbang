@@ -4841,8 +4841,11 @@ const loreSigFull = (l) => sigStr(JSON.stringify([l.name, l.keys, l.content, l.e
 // 원본에서 (이야기 시작 뒤) 이미 있던 카드를 고친 것 → 이야기 봇으로 가져올 후보. 이야기 봇에서도 고쳤으면 conflict
 function introEdits(sb, ob, seen) {
   const base = (sb.story && sb.story.base) || {}; const out = [];
+  const idCnt = (arr) => { const m = new Map(); for (const x of arr) m.set(x.id, (m.get(x.id) || 0) + 1); return m; };
+  const oCnt = idCnt(ob.lore), sCnt = idCnt(sb.lore);
   for (const o of ob.lore) {
     if (groupIdOf(o) || !String(o.name || '').trim() || !Object.prototype.hasOwnProperty.call(base, o.id)) continue;
+    if (oCnt.get(o.id) > 1 || sCnt.get(o.id) > 1) continue; // 같은 ID 카드가 여러 장이면 서로 덮어써 망가지니 건너뛰어요 (고칠 땐 카드마다 ID가 달라야 해요)
     const sig = loreSig(o);
     if (base[o.id] === sig || base[o.id] === loreSigFull(o)) continue; // 원본은 그대로
     if (seen && seen[o.id] === sig) continue; // 이미 물어봤어요
