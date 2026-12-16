@@ -1375,6 +1375,7 @@ body:has(.sheet-bg) #toast.has-act { top: auto; bottom: calc(60px + env(safe-are
   .pp-acts .btn { flex: 1 1 0 !important; white-space: nowrap; }
 }
 /* 📖 넓게 읽기: 위로 올려 읽는 동안 아래 칸 접기 */
+.pp-col.reading .pp-fold-t::after { content: '▲ 입력창 펴기'; }
 .pp-col.reading .pp-chapnav { display: none; }
 .pp-col.reading .pp-foot .pp-foot-in { display: none; }
 .pp-col.reading .pp-foot { padding-top: 4px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
