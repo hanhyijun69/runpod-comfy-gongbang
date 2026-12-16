@@ -1676,7 +1676,21 @@ function worldMapTab() {
   const host = h('div', { class: 'wm-intab' });
   wmTab.el = host;
   mountMapTab(b, host);
+  wmIdleWatch();
   return host;
+}
+// 🗜 지도 탭을 떠난 지 1분이 넘으면 지도(WebGL·타일)를 내려놓아요. 폰에서 카드·플레이로 가도 지도가 메모리를 계속 쥐고 있었어요 (돌아오면 새로 그려요)
+let wmIdleT = 0;
+function wmIdleWatch() {
+  if (wmIdleT) return;
+  let away = 0;
+  wmIdleT = setInterval(() => {
+    if (!wmTab.el) { clearInterval(wmIdleT); wmIdleT = 0; return; }
+    if (wmTab.el.isConnected) { away = 0; return; }
+    if (++away < 4) return;
+    try { if (wmTab.handle) wmTab.handle.destroy(); } catch {}
+    wmTab.handle = null; wmTab.el = null; clearInterval(wmIdleT); wmIdleT = 0;
+  }, 15000);
 }
 async function mountMapTab(b, host) {
   const plays = (await playList(b.id).catch(() => [])).filter((x) => !x.deleted);
@@ -3598,9 +3612,31 @@ function factMatchOld(facts, text, who) {
 }
 function factPick(facts, n) { const m = facts.filter(factMust).slice(-Math.round(n * 0.8)); return [...m, ...facts.filter((f) => !factMust(f)).slice(-(n - m.length))]; }
 // 열린 떡밥: 가장 오래된 큰 줄기 몇 개 + 최근 것 (예전엔 최근 14개만 넣어서 오래된 떡밥이 조용히 잊혔어요)
+// 기록 AI용: 오래된 것 + 가운데를 돌아가며 한 묶음 + 최근 것 (떡밥이 40개를 넘으면 가운데 것은 영영 안 보여서 풀렸다고 표시할 기회가 없었어요)
+function threadRot(list, n, turn) {
+  if (list.length <= n) return list;
+  const a = Math.round(n * 0.25), z = Math.round(n * 0.45), m = n - a - z; const mid = list.slice(a, list.length - z);
+  if (!mid.length) return threadPick(list, n);
+  const st = ((Math.floor(turn / 4) * m) % mid.length); const rot = [...mid.slice(st), ...mid.slice(0, st)].slice(0, m).sort((x, y) => mid.indexOf(x) - mid.indexOf(y));
+  return [...list.slice(0, a), ...rot, ...list.slice(-z)];
+}
 function threadPick(list, n) { return list.length > n ? [...list.slice(0, Math.round(n * 0.4)), ...list.slice(-(n - Math.round(n * 0.4)))] : list; }
-function memLore(mem, recall = '', extra = []) {
+// 🎯 지금 장면에 나온 이름(인물·장소·위키 키)이 들어간 오래된 사실·떡밥을 골라요. 기본 목록(최근 위주)에 못 든 옛 일이 그 사람이 다시 나올 때 되살아나게요
+function sceneNames(mem, scene) {
+  const low = String(scene || ''); if (!low.trim()) return [];
+  const out = new Set();
+  for (const n of Object.keys(mem.cast || {})) if (n.length >= 2 && low.includes(n)) out.add(n);
+  for (const w of mem.wiki || []) for (const k of [w.name, ...(w.keys || [])]) { const t = String(k || '').trim(); if (t.length >= 2 && low.includes(t)) { out.add(w.name); break; } }
+  return [...out];
+}
+function sceneExtra(list, picked, names, textOf, n) {
+  if (!names.length) return [];
+  const got = new Set(picked);
+  return list.filter((x) => !got.has(x) && names.some((nm) => textOf(x).includes(nm))).slice(-n);
+}
+function memLore(mem, recall = '', extra = [], scene = '') {
   const out = [...extra];
+  const sNames = sceneNames(mem, scene);
   if (recall) out.push({ name: '📜 관련된 옛 기억', always: true, order: 700, content: `[관련된 옛 기억 — 지금 장면과 이어지는 예전 일. 사실을 어기지 말고 자연스럽게 이어 써]\n${recall}` });
   out.push({ name: '🎬 작가 개입 규칙', always: true, order: 950, content: `[작가 개입] 사용자 메시지가 🎬 로 시작하면 그건 {{user}}의 말이나 행동이 아니라, 작가가 이 세계에 던지는 사건이야. 그 일이 지금 장면에서 원인과 결과에 맞게 자연스럽게 일어나도록 바로 이어서 써. {{user}}가 그 일을 했다고 쓰지 말고, "작가"·"개입"·🎬 표시는 본문에 꺼내지 마.` });
   const intro = (mem.intro || []).filter((x) => x && !x.done);
@@ -3615,10 +3651,11 @@ function memLore(mem, recall = '', extra = []) {
   const evGo = (mem.bondEv || []).filter((e) => e.state === 'go' && BOND_EV[e.kind]);
   if (evGo.length) out.push({ name: '💞 관계 이벤트', always: true, order: 955, content: `[이번 답에서 열 관계 장면 — 쌓여 온 마음이 문턱을 넘었어. 지금 흐름·장소·인물 성격이 허락하는 선에서 아래 장면을 자연스럽게 열어(갑자기 끼워 넣지 말고, 계기를 만들어 이어지게). 상대의 반응·결과는 미리 정하지 말고, 상대가 {{user}}일 때는 {{user}}의 말·행동·속마음을 대신 쓰지 마]\n${evGo.map((e) => '- ' + BOND_EV[e.kind].cue(e.a, e.b)).join('\n')}` });
   const facts = (mem.facts || []).filter((f) => f && f.text);
-  if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl = factPick(facts, 50).sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
+  if (facts.length) { const order = ['death', 'promise', 'secret', 'change', 'rule']; const fl0 = factPick(facts, 50); const fl = [...fl0, ...sceneExtra(facts, fl0, sNames, (f) => `${(f.who || []).join(' ')} ${f.text}`, 10)].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || (x.at || 0) - (y.at || 0));
     out.push({ name: '🔒 확정된 사실', always: true, order: 880, content: `[확정된 사실 — 이미 일어나 되돌릴 수 없는 일과 지켜야 할 약속·비밀. 어기거나 잊지 말고, 작가가 뒤집으라고 하기 전에는 그대로 둬]\n${fl.map((f) => `- ${factLine(f)}`).join('\n')}` }); }
-  const openTh = threadPick((mem.threads || []).filter((t) => t && !t.done && t.text), 16);
-  if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}` });
+  const openAll = (mem.threads || []).filter((t) => t && !t.done && t.text);
+  const openTh = threadPick(openAll, 16); const thNear = sceneExtra(openAll, openTh, sNames, (t) => t.text, 6);
+  if (openTh.length) out.push({ name: '🧵 열린 떡밥', always: true, order: 870, content: `[아직 풀리지 않은 떡밥·복선 — 억지로 서둘러 풀지 말고, 장면이 맞을 때 단서를 조금씩 쌓다가 자연스럽게 이어 써. 이미 답이 나온 것처럼 쓰지 마]\n${openTh.map((t) => `- ${t.text}`).join('\n')}${thNear.length ? `\n(지금 장면의 인물·장소와 이어진 옛 떡밥 — 잊지 말고, 맞으면 단서 하나쯤 다시 비춰)\n${thNear.map((t) => `- [${t.when || ''}] ${t.text}`).join('\n')}` : ''}` });
   for (const [name, c] of Object.entries(mem.cast || {})) {
     if (!c || !c.voice || !c.voice.trim()) continue;
     const w = mem.wiki.find((x) => x.name === name);
@@ -4058,7 +4095,7 @@ async function playRecordRange(p, b, user, msgs, from, to, greeting) {
     Object.keys(mem.rels || {}).length && (() => { const rs = Object.values(mem.rels).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 14); return rs.length ? `인물 사이의 지금 관계(예전 기록 · 이번 대화로 달라진 사이만 rels에 적어):\n${rs.map((r) => `- ${r.a} ↔ ${r.b}: ${r.label}`).join('\n')}` : ''; })(),
     Object.keys(mem.bonds || {}).length && (() => { const bs = Object.values(mem.bonds).filter((r) => low.includes(r.a.toLowerCase()) || low.includes(r.b.toLowerCase())).slice(-16); return bs.length ? `마음의 온도(지금 값, −100~100 · a의 마음 → b · 이번 대화로 움직인 만큼만 bond에 변화량으로 적어):\n${bs.map((r) => `- ${r.a} → ${r.b}: 호감 ${r.like}(${bondWord('like', r.like)}), 신뢰 ${r.trust}(${bondWord('trust', r.trust)})`).join('\n')}` : ''; })(),
     (mem.facts || []).length && `확정된 사실(번호 · 이미 적힌 것이니 facts에 다시 적지 마. 이번 대화에서 끝났거나 뒤집힌 것은 factsDone에 번호로):\n${factPick(mem.facts, 60).sort((x, y) => mem.facts.indexOf(x) - mem.facts.indexOf(y)).map((f) => `${mem.facts.indexOf(f) + 1}. ${factLine(f)}`).join('\n')}`,
-    (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadPick(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40).join('\n')}`,
+    (mem.threads || []).some((t) => !t.done) && `열린 떡밥(번호 · 풀린 것은 threadsDone에 번호로):\n${threadRot(mem.threads.map((t, i) => t.done ? '' : `${i + 1}. ${t.text}`).filter(Boolean), 40, mem.recordedTo || 0).join('\n')}`,
     mem.when && `지금까지의 이야기 속 시점: ${mem.when}${K.calOf(b) ? ` (${cw(mem.when, { keepD: false })})` : ''}`,
     K.calOf(b) && `이야기 달력: D+0 = ${cw(`D+0 ${K.clock(K.calOf(b).hour, K.calOf(b).minute)}`, { keepD: false })}. 이번 기록의 "when"은 반드시 "D+n HH:MM" 형식(24시간, 예: "D+3 20:10")으로 적어 — 대화 속 마지막 장면의 시각이야. 시각이 글에 안 나오면 분위기(밤·낮)와 앞 시점에서 가장 그럴듯하게 추정해. 시점은 앞 시점보다 앞서면 안 돼(회상 장면은 제외).`,
     p.opts.autoItems !== false && (() => { const t = itemsOf(b); return `봇 도감에 이미 있는 것: ${t.list.map((x) => x.name).join(', ') || '(없음)'}\n도감 등급(낮은 순): ${t.grades.map((g) => g.name).join(', ')}`; })(),
@@ -4460,7 +4497,7 @@ button.gsw.illmore{font-size:12px;padding:0 8px;margin-left:6px;opacity:.9} butt
 button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 .illstrip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .illstrip>*{flex:0 0 82%;scroll-snap-align:center;margin-top:0 !important;min-width:0} .illstrip>img.ill{object-fit:contain;background:#111117;max-height:70vh}
-.m.flash .body{outline:2px solid #8f7bff;transition:outline-color .6s} .m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
+.m.flash .body{outline:2px solid #8f7bff;transition:outline-color .6s} .m.go{margin:2px 0 6px}.m.go .body{display:none}.m.go .who{justify-content:center;font-size:11px;opacity:.5;gap:8px}.m.go .who::before,.m.go .who::after{content:'';flex:1;border-top:1px dashed currentColor;opacity:.5} .m.cue .who{justify-content:center;color:#8f88c4} .m.cue .body{background:none;border:1px dashed #5a5390;text-align:center;font-style:italic;color:#c9c4e6;padding:8px 12px}
 .chfold{display:block;width:100%;text-align:left;font:inherit;color:inherit;border:1px solid #34344a;background:#1c1c27;border-radius:12px;padding:9px 12px;margin:0 0 8px;cursor:pointer} .chfold .t{display:flex;gap:6px;align-items:center;font-weight:700;font-size:14px} .chfold .t em{margin-left:auto;font-style:normal;font-size:11.5px;color:#a29cc6;font-weight:400;white-space:nowrap} .chfold p{margin:3px 0 0;font-size:12.5px;color:#a9a3c9;line-height:1.5} .chdiv{display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:12.5px;color:#a9a3c9;cursor:default} .chdiv:before,.chdiv:after{content:'';flex:1;height:1px;background:#34344a} .chdiv b{color:#e8e8f0;font-size:13.5px} .chdiv button{border:0;background:none;color:#8d8aa5;font:inherit;font-size:11.5px;cursor:pointer;padding:0} .fcard{margin:8px 0 12px;padding:10px;border:1px solid #4a4380;background:linear-gradient(135deg,#232040,#1b1b2c);border-radius:14px;display:flex;gap:10px;position:relative} .fcard.term{border-color:#3d6b5a;background:linear-gradient(135deg,#1c3a30,#1b2a26)} .fcard .f{width:52px;height:52px;border-radius:12px;background:#3a3566;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden} .fcard.term .f{background:#2f5a4a} .fcard .f img{width:100%;height:100%;object-fit:cover} .fcard b{font-size:14px} .fcard small{display:block;color:#a9a3c9;font-size:12px} .fcard p{margin:3px 0 0 !important;font-size:12.5px !important;line-height:1.5 !important;color:#d9d6ea !important} .fcard .tg{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:99px;background:#4a4380;color:#fff;margin-right:4px} .fcard.term .tg{background:#2f7a5e} .fcard .x{position:absolute;top:4px;right:6px;border:0;background:none;color:#8d8aa5;font-size:15px;cursor:pointer;padding:2px 6px}
 .illhint{font-size:11.5px;color:#a29cc6;text-align:center;margin-top:2px}
 @media (min-width:900px){.illstrip>*{flex-basis:44%}}
@@ -4487,7 +4524,7 @@ button.gsw.stop{margin-left:auto;padding:3px 10px;font-size:12.5px;flex:none}
 @media (prefers-reduced-motion:reduce){.illw,.illw img.ill{animation:none !important}}
 .spk .av{width:1.25em;height:1.25em;border-radius:50%;object-fit:cover;vertical-align:-.28em;margin:0 .35em 0 -6px;border:1.5px solid #17171d}`;
 // ----- 📖 읽기 모양: 글자 크기·줄 간격·폭, 장면 머리글, 채팅 말풍선 (보이는 방식만 바꿔요. 이야기 글은 그대로) -----
-const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, fxDocs: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1, stFocus: 1 };
+const READ_DEFAULT = { size: 1, line: 1, width: 2, gap: 1, head: true, bubble: true, say: true, name: true, fx: true, memo: true, fxMood: true, fxText: true, fxCut: true, fxFold: true, fxRoom: true, fxFirst: true, fxChap: true, fxBattle: true, fxBar: true, spkc: true, fxKb: true, fxReveal: true, fxWx: true, fxProp: true, fxDocs: true, light: false, stSpeed: 1, stLen: 0, stDesc: 1, stEvent: 1, stTalk: 1, stFocus: 1 };
 const READ_OPTS = {
   size: ['작게', '보통', '크게', '아주 크게'], line: ['촘촘', '보통', '넉넉'], gap: ['좁게', '보통', '넓게'], width: ['좁게', '중간', '꽉 차게'], stSpeed: ['느리게', '보통', '빠르게'], stLen: ['짧게', '보통', '길게'], stDesc: ['적게', '보통', '많게'], stEvent: ['잔잔하게', '보통', '자주'], stTalk: ['적게', '보통', '많게'], stFocus: ['한 줄기', '보통', '여러 곳'],
 };
@@ -5180,7 +5217,7 @@ function readControls(onChange) {
   const draw = () => box.replaceChildren(nameSeg(), h('h3', { style: { margin: '4px 0 2px' } }, '📖 이야기 진행'), h('p', { class: 'hint', style: { margin: '0 0 4px' } }, '바꾸면 다음 답부터 그렇게 써요.'), seg('stSpeed', '전개'), seg('stLen', '분량'), seg('stDesc', '묘사'), seg('stEvent', '사건'), seg('stTalk', '대사'), seg('stFocus', '장면'), h('h3', { style: { margin: '14px 0 2px' } }, '🔤 글 모양'), seg('size', '글자 크기'), seg('line', '줄 사이'), seg('gap', '문단 사이'), seg('width', '글 폭 (PC)'),
     chk('head', '시기·장소를 장면 머리글로 작게 정리하고 장면 사이에 줄 긋기'), chk('bubble', '채팅·문자·댓글("— …" 줄)을 말풍선으로'), chk('say', '대사 줄 앞에 줄 표시'), chk('memo', '"관찰 메모" 인용 줄은 접어 두기 (누르면 펼쳐요)'), chk('fx', '효과음(쾅!)·**굵은 글**·[시스템 창] 줄 강조'), chk('spkc', '인물마다 대사 줄 색·작은 얼굴 아이콘 (이름표와 같이 보여요)'),
     h('h3', { style: { margin: '14px 0 2px' } }, '✨ 몰입 연출 (과하면 여기서 끄세요)'),
-    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
+    chk('fxBar', '위쪽에 날짜·시간 줄 (낮·밤에 따라 하늘색이 바뀌어요)'), chk('fxRoom', '넓게 읽기 (위로 올려 읽는 동안 입력창·장 이동 줄을 접고, "이야기 이어가기"만 보낸 말은 얇은 줄로 보여요)'), chk('fxMood', '장면 분위기 색감 (밤·전투·공포일 때 배경·글자 색이 은은하게 바뀜)'), chk('fxText', '글자 연출 (충격 장면은 살짝 흔들림, 속삭임은 작고 흐리게)'), chk('fxCut', '인물 등장·각성 컷인 (그 구절을 읽는 자리에 닿으면 카드가 잠깐 떠요)'), chk('fxFold', '지난 장은 제목+요약 한 줄로 접기 (지금 장만 펼쳐요. 길어져도 가볍고 안 튕겨요)'), chk('fxFirst', '처음 나온 인물·말 카드 (그 답 아래에 작은 카드가 한 번 떠요)'), chk('fxChap', '장이 끝나면 포스터 카드가 잠깐 떠요 (🗓 연표에서 다시 볼 수 있어요)'), chk('fxBattle', '전투 연출 (세게 맞는 줄·능력 이름이 나오는 줄을 읽을 때 번쩍·흔들, 능력 이름·아이콘이 잠깐 떠요)'),
     chk('fxKb', '삽화가 아주 천천히 움직여요 (살짝 확대·이동)'), chk('fxReveal', '새 삽화가 흐릿했다가 또렷하게 나타나요 (전투 장면은 살짝 흔들림)'), chk('fxWx', '날씨 입자 (비·눈·재·안개가 글에 나올 때 배경에 은은하게)'), chk('fxDocs', '의뢰서·심사표·통지서·단톡방·인증서·현장 지도·전투 상황판·게시판·시세표는 카드로 (카톡 화면처럼 펼치고, ☰ 더보기 → 🗄 문서함에 모아요)'), chk('fxProp', '편지·문자·기사·수첩·공문·보고서·쪽지·재난문자 같은 소품은 접힌 카드로 (누르면 종이·폰 화면 모양으로 펼쳐요. 🔍 크게 보기·📌 보관도 있어요)'), chk('light', '🪶 가벼운 모드 (폰이 느리거나 앱이 꺼질 때: 모든 연출을 끄고 메모리를 아껴요. 플레이를 다시 열면 적용돼요)'),
     h('p', { class: 'hint', style: { margin: '2px 0 6px' } }, '폰의 "동작 줄이기" 설정을 켜 두면 움직이는 연출은 저절로 꺼져요.'),
     h('button', { class: 'btn small', onclick: () => { state.settings.read = { ...READ_DEFAULT }; saveSettings(); onChange(); draw(); } }, '기본으로'),
@@ -5973,6 +6010,15 @@ async function playScreen(p, fresh) {
   let fxLive = null; // 방금 온 답 {idx, done}: 글자 흔들림을 한 번만
   const nearBottom = () => host.scrollHeight - host.scrollTop - host.clientHeight < 150;
   host.addEventListener('scroll', () => { stuck = nearBottom(); const tb = root.querySelector('.tobottom'); if (tb) tb.style.display = stuck ? 'none' : 'block'; }, { passive: true });
+  // 📖 넓게 읽기: 위로 올려 지난 글을 읽는 동안엔 입력창·장 이동 줄을 접어 글 칸을 넓혀요. 맨 아래로 오면 다시 나와요 (Aa에서 끌 수 있어요)
+  { let lastTop = host.scrollTop, roomRaf = 0, userAt = 0; // 손가락·휠로 직접 올릴 때만 접어요 (글이 다시 그려지며 위치가 바뀐 건 빼요)
+    for (const ev of ['touchmove', 'wheel']) host.addEventListener(ev, () => { userAt = Date.now(); }, { passive: true });
+    host.addEventListener('scroll', () => { if (roomRaf) return; roomRaf = requestAnimationFrame(() => { roomRaf = 0;
+      const pg = host.closest('.pp-col'); if (!pg) return; const t = host.scrollTop;
+      if (readOf().fxRoom === false || busyNow || nearBottom() || document.activeElement === inp) pg.classList.remove('reading');
+      else if (t < lastTop - 24 && Date.now() - userAt < 700) pg.classList.add('reading');
+      lastTop = t; }); }, { passive: true });
+    inp.addEventListener('focus', () => { const pg = host.closest('.pp-col'); if (pg) pg.classList.remove('reading'); }); }
   // 이 답에 아직 모자란 삽화 장수 (실패한 건 안 센다). 삽화를 끈 이야기·오프닝 인사는 버튼을 안 보여요
   const illMissing = (idx) => {
     if (idx < 0 || p.opts.illust === 'off') return 0;
@@ -6050,7 +6096,14 @@ async function playScreen(p, fresh) {
   const firstNames = () => {
     const out = new Map(); const skip = new Set([b.name, user].filter(Boolean));
     const add = (name, keys, kind, desc, term) => { const ks = [...new Set([name, ...(keys || [])].map((x) => String(x || '').trim()).filter((x) => x.length >= 3 || x === name && x.length >= 2))].map((x) => x.toLowerCase()); if (name && !skip.has(name) && ks.length && !out.has(name)) out.set(name, { name, ks, kind, desc, term }); };
-    for (const l of b.lore) { if (groupIdOf(l) || !l.name) continue; const k = kindOf(l); const ln = plain(l.content || '').split(/\n/).map((x) => x.trim()).find((x) => x && !/^[\[<#]/.test(x)) || ''; add(l.name, l.keys, KINDS[k] || '설정', clip(ln, 72), k !== 'person'); }
+    for (const l of b.lore) {
+      if (groupIdOf(l) || !l.name) continue; const k = kindOf(l);
+      const lines = plain(l.content || '').split(/\n/).map((x) => x.trim()).filter((x) => x && !/^@@/.test(x));
+      // '[아이와 노인이 균열을 겪는 방식…]'처럼 대괄호 안내로 시작하는 카드, '(D+0~D+40)'·규칙·사건표 같은 작가용 카드는 이야기 속 '처음 나온 말'이 아니에요
+      if (k !== 'person' && (/^[\[<]/.test(lines[0] || '') || /\(\s*D\s*\+\s*\d+\s*[~\-–]|규칙|작가|사건표|씨앗|변주|프롬프트/.test(l.name))) continue;
+      const ln = lines.find((x) => !/^[\[<#]/.test(x) && !/^(이름|나이|국적|성별|분류)\s*[:：]/.test(x)) || '';
+      add(l.name, l.keys, KINDS[k] || '설정', clip(ln, 72), k !== 'person');
+    }
     for (const w of (p.mem.wiki || [])) add(w.name, w.keys, w.kind === 'person' ? '인물' : '용어', clip(String(w.text || '').split(/\n/).find((x) => x.trim()) || '', 72), w.kind !== 'person');
     return [...out.values()];
   };
@@ -6197,7 +6250,10 @@ async function playScreen(p, fresh) {
       { const fc = !pending ? firstCards(idx) : null; if (fc) rest.unshift(fc); }
       const cue = role === 'user' && idx >= 0 && /^\s*🎬/.test(String((msgs[idx] || {}).data || ''));
       if (cue) who.firstChild.textContent = '🎬 작가 개입';
-      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') + (cue ? ' cue' : ''), 'data-idx': String(idx) }, who, body, rest);
+      // 그냥 "이야기 이어가기"만 보낸 말은 말풍선 대신 얇은 줄로 (글 사이가 덜 끊겨요 · Aa '넓게 읽기')
+      const go = role === 'user' && idx >= 0 && readOf().fxRoom !== false && /^\s*이야기 이어가기\s*$/.test(String((msgs[idx] || {}).data || ''));
+      if (go) who.firstChild.textContent = '▶ 이어서';
+      return h('div', { class: 'm ' + (role === 'user' ? 'u' : 'c') + (cue ? ' cue' : '') + (go ? ' go' : ''), 'data-idx': String(idx) }, who, body, rest);
     };
     try { firstScan(); } catch (e) { console.warn('첫등장 검사 실패', e); }
     plan = chapPlan(msgs.length);
@@ -7252,7 +7308,7 @@ async function playScreen(p, fresh) {
       const qText = text || (msgs.filter((m) => m.role === 'user').slice(-1)[0] || {}).data || '';
       let pre = null; // 🧠 뜻으로 옛 기억 찾기 (보야지 키를 넣고 켠 경우만)
       if (emb.isOn(state.settings)) { try { pendInfo.stage = '뜻으로 옛 기억을 찾는 중'; const docs = recallDocs(p.mem, msgs, p.opts.keep, qText, b, user, warnSkip(p)); const sem = await emb.similar(state.settings, qText + (last ? '\n' + clip(last.data, 400) : ''), docs.map((d) => d.text), () => saveSettings()); if (sem.err) plog('🧠 뜻 검색 건너뜀: ' + sem.err, 'error'); else plog(`🧠 뜻이 가까운 옛 기억 ${sem.size}개 찾음`); pre = { docs, sem }; } catch (e) { plog('🧠 뜻 검색 실패: ' + (e.message || e), 'error'); } }
-      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])])); }
+      E.setAppLore(PLAY_TAG, memLore(p.mem, recallOld(p.mem, msgs, p.opts.keep, qText, b, user, last ? clip(last.data, 1500) : '', warnSkip(p), pre), [...returnLore(p.mem, b, msgs, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...scheduleLore(p.mem, b), ...clockLore(p.mem, b, qText + '\n' + (last ? clip(last.data, 1500) : '')), ...paceLore(), ...voiceLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText), ...castLore(p.mem, b, (last ? String(last.data || '').replace(BUZZ_RE, ' ') : '') + '\n' + qText, user), ...(buzzOn(b) ? newsLore(p.mem, msgs) : []), ...(readOf().fxDocs !== false ? [{ name: '🗄 문서함 표식 규칙', always: true, order: 843, content: DH_RULE }] : []), ...(readOf().fxProp !== false ? [{ name: '📜 소품 표식 규칙', always: true, order: 842, content: PROP_RULE }] : [])], (last ? String(last.data || '').replace(BUZZ_RE, ' ').slice(-1500) : '') + '\n' + qText)); }
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
@@ -7322,8 +7378,8 @@ async function playScreen(p, fresh) {
   const addWarn = (at, kind, names, why, msg) => { p.warns ||= []; const w = p.warns.find((x) => x.at === at && x.kind === kind); if (w) Object.assign(w, { names, why, msg, ok: false }); else p.warns.push({ at, kind, names, why, msg, ok: false }); if (p.warns.length > 200) p.warns.splice(0, p.warns.length - 200); persist(); draw(); };
   // ⚠️ 기억에 사망·실종으로 적힌 인물이 새 답에 멀쩡히 나오면 알려 줘요 (AI 호출 없음. 회상·장례 같은 말이 가까이 있으면 건너뛰어요)
   const deadWarn = (idx, text) => {
-    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ');
-    const skip = /회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었던|있었지|있었는데|있었을|있었으면|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
+    const clean = text.replace(/<gb-buzz>[\s\S]*?<\/gb-buzz>/g, ' ').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n'); // '> 관찰 메모: 잃은 것: 민수…' 같은 정리 줄은 등장이 아니에요
+    const skip = /잃은|잃었|희생|떠나보낸|빼앗긴|회상|기억|떠올|무덤|묘|장례|시신|유해|유골|영정|사진|죽은|죽었|사망|순직|전사|실종|세상을 떠|그리워|꿈|환영|유령|넋|이름|말했던|했었|였다던|안내문|추모|애도|명복|조문|분향|위패|헌화|합동|기일|제사|유품|유서|전단|찾습니다|행방|살아\s*(?:있|돌아|서|남)|무사|생존|발견|찾았|돌아왔|있었던|있었지|있었는데|있었을|있었으면|였었|쓰던|입던|앉던|타던|지키던|생전|고인|故|빈\s*자리|자리였|이제\s*(?:는\s*)?아무도|더\s*(?:는|이상)\s*(?:없|못)|그분의?\s|남긴|남기고 간/; // 실종 전단, 살아서 발견됨 같은 일부러 쓴 장면도 건너뛰어요
     const hits = [];
     const deadNames = new Set(deadNow(p.mem));
     const prevU = (() => { const mm = E.messages(); const u = mm[idx - 1]; return u && u.role === 'user' ? String(u.data || '') : ''; })();
@@ -9077,7 +9133,7 @@ function memSheet(p, ctx) {
           h('input', { value: (lk[k] && lk[k].tags) || '', placeholder: '그림 태그 (영어, 비워 두면 다음 기록 때 채워요)', style: { width: '100%', marginTop: '2px', fontSize: '12px' }, onchange: async (e) => { lk[k] = { ...(lk[k] || { ko: '' }), tags: e.target.value.trim() }; await save(); } }))),
         (lk.wardrobe || []).length ? h('div', { style: { margin: '6px 0' } }, h('div', { class: 'hint', style: { margin: '0 0 2px' } }, '👕 이 이야기에서 생긴 옷차림 (다시 입으면 같은 그림으로 그려요)'),
           h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, lk.wardrobe.map((o, i) => h('span', { class: 'chip', title: o.tags, style: { border: '1px solid var(--line)', borderRadius: '999px', padding: '2px 8px', fontSize: '12px' } }, o.name + ' ',
-            h('button', { class: 'gsw', style: { border: 'none', background: 'none', cursor: 'pointer' }, title: '지우기', onclick: async () => { lk.wardrobe.splice(i, 1); await save(); draw(); } }, '×'))))) : null,
+            h('button', { class: 'gsw', style: { border: 'none', background: 'none', cursor: 'pointer', minWidth: '32px', minHeight: '32px' }, title: '지우기', onclick: async () => { lk.wardrobe.splice(i, 1); await save(); draw(); } }, '×'))))) : null,
         h('div', { class: 'row', style: { gap: '6px' } },
           h('button', { class: 'btn small', onclick: async () => { lk.locked = !lk.locked; await save(); draw(); } }, lk.locked ? '🔓 풀기' : '🔒 잠그기'),
           h('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`"${name}"의 지금 모습 기록을 지울까요?`)) return; delete m.looks[name]; await save(); draw(); } }, '지우기')))) : h('p', { class: 'hint' }, '아직 없어요. 이야기에서 누군가의 겉모습이 바뀌면 생겨요.'),
