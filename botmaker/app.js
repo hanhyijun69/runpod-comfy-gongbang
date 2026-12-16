@@ -5793,13 +5793,14 @@ async function playScreen(p, fresh) {
     if (host.scrollHeight - host.scrollTop - host.clientHeight < 150) return last;
     const hr = host.getBoundingClientRect(), mid = hr.top + hr.height * 0.4;
     let best = null;
-    for (const m of host.querySelectorAll('.m[data-idx]')) { const r = m.getBoundingClientRect(); if (r.bottom >= mid) { best = Number(m.dataset.idx); break; } }
+    for (const m of root.querySelectorAll('.m[data-idx]')) { const r = m.getBoundingClientRect(); if (r.bottom >= mid) { best = Number(m.dataset.idx); break; } }
     if (best == null || !Number.isFinite(best)) return last;
     return Math.min(best, last);
   };
   const curWhen = (upTo) => { // 가장 가까운 [시기: …] 줄, 없으면 기록에 적힌 지금 시점
     const ms = E.messages();
     for (let i = Math.min(ms.length - 1, upTo == null ? 1e9 : upTo), n = 0; i >= 0 && n < 8; i--, n++) { if (ms[i].role !== 'char') continue; const all = [...String(ms[i].data || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (all.length) return all[all.length - 1][1]; }
+    if (upTo != null && upTo < 8) { try { const g = [...String(greeting() || '').matchAll(/\[\s*(?:시기|era)\s*[:：]\s*([^\]\n]{1,60}?)\s*\]/gi)]; if (g.length) return g[g.length - 1][1]; } catch (_) {} } // 맨 앞(첫 메시지)을 읽는 중이면 첫 메시지의 시점
     return (p.mem && p.mem.when) || '';
   };
   const wxLayer = h('div', { class: 'wxlayer' }, h('div', { class: 'wxfog' }, h('i'), h('i'), h('i')));
@@ -7523,9 +7524,13 @@ async function playScreen(p, fresh) {
     const goNow = (p.mem.bondEv || []).filter((e) => e.state === 'go');
     pendInfo.stage = '답을 쓰는 중';
     let failed = '';
+    const len0 = E.messages().length;
     try { await E.send(text, model, p.opts.record ? p.opts.keep : 0, ''); } catch (e) { failed = e.message || String(e); toast(failed, 7000); }
     const al = E.lastAlert();
-    if (al && al.type === 'error') { failed = al.msg; toast('리스: ' + al.msg, 7000); }
+    // 리스 엔진의 오류 알림은 한 번 뜨면 그대로 남아 있어요. 새 답이 실제로 붙었으면(끝이 봇 답이고 말이 늘었으면) 예전 오류로 보고 넘어가요
+    // (안 그러면 한 번 실패한 뒤로 모든 답이 '못 받음'으로 처리돼 오류 알림이 계속 뜨고, 다시 쓴 답 후보·경고·자동 이어쓰기가 멈췄어요)
+    { const mmA = E.messages(); const got = mmA.length > len0 && mmA[mmA.length - 1].role === 'char';
+      if (al && al.type === 'error' && !got) { failed = al.msg; toast('리스: ' + al.msg, 7000); } }
     { const mm0 = E.messages(); const lastM = mm0[mm0.length - 1];
       if (failed) plog('⚠️ 답을 못 받았어요: ' + failed, 'error');
       else plog(`✅ 답 받음 · ${Math.round((Date.now() - t0) / 1000)}초${lastM && lastM.role === 'char' ? ` · ${String(lastM.data || '').length}자` : ''}`); }
@@ -7685,7 +7690,7 @@ async function playScreen(p, fresh) {
     } else if (!story) { if (!auto) toast('저장할 설정을 찾지 못했어요. 이야기로 보낼게요', 4000); return run(t); }
     if (story) run(story);
   };
-  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); if (p.opts.autoNote !== false && directiveLook(t)) return noteFromChat(t, true); run(t); };
+  send.onclick = () => { if (busyNow) return; if (auto.on && !inp.value.trim()) return; autoStop(inp.value.trim() ? '직접 보내서' : ''); if (!inp.value.trim()) { const mm = E.messages(); if (mm.length && mm[mm.length - 1].role === 'user') return run(''); } /* 답을 못 받았거나 답만 지운 뒤(내 말로 끝남)엔 '이야기 이어가기'를 또 붙이지 않고 그 말의 답만 받아요 */ const t = inp.value.trim() || '이야기 이어가기'; inp.value = ''; sendLabel(); if (!/^\s*🎬/.test(t) && noteAsk(t)) return noteFromChat(t); if (p.opts.autoNote !== false && directiveLook(t)) return noteFromChat(t, true); run(t); };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
   // ---------- 지우기·고쳐 보내기·다시 쓰기 (장기 기억도 같이 되돌려요) ----------
   const snapKey = 'playsnap:' + p.id; // 기록 전 기억 사본들 (이 기기에만 둬요)
