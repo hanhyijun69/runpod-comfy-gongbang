@@ -1364,3 +1364,12 @@ html[data-theme=dark] ::placeholder { color: var(--dim); }
 .playpage { --bg: #121118; --paper: #1d1c25; --line: #2c2a37; --line2: #3b3848; --text: #ecebf3; --dim: #aaa5bf; --faint: #9893ae; --accent: #9a86ff; --accent-weak: #2a2547; --danger: #ff6b70; --lit: #3fd487; --always: #6f95ff; --soft: #24222e; --soft2: #2a2836; --ink: #2b2838; --quote: #f0c95c; --link: #8ab4ff; color-scheme: dark; }
 /* 버튼 달린 알림(되돌리기·다시 쓰기 등): 창이 열려 있으면 창 제목·닫기·찾기 칸을 가리지 않게 아래쪽에 띄워요 */
 body:has(.sheet-bg) #toast.has-act { top: auto; bottom: calc(60px + env(safe-area-inset-bottom)); }
+/* 📱 폰 플레이: 아래 버튼을 한 줄(다시 쓰기·되돌리기·삽화·더보기)로. 자동 이어쓰기·사건 넣기·원본 반영은 ☰ 더보기 안에 있어요 (자동 이어쓰기는 켜져 있는 동안만 '멈추기'로 나와요) */
+.pp-ph-only { display: none !important; }
+@media (max-width: 520px) {
+  .pp-foot .pp-ph-more:not(.running) { display: none; }
+  .pp-foot .pp-ph-more.running { order: -1; flex: 1 1 100% !important; }
+  .menu .pp-ph-only { display: grid !important; }
+  .pp-acts { flex-wrap: wrap !important; }
+  .pp-acts .btn { flex: 1 1 0 !important; white-space: nowrap; }
+}
