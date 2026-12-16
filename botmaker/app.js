@@ -5513,7 +5513,7 @@ async function playScreen(p, fresh) {
   const aliveMark = (hid) => { try { localStorage.setItem('gb.playAlive', JSON.stringify({ b: p.botId || (state.bot && state.bot.id), p: p.id, t: Date.now(), ...(hid ? { hid: 1 } : {}) })); } catch (_) {} };
   const aliveClear = () => { try { localStorage.removeItem('gb.playAlive'); } catch (_) {} };
   const aliveVis = () => { if (!document.getElementById('app') || !aliveTimer) return; if (document.hidden) aliveMark(true); else aliveMark(); }; // 백그라운드로 가면 hid 표시: 그 뒤 안드로이드가 앱을 치워도(Termux 등을 쓰는 동안) 다시 열 때 이 이야기로 돌아와요
-  aliveMark(); aliveTimer = setInterval(() => { if (!document.contains(host)) { clearInterval(aliveTimer); aliveTimer = 0; document.removeEventListener('visibilitychange', aliveVis); aliveClear(); } else if (!document.hidden) { aliveMark(); crumb('tick', { dom: document.getElementsByTagName('*').length, blobs: urls.size + imgUrls.size }); } }, 5000);
+  aliveMark(); aliveTimer = setInterval(() => { let gone = false; try { gone = !document.contains(host); } catch (_) { /* 화면(host)이 아직 안 만들어졌어요: 엔진이 느리게 올라올 때 */ } if (gone) { clearInterval(aliveTimer); aliveTimer = 0; document.removeEventListener('visibilitychange', aliveVis); aliveClear(); } else if (!document.hidden) { aliveMark(); crumb('tick', { dom: document.getElementsByTagName('*').length, blobs: urls.size + imgUrls.size }); } }, 5000);
   document.addEventListener('visibilitychange', aliveVis);
   const b = state.bot;
   const sbot = b; // 📖 이야기 봇이면 이 이야기의 봇 (원본에 반영·원본 보기는 아래 mergeTarget / origBot 이 진짜 원본을 가리켜요)
@@ -7324,7 +7324,7 @@ async function playScreen(p, fresh) {
       if (!names.length) continue;
       if (names.some((nm) => prevU.includes(nm))) continue; // 내가 직접 그 사람을 불러낸 장면이면 의도한 거예요
       let bad = false;
-      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (at > 0 && /[가-힣]/.test(clean[at - 1])) continue; /* 더 긴 이름의 일부(박정훈 속 정훈)는 빼요 */ if (KIN_AFTER.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '정씨 마누라'·'민규 어머니'처럼 가족을 가리키면 본인이 아니에요 */ if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
+      for (const nm of names) { let at = -1; while ((at = clean.indexOf(nm, at + 1)) >= 0) { if (at > 0 && /[가-힣]/.test(clean[at - 1])) continue; /* 더 긴 이름의 일부(박정훈 속 정훈)는 빼요 */ if (/^\s?의\s?(?!(?:목소리|주먹|손|발|팔|얼굴|눈|몸|그림자|모습)[이가은는을를])[가-힣]/.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '오민규의 무전기'처럼 죽은 사람의 물건·자리를 가리키는 소유격은 그 사람이 나온 게 아니에요 (몸·목소리가 직접 움직이면 경고) */ if (KIN_AFTER.test(clean.slice(at + nm.length, at + nm.length + 8))) continue; /* '정씨 마누라'·'민규 어머니'처럼 가족을 가리키면 본인이 아니에요 */ if (!skip.test(clean.slice(Math.max(0, at - 30), at + nm.length + 30))) { bad = true; break; } } if (bad) break; }
       // 실종자가 다시 나오는 건 대개 '찾은 장면'이에요: 답 어디에든 찾음·재회·갇혀 있었음 같은 말이 있으면 경고하지 않아요
       if (bad && missOnlyN(name) && FOUND_RE.test(clean)) { plog(`🔎 실종으로 적힌 ${name}이(가) 다시 나왔어요. 찾은 장면으로 보고 기록할게요`); bad = false; }
       if (bad) hits.push(name);
