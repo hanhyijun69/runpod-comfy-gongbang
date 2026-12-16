@@ -352,14 +352,57 @@ const cloudStamp = new Map(); // 봇 id → 마지막으로 클라우드에 올�
 let savedSig = '';
 const blobNos = new WeakMap(); let blobSeq = 0;
 const blobNo = (bl) => { let n = blobNos.get(bl); if (!n) { n = ++blobSeq; blobNos.set(bl, n); } return n; };
-async function saveNow() {
+// 🪟 같은 봇을 두 창(탭 두 개, 또는 설치한 앱 + 브라우저)에서 열어 두고 고치면, 예전엔 나중에 저장한 창이 봇을 통째로 덮어써서 다른 창에서 고친 글이 말없이 사라졌어요.
+// 이제 저장 직전에 "내가 마지막으로 본 뒤에 다른 창이 저장했는지"를 보고, 그랬으면 덮지 않고 합쳐요(같은 칸을 둘 다 고쳤으면 이 창 것).
+let tabBase = null; // { id, updated, json }: 이 창이 마지막으로 읽거나 적은 봇 (그림 파일은 표식으로)
+function tabMark(bot) { return JSON.stringify(bot, function (k, v) { return v instanceof Blob ? { __blob: this && this.id ? 'img:' + this.id : 'k:' + k + ':' + v.size } : v; }); }
+function tabNote(bot) { try { tabBase = bot ? { id: bot.id, updated: bot.updated || 0, json: tabMark(bot) } : null; } catch { tabBase = null; } }
+async function tabMerge() {
+  const b = state.bot;
+  if (!b || !tabBase || tabBase.id !== b.id) return false;
+  const theirs = await db.getBot(b.id);
+  if (!theirs || (theirs.updated || 0) === tabBase.updated) return false;
+  const blobs = new Map();
+  const grab = (bot) => JSON.stringify(bot, function (k, v) { if (v instanceof Blob) { const key = this && this.id ? 'img:' + this.id : 'k:' + k + ':' + v.size; if (!blobs.has(key) || !blobs.get(key).size) blobs.set(key, v); } return v; });
+  grab(theirs); grab(b); // 같은 그림이면 이 창 것을 써요
+  const canon = (v) => JSON.stringify(v, (k, x) => (k === 'updated' ? undefined : x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
+  const mine = JSON.parse(tabMark(b));
+  const merged = cloud.merge3(JSON.parse(tabBase.json), mine, JSON.parse(tabMark(theirs)));
+  if (canon(merged) === canon(mine)) return false; // 다른 창에서 온 새 내용이 없어요 (이 창이 직접 받아 적은 경우 등)
+  const fill = (v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.__blob === 'string' && Object.keys(v).length === 1) return blobs.get(v.__blob) || new Blob([]);
+    if (Array.isArray(v)) return v.map(fill);
+    if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = fill(v[k]); }
+    return v;
+  };
+  const out = fill(merged);
+  if (!out || !Array.isArray(out.lore) || !Array.isArray(out.images)) return false;
+  out.updated = Math.max(Date.now(), (theirs.updated || 0) + 1);
+  out.lore.forEach((l) => { l.ext ||= {}; });
+  for (const k of Object.keys(b)) delete b[k];
+  Object.assign(b, out); // 같은 봇 객체를 그대로 써요 (플레이 화면 등이 쥐고 있는 봇이 끊기지 않게)
+  return true;
+}
+async function saveNow(opt) {
   clearTimeout(saveTimer);
   if (state.bot && !state.viewOnly) {
     try { syncLoreSkills(state.bot); } catch {}
     // 바뀐 게 없으면 다시 적지 않아요: 그림 수백 장짜리 봇을 1분마다(클라우드 맞출 때마다) 통째로 다시 쓰면 폰이 느려지고 뜨거워져요
     let sig = '';
-    try { sig = state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { sig = ''; }
-    if (!sig || sig !== savedSig) { await db.putBot(state.bot); savedSig = sig; }
+    const mkSig = () => { try { return state.bot.id + '\n' + JSON.stringify(state.bot, (k, v) => (v instanceof Blob ? 'blob#' + blobNo(v) : v)); } catch { return ''; } };
+    sig = mkSig();
+    if (!sig || sig !== savedSig) {
+      const bot = state.bot; let merged = false;
+      // 닫히는 중(새로고침·탭 닫기)엔 시간이 없어 바로 적어요
+      if (!(opt && opt.fast)) { try { merged = await tabMerge(); } catch (e) { console.warn('다른 창과 합치기', e); } }
+      if (state.bot !== bot) return; // 기다리는 사이 다른 봇으로 넘어갔어요
+      if (merged) sig = mkSig();
+      await db.putBot(bot); savedSig = sig; tabNote(bot);
+      if (merged) {
+        if (!document.querySelector('.playpage')) { document.querySelectorAll('.sheet-bg').forEach((x) => x.remove()); if (document.querySelector('.board')) renderBot(); }
+        toast('🪟 다른 창에서 고친 내용과 합쳤어요', 5000);
+      }
+    }
     const u = state.bot.updated || 0;
     if (cloudStamp.get(state.bot.id) !== u) { cloudStamp.set(state.bot.id, u); cloudPushSoon(state.bot.id); }
   }
@@ -390,7 +433,7 @@ const getBk = () => (bkUI ||= bk.createUI({
   playSave: (p) => playSave(p), playList: (id) => playList(id),
   beforeBot: async (id) => { if (state.bot && state.bot.id === id) await saveNow(); },
   afterBot: async (id) => {
-    if (state.bot && state.bot.id === id) { const f = await db.getBot(id); if (f) { f.lore.forEach((l) => { l.ext ||= {}; }); state.bot = f; cloudStamp.set(id, f.updated || 0); renderBot(); } }
+    if (state.bot && state.bot.id === id) { const f = await db.getBot(id); if (f) { f.lore.forEach((l) => { l.ext ||= {}; }); state.bot = f; tabNote(f); cloudStamp.set(id, f.updated || 0); renderBot(); } }
     else if (!state.bot) home();
   },
 }));
@@ -419,7 +462,7 @@ async function cloudFlush() {
         // 열어 둔 사이 Claude·다른 기기가 고친 내용과 합쳤어요. 화면의 봇도 합친 것으로 바꿔요 (안 바꾸면 다음 저장 때 옛 모습으로 되돌아가요)
         if (state.bot && state.bot.id === id) {
           if ((state.bot.updated || 0) > (b.updated || 0)) { await db.putBot(state.bot); cloudPending.add(id); again = true; } // 합치는 사이 또 고쳤으면 한 번 더 합쳐요
-          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
+          else { const fresh = await db.getBot(id); if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); if (!document.querySelector('.playpage')) renderBot(); } }
         }
         toast('☁️ 다른 곳에서 고친 내용과 합쳤어요', 4000);
       }
@@ -501,7 +544,7 @@ async function doBackupRestore(close, sn, b, what) {
       for (let i = 0; i < 40 && cloudBusy; i++) await new Promise((r) => setTimeout(r, 500));
       await cloudSync(true);
       const fresh = await db.getBot(b.id);
-      if (fresh && state.bot && state.bot.id === b.id) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
+      if (fresh && state.bot && state.bot.id === b.id) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
       else if (!state.bot) home();
     } else {
       // 열려 있던 이야기 화면을 닫고, 목록을 클라우드 모습으로 다시 맞춰요
@@ -546,7 +589,7 @@ async function cloudSync(quiet = true) {
     const mine = state.bot && r.pulled.find((x) => x.id === state.bot.id);
     if (mine && !mine.deleted) {
       const fresh = await db.getBot(state.bot.id);
-      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
+      if (fresh) { fresh.lore.forEach((l) => { l.ext ||= {}; }); state.bot = fresh; tabNote(fresh); cloudStamp.set(fresh.id, fresh.updated || 0); renderBot(); }
     }
     if (mine && mine.deleted) { state.bot = null; home(); }
     else if (!state.bot && r.pulled.length) home();
@@ -708,6 +751,7 @@ async function openBot(id) {
   if (!bot) return home();
   bot.lore.forEach((l) => { l.ext ||= {}; });
   state.bot = bot;
+  tabNote(bot);
   masteryUses = null;
   try { if (syncLoreSkills(bot)) touch(); } catch {}
   cloudStamp.set(bot.id, bot.updated || 0); // 열기만 한 봇은 다시 올리지 않아요 (고치면 updated 가 바뀌어 올라가요)
@@ -1565,6 +1609,8 @@ async function resolveLore(b, note = () => {}, update = () => {}) {
     if (j.world === 'fictional' || j.world === 'earth') g.world = j.world;
     noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.items) ? j.items : []).map((x) => [+x.i, x]));
+    // AI 답에 위치가 하나도 없으면(빈 답·다른 모양) '못 놓음'으로 굳히지 않아요. 굳히면 다시 안 찾게 돼서 핀이 영영 안 생겨요
+    if (!got.size) throw new Error('AI가 위치를 하나도 안 알려 줬어요');
     part.forEach((l, k) => {
       const x = got.get(k);
       g.lore[bidOf(l)] = geoFromAI(b, x, x ? { q: String(x.q || '').slice(0, 80), where: String(x.where || '').slice(0, 40), kind: ['person', 'place', 'portal', 'danger', 'faction', 'event'].includes(x.kind) ? x.kind : 'place' } : {});
@@ -1612,6 +1658,7 @@ async function resolvePlayPlaces(b, p, note = () => {}, update = async () => {})
     if (j.world === 'fictional' || j.world === 'earth') m.geoWorld = j.world;
     noteWorldNames(b, j);
     const got = new Map((Array.isArray(j.places) ? j.places : []).map((x) => [+x.i, x]));
+    if (!got.size) throw new Error('AI가 위치를 하나도 안 알려 줬어요');
     part.forEach((x, k) => {
       const r = got.get(k);
       m.geo[geoKey(x.where)] = geoFromAI(b, r, { q: String((r && r.q) || '').slice(0, 80), label: String((r && r.label) || x.where).slice(0, 30) });
@@ -11880,7 +11927,8 @@ async function downloadRelay() {
 }
 
 // ---------- 시작 ----------
-window.addEventListener('pagehide', saveNow);
+window.addEventListener('pagehide', () => { saveNow({ fast: true }); });
+window.addEventListener('beforeunload', () => { saveNow({ fast: true }); }); // 새로고침·탭 닫기 직전: pagehide 에서 시작한 저장은 끝나기 전에 끊길 수 있어 한 박자 먼저 적어요
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 window.addEventListener('hashchange', () => {
   const m = location.hash.match(/^#(?:bot|play)\/(.+)$/);

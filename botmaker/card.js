@@ -134,7 +134,10 @@ export function toCardJson(bot, { withAssets = true } = {}) {
     group_only_greetings: (extra.data && extra.data.group_only_greetings) || [],
     nickname: (extra.data && extra.data.nickname) || '',
     // 이 도구가 같은 봇인지 알아보는 표시 (리스·더스크는 모르는 칸이라 무시하고 그대로 둬요)
-    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.playStyle ? { playStyle: bot.playStyle } : {}), ...(typeof bot.buzz === 'boolean' ? { buzz: bot.buzz } : {}), ...(bot.world ? { world: bot.world } : {}) } },
+    extensions: { ...((extra.data && extra.data.extensions) || {}), ...risuExt(extra, bot), gongbang_botmaker: { id: bot.id, updated: bot.updated, ...(bot.look ? { look: bot.look } : {}), ...(bot.illust ? { illust: bot.illust } : {}), ...(bot.eras && bot.eras.length ? { eras: bot.eras } : {}), ...(bot.board ? { board: bot.board } : {}), ...(bot.relations && bot.relations.length ? { relations: bot.relations } : {}), ...(bot.tiers ? { tiers: bot.tiers } : {}), ...(bot.items ? { items: bot.items } : {}), ...(bot.moduleIds ? { moduleIds: bot.moduleIds } : {}), ...(bot.embedMods ? { embedMods: bot.embedMods } : {}), ...(bot.playStyle ? { playStyle: bot.playStyle } : {}), ...(typeof bot.buzz === 'boolean' ? { buzz: bot.buzz } : {}), ...(bot.world ? { world: bot.world } : {}),
+      // 이 앱에서 내보낸 파일을 이 앱으로 다시 가져올 때 잃지 않게: 지도 위치·달력·그림체·그림 엔진·삽화 지침, 그림마다 누구 그림인지(who·복장·시기·시드…), 로어북 항목 id(이야기·도감 스킬이 id 로 이어져 있어요)
+      ...(bot.geo ? { geo: bot.geo } : {}), ...(bot.calendar ? { calendar: bot.calendar } : {}), ...(bot.artStyle ? { artStyle: bot.artStyle } : {}), ...(bot.imageEngine ? { imageEngine: bot.imageEngine } : {}), ...(bot.illustGuide ? { illustGuide: bot.illustGuide } : {}),
+      loreIds: bot.lore.map((l) => l.id), ...(withAssets ? { imgs: bot.images.map((im) => { const { blob, sharedFrom, ...m } = im; return m; }) } : {}) } },
     character_book: {
       ...((extra.data && extra.data.character_book) || {}),
       name: bot.name,
@@ -179,6 +182,10 @@ export function toCardJson(bot, { withAssets = true } = {}) {
 }
 
 // ---------- CCv3 → 봇 ----------
+// 이 앱이 내보낸 파일이면 로어북 항목 id 를 그대로 되살려요 (개수·순서가 같을 때만)
+function keepLoreIds(bot, mark) {
+  if (mark && Array.isArray(mark.loreIds) && mark.loreIds.length === bot.lore.length && mark.loreIds.every((x) => typeof x === 'string' && x) && new Set(mark.loreIds).size === mark.loreIds.length) bot.lore.forEach((l, i) => { l.id = mark.loreIds[i]; });
+}
 export function fromCardJson(card, files = {}) {
   let data = card.data || card; // V1은 data 없이 바로 값이 있어요
   if (card.spec === undefined && !card.data) data = card;
@@ -213,8 +220,10 @@ export function fromCardJson(card, files = {}) {
     }; });
   }
   // 그림
+  const mark0 = data.extensions && data.extensions.gongbang_botmaker;
+  const metas = mark0 && Array.isArray(mark0.imgs) && Array.isArray(data.assets) && mark0.imgs.length === data.assets.length ? mark0.imgs : null;
   if (Array.isArray(data.assets)) {
-    for (const a of data.assets) {
+    for (const [ai, a] of data.assets.entries()) {
       const uri = str(a.uri);
       let path = null;
       if (uri.startsWith('embeded://')) path = uri.slice('embeded://'.length);
@@ -230,6 +239,9 @@ export function fromCardJson(card, files = {}) {
         ext,
         blob: new Blob([files[path]], { type: mimeOf(ext) }),
       });
+      // 이 앱이 내보낸 파일이면 그림 정보(누구 그림인지·복장·시기·시드·id)를 그대로 되살려요
+      const m = metas && metas[ai];
+      if (m && typeof m === 'object' && (m.kind || 'other') === kind) { const im = bot.images[bot.images.length - 1]; const { blob: _b, ext: _e, sharedFrom: _s, ...keep } = m; Object.assign(im, keep, { ext, blob: im.blob }); if (typeof im.id !== 'string' || !im.id) im.id = crypto.randomUUID(); }
     }
   }
   const mark = data.extensions && data.extensions.gongbang_botmaker;
@@ -246,6 +258,12 @@ export function fromCardJson(card, files = {}) {
   if (mark && typeof mark.buzz === 'boolean') bot.buzz = mark.buzz;
   if (mark && mark.world && typeof mark.world === 'object') bot.world = mark.world;
   if (mark && Array.isArray(mark.relations)) bot.relations = mark.relations.filter((r) => r && r.a && r.b);
+  if (mark && mark.geo && typeof mark.geo === 'object') bot.geo = mark.geo;
+  if (mark && mark.calendar && typeof mark.calendar === 'object') bot.calendar = mark.calendar;
+  if (mark && mark.artStyle && typeof mark.artStyle === 'object') bot.artStyle = mark.artStyle;
+  if (mark && typeof mark.imageEngine === 'string') bot.imageEngine = mark.imageEngine;
+  if (mark && typeof mark.illustGuide === 'string') bot.illustGuide = mark.illustGuide;
+  keepLoreIds(bot, mark);
   const { character_book, assets, ...rest } = data;
   const keepBook = character_book ? { ...character_book } : undefined;
   if (keepBook) delete keepBook.entries;
@@ -479,6 +497,7 @@ export async function importFile(file) {
           if (c.off) x.enabled = false;
           return x;
         });
+        keepLoreIds(bot, card.data && card.data.extensions && card.data.extensions.gongbang_botmaker);
       }
       const { lorebook, ...rest } = module;
       bot.risum = { module: rest, tail: new Blob([tail]), tailId: crypto.randomUUID() };
