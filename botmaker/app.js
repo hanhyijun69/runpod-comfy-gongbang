@@ -4596,6 +4596,7 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
 - [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 칸을 몰라도 앱이 문서번호·결재란·관인은 채워 주니 있는 것만 써도 돼.
+- 소품 속 결재·서명·수신에 쓰는 계급·직함·이름도 인물 카드에 적힌 그대로 써 (카드에 없는 계급을 지어내지 마).
 - 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘.
 - 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
 const PROP_KINDS = [
@@ -4904,6 +4905,11 @@ function propify(body, r, user) {
         for (const q of nxt) tail.push(q);
         rest += '<br>' + tail.map(propBlockHtml).join('<br>');
         tail.forEach((q) => q.remove());
+      } else if (!END.test(rest)) {
+        // [/끝] 없이 쓴 문서: 번호 목록(1. 2.)은 마크다운이 <ol>로 쪼개 문단 밖으로 빼 버려요 → 바로 뒤에 붙은 목록·표(그 안에 이어 쓴 '구분 | …', '결재: …' 줄 포함)는 같은 카드에 넣어요
+        const grab = []; let q = pEl.nextElementSibling;
+        while (q && /^(OL|UL|TABLE)$/.test(q.tagName) && !PROP_OPEN.test(q.innerHTML) && grab.length < 4) { grab.push(q); q = q.nextElementSibling; }
+        if (grab.length && ['gm', 'rp', 'doc', 'news', 'scrap', 'letter', 'note'].includes(kind && kind[0])) { rest += '<br>' + grab.map(propBlockHtml).join('<br>'); grab.forEach((x) => x.remove()); }
       }
       rest = rest.replace(/\[\s*\/\s*[가-힣]{1,6}\s*\]/g, '');
       const rows = splitRows(rest);
@@ -9076,6 +9082,19 @@ ${out.join('\n')}
   const onBack = async () => {
     if (!host.isConnected) { document.removeEventListener('visibilitychange', onBack); return; }
     if (document.hidden || busyNow || recording || playPending.has(p.id) || !cloud.configured(state.settings)) return;
+    // 다른 기기·채팅에서 봇의 로어/설정을 고쳤으면(예: 장석훈 계급) 열려 있는 이야기의 엔진에도 다시 올려요. 안 그러면 나갔다 들어올 때까지 옛 로어로 계속 써요
+    try {
+      const f = await db.getBot(b.id);
+      const BF = ['lore', 'description', 'scenario', 'personality', 'first_mes', 'system_prompt', 'post_history_instructions', 'alternate_greetings'];
+      const sg = (x) => sigStr(JSON.stringify(BF.map((k) => x[k])));
+      if (f && (f.updated || 0) > (b.updated || 0) && sg(f) !== sg(b)) {
+        for (const k of BF) b[k] = f[k];
+        b.lore.forEach((l) => { l.ext ||= {}; });
+        b.updated = f.updated;
+        await reload();
+        toast('☁️ 고쳐진 봇 설정을 이야기에 반영했어요', 3500);
+      }
+    } catch (e) { console.warn('봇 고침 반영', e); }
     try {
       const r = (await cloud.playList(state.settings, b.id)).find((x) => x.id === p.id);
       if (r && !r.deleted && r.updated > (p.updated || 0)) toast('☁️ 다른 기기에서 이 이야기를 더 진행했어요', 15000, ['최신으로 받기', async () => { const np = await playLoad({ id: p.id, updated: r.updated, cloud: true }).catch(() => null); if (np) { closeMe(); playScreen(np); } }]);
