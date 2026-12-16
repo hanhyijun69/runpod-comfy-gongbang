@@ -9664,19 +9664,26 @@ function stickUnderBar(el) {
   requestAnimationFrame(() => { const sb = document.querySelector('.subbar'); if (sb) el.style.top = Math.round(sb.getBoundingClientRect().bottom) + 'px'; });
   return el;
 }
-// 이야기 봇 편집 화면의 티어는 "시작 때 설정"이에요. 이야기 속에서 바뀐 등급(각성 등)은 여기 안 섞이니, 바뀐 걸 알려 줘요.
+// 이야기 봇은 그 이야기만의 복사본이라, 이야기 속에서 바뀐 등급(각성의 깊이 등)을 티어 표에 따라가게 해요 (원본 봇은 그대로).
+// 이미 반영한 만큼은 b.story.statSeen에 적어 두어서, 손으로 옮긴 건 다음에 덮어쓰지 않아요.
+const statBusy = new WeakSet();
 function storyTierNote(b, c) {
-  if (!b.story || state.viewOnly) return '';
-  const box = h('div', { class: 'hint', style: { background: 'var(--card, #222)', borderRadius: '10px', padding: '10px 12px', margin: '0 0 10px', display: 'none' } });
+  if (!b.story || state.viewOnly || statBusy.has(b)) return '';
+  statBusy.add(b);
   (async () => {
     const x = (await playList(b.id)).filter((y) => !y.deleted).find((y) => y.id === b.story.playId) || (await playList(b.id)).filter((y) => !y.deleted)[0];
     const p = x && await db.getKv(playKey(x.id)); const st = (p && p.mem && p.mem.stat) || {};
-    const rows = Object.entries(st).map(([who, m]) => { const hh = m[tierShort(c)]; return hh && hh.length ? [who, hh[hh.length - 1].to] : null; }).filter(Boolean);
-    if (!rows.length || state.bot !== b) return;
-    box.style.display = '';
-    box.replaceChildren(h('b', {}, `📖 이 표는 이야기 시작 때 설정이에요`), h('div', { style: { margin: '4px 0' } }, `이야기 속에서 달라진 ${tierShort(c)}: `, rows.map(([w, t]) => `${w} → ${t}`).join(' · ')), h('small', {}, '▶ 이어하기 → ☰ → 📚 위키 "이 이야기 지금"에서 바뀐 표로 볼 수 있어요.'));
-  })().catch(() => {});
-  return box;
+    const seen = (b.story.statSeen ||= {}); const t = tiersOf(b); let n = 0;
+    for (const [who, m] of Object.entries(st)) for (const [what, hh] of Object.entries(m)) {
+      if (what === '소속' || !hh.length) continue;
+      const k = who + '|' + what; if ((seen[k] || 0) >= hh.length) continue;
+      const cr = tierCrits(t).find((q) => tierShort(q) === what); if (!cr) continue;
+      cr.items[who] = { ...(cr.items[who] || {}), tier: hh[hh.length - 1].to, note: (cr.items[who] && cr.items[who].note) || '' };
+      seen[k] = hh.length; n++;
+    }
+    if (n && state.bot === b) { touch(); redraw(); toast(`이야기 속에서 바뀐 등급 ${n}개를 티어에 반영했어요`, 5000); }
+  })().catch(() => {}).finally(() => { statBusy.delete(b); });
+  return '';
 }
 function tierView() {
   const b = state.bot;
