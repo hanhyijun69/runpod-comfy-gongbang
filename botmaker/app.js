@@ -2850,6 +2850,8 @@ function risuToTurns(msgs) {
   if (turns[turns.length - 1].role !== 'user') turns.push({ role: 'user', text: '(이어서)' });
   return { system: sys.join('\n\n'), turns };
 }
+// 소품·문서 카드 모양만 (readCss 중 .prop/.pr- 줄 + 종이 + 문서함). 시험 대화처럼 플레이 화면이 아닌 곳에서 써요
+const propOnlyCss = () => readCss(READ_DEFAULT, '#b9adff').split('\n').filter((l) => /^(\.prop|\.pr-|@keyframes prOpen|@media \(prefers-reduced-motion:reduce\)\{\.prop|:host-context\(html\[data-fx=off\]\) \.prop)/.test(l)).join('\n') + PAPER_CSS + DH_CSS;
 const RISU_BASE_CSS = `:host{display:block} .m{margin-bottom:12px} .who{font-size:12px;font-weight:700;color:var(--dim,#7b7593);margin-bottom:3px;display:flex;gap:6px;align-items:center}
 .body{background:var(--paper,#fff);border:1px solid var(--line,#e7e3f1);border-radius:12px;padding:8px 12px;line-height:1.65;overflow-wrap:anywhere;color:var(--text,#2b2838)}
 .u .body{background:var(--accent-weak,#f1edff);border-color:var(--line2,#ddd4ff)} .body p{margin:0 0 .6em} .body p:last-child{margin-bottom:0} .body img{max-width:100%;border-radius:8px}
@@ -2939,13 +2941,14 @@ async function testChat() {
   let busyNow = false;
   const draw = async (pending) => {
     const msgs = E.messages();
-    const parts = [h('style', {}, RISU_BASE_CSS)];
+    const parts = [h('style', {}, RISU_BASE_CSS + propOnlyCss())];
     const bg = await E.background().catch(() => '');
     if (bg) { const d = h('div', {}); d.innerHTML = bg; parts.push(d); }
     const block = async (idx, role) => {
       const body = h('div', { class: 'body chattext' });
       body.innerHTML = await E.render(idx).catch((err) => `<pre>${String(err.message || err)}</pre>`);
-      if (role !== 'user') { try { readify(body, { ...rd, prop: rd.fxProp !== false }, b, [...new Set([...castOf(b), ...Object.keys((p.mem && p.mem.cast) || {}), user])]); } catch (e) { console.warn('읽기 모양 실패', e); } }
+      // 시험 대화(밝은 화면)에는 소품·문서 카드만 입혀요 (예전엔 없는 변수를 불러 조용히 실패해 표식이 글자 그대로 보였어요)
+      if (role !== 'user') { const rd = readOf(); try { if (rd.fxDocs !== false || rd.fxProp !== false) propPrep(body); if (rd.fxDocs !== false) dossify(body, user); if (rd.fxProp !== false) propify(body, rd, user); } catch (e) { console.warn('소품 카드 실패', e); } }
       const who = h('div', { class: 'who' }, role === 'user' ? user : b.name || '봇');
       if (idx < 0 && greets.filter(Boolean).length > 1 && !msgs.length) {
         const go = (d) => async () => { do gi = (gi + d + greets.length) % greets.length; while (!greets[gi]); E.setGreeting(gi - 1); draw(); };
@@ -4578,9 +4581,9 @@ function readCss(r, dialog) {
 .pr-hd{font-weight:800;font-size:1.15em;line-height:1.35;margin-bottom:.4em;padding-bottom:.35em;border-bottom:1px solid #8a867a}
 .pr-sms{background:#0f1118;padding:10px;color:#eee !important}
 .pr-phone{display:flex;flex-direction:column;gap:6px;max-width:340px;margin:0 auto;padding:10px;border-radius:18px;background:#10131c;border:2px solid #2c3142}
-.pr-b{align-self:flex-start;max-width:82%;padding:6px 12px;border-radius:4px 16px 16px 16px;background:#2d3142;color:#eef0fa !important;font-size:.95em}
-.pr-b *{color:inherit !important} .pr-b small{display:block;font-size:.72em;opacity:.7;margin-bottom:1px}
-.pr-b.me{align-self:flex-end;border-radius:16px 4px 16px 16px;background:#4c7cf0}
+.pr-b{align-self:flex-start;max-width:82%;padding:6px 12px;border-radius:4px 16px 16px 16px;background:#2d3142;color:#eef0fa !important;font-size:.95em;overflow-wrap:anywhere;word-break:keep-all}
+.pr-b *{color:inherit !important} .pr-b small{display:block;font-size:.78em;color:#aeb3c8 !important;margin-bottom:1px}
+.pr-b.me{align-self:flex-end;border-radius:16px 4px 16px 16px;background:#3563d6}.pr-b.me small{color:#dce5ff !important}
 .pr-l+.pr-l{margin-top:.35em}${PAPER_CSS}`;
 }
 
@@ -4590,14 +4593,18 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [편지] 소리에게,\\n거기는 많이 춥지? 밥 거르지 말고.\\n— 서현 씀
 예) [문자] 서현: 어디야?\\n나: 지금 가는 중
 예) [기사] 균열 인근 폐업 상점 잇따라 | 4일 오전 북구 일대에서…
-예) [서류] 제목: 정밀 검사 동의서\n대상: 민간 협조 인원 1번\n항목: 채혈 / 영상 촬영\n비고: 이상 반응 시 현장 판단에 따름\n서명:\n예) [쪽지] 오늘 밤엔 문 열지 마.\\n날 밝으면 설명할게.\\n— 소리
+예) [서류] 제목: 정밀 검사 동의서\\n대상: 민간 협조 인원 1번\\n항목: 채혈 / 영상 촬영\\n비고: 이상 반응 시 현장 판단에 따름\\n서명:
+예) [쪽지] 오늘 밤엔 문 열지 마.\\n날 밝으면 설명할게.\\n— 소리
 예) [공문] 기관: 합동대응본부\\n문서번호: 합동대응-2026-0142호\\n시행일자: 2026. 12. 14.\\n수신: 수도권 지부장\\n보안: 대외비\\n제목: 통제구역 설정 알림\\n1. 관련: 지침 제12호.\\n구역 | 반경 | 시간\\nA | 300m | 상시\\n결재: 담당 이서진, 팀장 구민서\\n명의: 합동대응본부장
 예) [보고서] 제목: 북구 3번 균열 조사\\n등급: 위험 B+\\n작성: 한도윤\\n일시: 12. 13. 22:40\\n■ 요약\\n균열이 80m 번졌다.\\n막대: 마나 농도 | 72\\n- 발자국 7개\\n- 피해자 [가림:김아무개]
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
 - [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 칸을 몰라도 앱이 문서번호·결재란·관인은 채워 주니 있는 것만 써도 돼.
 - 소품 속 결재·서명·수신에 쓰는 계급·직함·이름도 인물 카드에 적힌 그대로 써 (카드에 없는 계급을 지어내지 마).
-- 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘.
+- 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘. 메일·DM·알림 창에 뜬 글, 한 줄짜리 문자도 마찬가지야.
+- 기관이 보낸 문서(수신·제목·번호 붙은 지시)는 [서류] 말고 [공문]. [서류]는 동의서·서약서·계약서·신청서·명단 같은 양식.
+- 소품 안에 번호 줄(1. 2.)이나 - 목록·표가 있거나 빈 줄로 문단을 나눴으면 마지막에 꼭 [/끝]을 붙여.
+- 표식은 문단 맨 앞에 그대로 써(**굵게**·# 제목·> 인용으로 감싸지 마).
 - 소품이 안 나오는 장면에는 쓰지 마. 소품 글을 본문 문장에 풀어서 또 쓰지 마(중복 금지).`;
 const PROP_KINDS = [
   ['letter', '✉️', '편지', /^(편지|서신|쪽지편지|유서|이메일|메일|전자우편)$/], ['sms', '💬', '문자', /^(문자|메시지|메세지|카톡|톡|DM|디엠)$/],
@@ -4611,14 +4618,14 @@ const PROP_OPEN = new RegExp('^\\s*\\[\\s*(' + ['편지', '서신', '유서', '�
 // 📄 종이 모양 소품 (공문·보고서·쪽지·기사·재난문자): 글자는 AI가 쓴 그대로, 관인·결재란·도장 같은 장식만 붙여요
 const PAPER_CSS = `
 .pr-paper{margin:0 10px 12px}
-.pr-badge{flex:none;font-size:10px;padding:1px 6px;border-radius:4px;background:#7a1f2b;color:#ffd9de;font-weight:700}
+.pr-badge{flex:none;font-size:11px;padding:1px 6px;border-radius:4px;background:#7a1f2b;color:#ffd9de;font-weight:700}
 .pr-act{display:flex;gap:6px;margin-top:8px}
 .pr-btn{flex:1;padding:8px 0;border-radius:8px;border:1px solid #4a4470;background:#23232f;color:#d9d4f5;font-size:13px;cursor:pointer}
 .pr-btn:disabled{opacity:.6}
 .pp-big{zoom:1.18;padding:4px 0}
 .pp{font-size:14px;line-height:1.6;color:#1c1c1c;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
 .pp *{color:inherit}
-.pp p,.pp li{color:inherit !important}
+.pp p,.pp li,.chattext .pp p,.chattext .pp li{color:inherit !important}
 .pp-p{margin:.3em 0}
 .pp-red{background:#111;color:#111 !important;border-radius:2px;padding:0 3px;user-select:none}
 .pp-tb{width:100%;border-collapse:collapse;font-size:.88em;margin:.5em 0;font-family:'Noto Sans KR',sans-serif}
@@ -4652,7 +4659,7 @@ const PAPER_CSS = `
 .dc-sg{margin-top:14px;border-top:1px solid #999;padding-top:10px}
 .dc-sr{display:flex;align-items:flex-end;gap:8px;margin:12px 0 4px;font-size:.95em}.dc-sr b{flex:none;font-weight:800}
 .dc-ln{flex:1;min-width:0;border-bottom:1.5px solid #1c1c1c;height:2.3em;line-height:2.3em;font-family:'Nanum Pen Script',cursive;font-size:1.5em;color:#1b3a8a !important;padding-left:6px}
-.dc-in{flex:none;width:2.6em;height:2.6em;border:1.5px dashed #999;border-radius:50%;color:#999 !important;font-size:.72em;display:flex;align-items:center;justify-content:center}
+.dc-in{flex:none;width:2.6em;height:2.6em;border:1.5px dashed #888;border-radius:50%;color:#6b6b6b !important;font-size:.72em;display:flex;align-items:center;justify-content:center}
 .dc-in{white-space:nowrap;letter-spacing:0}.dc-in.on{font-size:.68em;border:2.5px solid #b3262e;color:#b3262e !important;border-style:solid;transform:rotate(6deg);font-weight:800;mix-blend-mode:multiply}
 .dc-org{text-align:center;font-size:.9em;margin-top:12px;font-weight:700;letter-spacing:.1em}
 .pp-rp{background:#f7f7f4;border:1px solid #bdbdb3;font-family:'Noto Sans KR',sans-serif;box-shadow:0 6px 18px #0008;overflow:hidden}
@@ -4679,9 +4686,78 @@ function propSibs(pEl, stopRe) {
   const nxt = []; let closed = false, q = pEl.nextElementSibling;
   for (let n = 0; q && n < 12; n++, q = q.nextElementSibling) {
     if (!/^(P|OL|UL|TABLE)$/.test(q.tagName) || stopRe.test(q.innerHTML)) break;
-    nxt.push(q); if (/\[\s*\/\s*끝\s*\]/.test(q.textContent)) { closed = true; break; }
+    nxt.push(q); if (PROP_END.test(q.textContent)) { closed = true; break; }
   }
   return { nxt, closed };
+}
+// 닫는 표식: [/끝] 또는 [/공문]·[/보고서] 처럼 종류 이름
+const PROP_END = /\[\s*\/\s*(?:끝|[가-힣A-Za-z]{1,6})\s*\]/;
+// 문서 줄처럼 보이는지 ("항목: 값"·표 줄·번호·목록·■ 머리·막대·붙임/결재/명의) — [/끝] 없이 문단이 갈라졌을 때 이어 붙일지 판단
+const propDocLine = (l) => /^(?:[^\s:：|"“][^:：|"“]{0,13}\s*[:：]\s*\S|\d{1,2}\s*[.)]\s|[-·•*]\s|[■□▶▪※#]|막대\s*[:：])/.test(l) || isRow(l);
+const propSig = (l) => /^[—–-]{1,2}\s*\S/.test(l) || /(?:올림|드림|씀|보냄|으로부터)\.?$/.test(l) && l.length <= 24;
+// [/끝] 없이 끝난 소품: 마크다운이 번호·목록 줄에서 문단을 끊어 버리면 나머지가 카드 밖으로 새요 → 종류에 맞게 이어지는 형제만 더 모아요
+function propLoose(pEl, key, rows, stopRe) {
+  const out = []; let q = pEl.nextElementSibling;
+  const txt = (e) => (e.tagName === 'P' ? e.innerHTML.split(/<br\s*\/?>/i).map((x) => x.replace(/<[^>]+>/g, '').trim()).filter(Boolean) : []);
+  const docish = /^(gm|rp|doc|req|exam|death|miss|notice|cert|map|hud|board|price)$/.test(key);
+  if (docish) {
+    for (let n = 0; q && n < 12; n++, q = q.nextElementSibling) {
+      if (!/^(P|OL|UL|TABLE)$/.test(q.tagName) || stopRe.test(q.innerHTML)) break;
+      if (q.tagName === 'P') { const L = txt(q); if (!L.length || !L.every(propDocLine)) break; }
+      out.push(q);
+    }
+  } else if (/^(note|news|letter|scrap)$/.test(key) && q && /^(OL|UL|TABLE)$/.test(q.tagName)) {
+    // 수첩·기사·편지에 바로 붙은 번호 목록·표 (마크다운이 문단 밖으로 뺀 것)
+    for (let n = 0; q && n < 4 && /^(OL|UL|TABLE)$/.test(q.tagName) && !stopRe.test(q.innerHTML); n++, q = q.nextElementSibling) out.push(q);
+  } else if (key === 'letter' || key === 'scrap') {
+    // 맺음말(— 이름 / 올림·드림)이 나올 때까지만. 끝내 안 나오면 아무것도 안 붙여요
+    if (rows.length && propSig(rows[rows.length - 1].replace(/<[^>]+>/g, '').trim())) return [];
+    const got = [];
+    for (let n = 0; q && n < 8; n++, q = q.nextElementSibling) {
+      if (q.tagName !== 'P' || stopRe.test(q.innerHTML) || /^[“"]/.test(q.textContent.trim())) break;
+      got.push(q); const L = txt(q); if (L.length && propSig(L[L.length - 1])) return got;
+    }
+  } else if (key === 'sms' || key === 'chat') {
+    for (let n = 0; q && n < 6; n++, q = q.nextElementSibling) {
+      if (q.tagName !== 'P' || stopRe.test(q.innerHTML)) break;
+      const L = txt(q); if (!L.length || !L.every((l) => PROP_SMS_LINE.test(l))) break;
+      out.push(q);
+    }
+  }
+  return out;
+}
+const PROP_SMS_LINE = /^[^:："“'‘\s][^:："“'‘]{0,11}?(?:\s*\(\d{1,2}:\d{2}\))?\s*[:：]\s*[^"“\s]/;
+// 표식 손질 (dossify·propify 전에 한 번): **[공문]**·### [공문]·> [편지]·문장 중간 [문자] 를 문단 맨 앞 표식으로 바꿔요
+function propPrep(body) {
+  const wrap = buzzWrapOf(body);
+  const ANY = new RegExp('\\[\\s*(?:' + PROP_OPEN.source.match(/\(([^)]*)\)/)[1] + '|' + DH_WORDS.join('|') + ')\\s*\\]');
+  const out = (e) => (wrap && wrap.contains(e)) || e.closest('details') || e.closest('pre') || e.closest('code');
+  // 제목(#)만 표식인 줄 → 문단
+  for (const hd of [...body.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')]) {
+    if (out(hd)) continue;
+    if (new RegExp('^\\s*' + ANY.source + '\\s*$').test(hd.textContent)) { const np = document.createElement('p'); np.textContent = hd.textContent.trim(); hd.replaceWith(np); }
+  }
+  // 인용(>) 안에 표식으로 시작하는 소품 → 인용을 벗겨요 ('관찰 메모' 인용은 그대로)
+  for (const bq of [...body.querySelectorAll(':scope > blockquote')]) {
+    if (out(bq)) continue;
+    const f = bq.firstElementChild; if (!f || f.tagName !== 'P' || !new RegExp('^\\s*' + ANY.source).test(f.textContent)) continue;
+    bq.replaceWith(...bq.childNodes);
+  }
+  for (const pEl of [...body.querySelectorAll(':scope > p, :scope > div > p')]) {
+    if (out(pEl) || pEl.closest('blockquote')) continue;
+    // **[문자]** → [문자]
+    { const o = pEl.innerHTML, n = o.replace(/^\s*<(strong|b|em)>\s*(\[[^\]<]{1,12}\])\s*<\/\1>/i, '$2'); if (n !== o) pEl.innerHTML = n; }
+    if (!ANY.test(pEl.innerHTML)) continue;
+    // 문장 중간·줄 중간의 표식 → 앞부분은 본문 문단으로 떼어 내요 (줄바꿈 뒤, 또는 문장 끝 . ! ? … 뒤에 올 때만)
+    const html = pEl.innerHTML;
+    const re = new RegExp('(<br\\s*/?>\\s*|[.!?…。][”"’\']?\\s+)(?=' + ANY.source + ')', 'i');
+    const m = html.match(re);
+    if (m && m.index > 0 && !new RegExp('^\\s*' + ANY.source).test(html)) {
+      const before = html.slice(0, m.index + (m[1].startsWith('<') ? 0 : m[1].trimEnd().length)).trim();
+      const after = html.slice(m.index + m[0].length);
+      if (before.replace(/<[^>]+>/g, '').trim()) { const bp = document.createElement('p'); bp.innerHTML = before; pEl.before(bp); pEl.innerHTML = after; }
+    }
+  }
 }
 const propBlockHtml = (q) => {
   const flat = (x) => x.replace(/<\/?p[^>]*>/gi, (m) => (m[1] === '/' ? '<br>' : '')).replace(/(<br\s*\/?>\s*)+$/i, '');
@@ -4690,7 +4766,8 @@ const propBlockHtml = (q) => {
   return q.innerHTML;
 };
 const PAPER_KINDS = new Set(['doc', 'gm', 'rp', 'scrap', 'news', 'alert']);
-const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.textContent.replace(/\s+/g, ' ').trim(); };
+// 글자만 꺼내되, 마크다운이 이미 바꾼 굵게·그은 글은 **·~~ 로 되살려요 (inl 이 다시 그려요)
+const ptxt = (x) => { const d = document.createElement('div'); d.innerHTML = String(x).replace(/<\/?(?:strong|b)\b[^>]*>/gi, '**').replace(/<\/?(?:del|s|strike)\b[^>]*>/gi, '~~'); return d.textContent.replace(/\s+/g, ' ').replace(/\*\*\s*\*\*/g, '').trim(); };
 // [가림:글] → 검은 줄로 가린 글, **굵게**, ~~그은 글~~
 const inl = (t) => {
   const out = [], re = /\[\s*가림\s*[:：]?\s*([^\]]*)\]|\*\*([^*]+)\*\*|~~([^~]+)~~/g; let i = 0, m;
@@ -4744,21 +4821,22 @@ function paperGm(rows) {
   if (!stamp && /대외비|기밀|비밀|극비/.test(L.join(' '))) stamp = /극비/.test(L.join(' ')) ? '극비' : /기밀|비밀/.test(L.join(' ')) ? '비밀' : '대외비';
   if (org && !sign) sign = org.trim() + (/장$/.test(org.trim()) ? '' : '장');
   if (org && !appr.length) appr.push(['담당', ''], ['검토', ''], ['결재', '']);
-  const seal = (org || sign).replace(/\s/g, '').slice(0, 4);
+  const seal = (org || sign).replace(/[\s*~]/g, '').slice(0, 4);
   const el = h('div', { class: 'pp pp-gm' },
-    org && h('div', { class: 'gm-org' }, org, sub && h('small', {}, sub)),
+    org && h('div', { class: 'gm-org' }, inl(org), sub && h('small', {}, inl(sub))),
     stamp && h('div', { class: 'gm-stamp' }, stamp),
-    meta.length > 0 && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])),
-    title && h('div', { class: 'gm-ti' }, '제목: ', title),
+    meta.length > 0 && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, inl(v))])),
+    title && h('div', { class: 'gm-ti' }, '제목: ', inl(title)),
     h('div', { class: 'gm-bd' }, ppBody(body)),
     attach && h('div', { class: 'gm-at' }, '붙임: ' + attach + (/끝\.?$/.test(attach) ? '' : '  끝.')),
-    sign && h('div', { class: 'gm-sign' }, sign, seal && h('span', { class: 'gm-seal' }, seal.slice(0, 2), h('br'), seal.slice(2))),
+    sign && h('div', { class: 'gm-sign' }, inl(sign), seal && h('span', { class: 'gm-seal' }, seal.slice(0, 2), h('br'), seal.slice(2))),
     appr.length > 0 && h('div', { class: 'gm-appr' }, appr.map(([r, n]) => h('div', {}, h('i', {}, r), h('span', {}, n)))),
     foot && h('div', { class: 'gm-ft' }, foot));
   return { el, title: title || L[0] || '', badge: stamp };
 }
 function paperDoc(rows) {
-  const L = rows.map(ptxt).filter(Boolean);
+  // '성명: ____ 서명: ____' 처럼 빈칸 밑줄이 한 줄에 여럿 → 칸마다 나눠요 (밑줄은 빈칸)
+  const L = rows.map(ptxt).filter(Boolean).flatMap((l) => (/_{3,}/.test(l) ? l.split(/\s+(?=[가-힣]{1,6}\s*[:：])/) : [l])).map((l) => l.replace(/_{3,}/g, '').trim()).filter(Boolean);
   const kv = [], body = [], signs = []; let title = '', org = '', no = '', date = '', stamp = '', hadSign = false;
   for (const l of L) {
     let m;
@@ -4767,8 +4845,8 @@ function paperDoc(rows) {
     else if ((m = l.match(KV('문서번호|번호')))) no = m[2];
     else if ((m = l.match(KV('작성일|발급일|일자|날짜')))) date = m[2];
     else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
-    else if ((m = l.match(KV('서명|서명란|날인|동의자|서약자|신청인|본인|갑|을')))) { hadSign = true; signs.push([m[1] === '서명란' || m[1] === '날인' ? '서명' : m[1], m[2].replace(/\s*\((인|서명)\)\s*$/, '').trim()]); }
-    else if (!/^\d+[.)]/.test(l) && !isRow(l) && (m = l.match(/^([^:：|\d][^:：|]{0,7})\s*[:：]\s*(.*)$/))) kv.push([m[1].trim(), m[2]]);
+    else if ((m = l.match(KV('서명|서명란|날인|동의자|서약자|신청인|본인|갑|을'))) || ((m = l.match(KV('성명|이름'))) && !m[2].trim())) { hadSign = true; signs.push([m[1] === '서명란' || m[1] === '날인' ? '서명' : m[1], m[2].replace(/\s*\((인|서명)\)\s*$/, '').trim()]); }
+    else if (!/^\d+[.)]/.test(l) && !isRow(l) && (m = l.match(/^([^:：|\d\s][^:：|]{0,11})\s*[:：]\s*(.*)$/)) && (m[1].match(/\s/g) || []).length <= 2) kv.push([m[1].trim(), m[2]]);
     else body.push(l);
   }
   // 제목: 줄이 없으면: 첫 줄이 짧은 이름(예: '조건')이면 그걸 제목으로, 아니면 큰 제목 대신 작은 '추가 기재' 줄
@@ -4802,7 +4880,7 @@ function paperRp(rows) {
   if (!kv.some(([k]) => /번호/.test(k))) { let n = 11; for (const c of title + L.length) n = (n * 29 + c.charCodeAt(0)) % 9973; kv.unshift(['문서번호', 'RP-' + String(n).padStart(4, '0')]); }
   const el = h('div', { class: 'pp pp-rp' },
     h('div', { class: 'rp-top' }, h('b', {}, label || '보고서'), grade && h('span', { class: 'rp-grade' }, grade)),
-    h('div', { class: 'rp-bd' }, title && h('h4', {}, title), kv.length > 0 && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, v)])), ppBody(body, { heads: true, bars: true })));
+    h('div', { class: 'rp-bd' }, title && h('h4', {}, inl(title)), kv.length > 0 && h('div', { class: 'rp-kv' }, kv.map(([k, v]) => [h('b', {}, k), h('span', {}, inl(v))])), ppBody(body, { heads: true, bars: true })));
   return { el, title: title || L[0] || '', badge: grade };
 }
 // ✍️ 손글씨 글꼴(Gaegu·나눔손글씨 펜): 앱에 글꼴이 안 들어 있어서, 쪽지·수첩이 나올 때 한 번만 받아 와요 (못 받으면 고딕체로 읽기 좋게 나와요). 글꼴은 화면 안쪽(shadow)이 아니라 문서 머리에 걸어야 해요
@@ -4830,7 +4908,7 @@ function paperNews(rows) {
     else if ((m = l.match(KV('일자|날짜')))) date = m[2];
     else if ((m = l.match(KV('기자')))) by = m[2];
     else if ((m = l.match(KV('사진')))) photo = m[2];
-    else if (!title && L.length > 1 && l === L[0]) title = l;
+    else if (!title && l === L[0] && (L.length > 1 || l.length <= 60)) title = l;
     else body.push(l);
   }
   const el = h('div', { class: 'pp pp-nw' },
@@ -4850,7 +4928,7 @@ const PAPER_FN = { doc: paperDoc, gm: paperGm, rp: paperRp, scrap: paperScrap, n
 const PROP_HOOK = { keep: null, docs: () => [] }; // 플레이 화면이 넣어 줘요 (보관 📌)
 function paperBig(kind, rows, title) {
   const w = h('div', { class: 'pp-big' }, PAPER_FN[kind](rows).el);
-  return sheet((kind === 'gm' ? '📄 ' : PROP_KINDS.find((k) => k[0] === kind)[1] + ' ') + (title || PROP_KINDS.find((k) => k[0] === kind)[2]), h('style', {}, PAPER_CSS), w);
+  return sheet((kind === 'gm' ? '📄 ' : PROP_KINDS.find((k) => k[0] === kind)[1] + ' ') + String(title || PROP_KINDS.find((k) => k[0] === kind)[2]).replace(/\*\*|~~/g, '').replace(/\[\s*가림[^\]]*\]/g, '██').replace(/^\[[^\]]{1,20}\]\s*/, '').replace(/^(.{34}).+$/, '$1…'), h('style', {}, PAPER_CSS), w);
 }
 function propCard(kind, rows, user) {
   const [key, ico, label] = kind;
@@ -4863,10 +4941,10 @@ function propCard(kind, rows, user) {
   if (paper) { /* 위에서 만듦 */ } else if (key === 'sms') {
     const box = h('div', { class: 'pr-phone' });
     for (const x of rows) {
-      const m = x.match(/^(?:<[^>]+>)*\s*([^:：<>"“]{1,12}?)\s*[:：]\s*([\s\S]+)$/);
-      const name = m ? m[1].trim() : '', txt = m ? m[2] : x;
+      const m = x.match(/^(?:<[^>]+>)*\s*([^:：<>"“(]{1,12}?)\s*(?:\((\d{1,2}:\d{2})\))?\s*[:：]\s*([\s\S]+)$/);
+      const name = m ? m[1].trim() : '', at = m && m[2] ? m[2] : '', txt = m ? m[3] : x;
       const sp = h('div', { class: 'pr-b' + (mine(name) ? ' me' : '') });
-      if (name && !mine(name)) sp.append(h('small', {}, name));
+      if ((name && !mine(name)) || at) sp.append(h('small', {}, [mine(name) ? '' : name, at].filter(Boolean).join(' · ')));
       const t = h('span', {}); t.innerHTML = txt; sp.append(t); box.append(sp);
     }
     inner.append(box);
@@ -4897,27 +4975,42 @@ function propify(body, r, user) {
     if (mk) {
       const kind = propKind(mk[1]);
       let rest = html.slice(mk[0].length);
-      const tail = [];
-      // 여러 문단: [/끝]이 있으면 그 문단까지 (최대 8문단)
-      const END = /\[\s*\/\s*(?:끝|[가-힣A-Za-z]{1,4})\s*\]/;
-      const { nxt, closed } = propSibs(pEl, new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
-      if (!END.test(rest) && closed) {
-        for (const q of nxt) tail.push(q);
-        rest += '<br>' + tail.map(propBlockHtml).join('<br>');
-        tail.forEach((q) => q.remove());
-      } else if (!END.test(rest)) {
-        // [/끝] 없이 쓴 문서: 번호 목록(1. 2.)은 마크다운이 <ol>로 쪼개 문단 밖으로 빼 버려요 → 바로 뒤에 붙은 목록·표(그 안에 이어 쓴 '구분 | …', '결재: …' 줄 포함)는 같은 카드에 넣어요
-        const grab = []; let q = pEl.nextElementSibling;
-        while (q && /^(OL|UL|TABLE)$/.test(q.tagName) && !PROP_OPEN.test(q.innerHTML) && grab.length < 4) { grab.push(q); q = q.nextElementSibling; }
-        if (grab.length && ['gm', 'rp', 'doc', 'news', 'scrap', 'letter', 'note'].includes(kind && kind[0])) { rest += '<br>' + grab.map(propBlockHtml).join('<br>'); grab.forEach((x) => x.remove()); }
+      const stopRe = new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source);
+      // 여러 문단: [/끝](또는 [/공문] 같은 닫는 표식)이 있으면 그 문단까지 (최대 12개)
+      if (!PROP_END.test(rest)) {
+        const { nxt, closed } = propSibs(pEl, stopRe);
+        let more = closed ? nxt : kind ? propLoose(pEl, kind[0], splitRows(rest), stopRe) : [];
+        if (!more.length && kind && !/^(gm|rp|doc)$/.test(kind[0]) && !splitRows(rest).some((x) => x.replace(/<[^>]+>/g, '').trim()) && nxt.length && nxt[0].tagName === 'P' && !/^[“"'‘—–-]/.test(nxt[0].textContent.trim())) more = [nxt[0]]; // 표식만 한 줄에 쓰고 내용은 다음 문단
+        if (more.length) { rest += '<br>' + more.map(propBlockHtml).join('<br>'); more.forEach((q) => q.remove()); }
       }
-      rest = rest.replace(/\[\s*\/\s*[가-힣]{1,6}\s*\]/g, '');
-      const rows = splitRows(rest);
-      if (!kind || !rows.length) continue;
-      pEl.replaceWith(propCard(kind, rows.map(stripQ), user));
+      rest = rest.replace(/\[\s*\/\s*[가-힣A-Za-z]{1,6}\s*\]/g, '');
+      if (!kind) continue;
+      // 한 문단 안에 표식이 또 나오면: 같은 종류는 표식만 지우고, 다른 종류는 카드를 따로 만들어요
+      const groups = [[kind, []]];
+      for (const row of splitRows(rest)) {
+        const m2 = row.match(PROP_OPEN); const k2 = m2 && propKind(m2[1]);
+        if (k2 && k2 !== groups[groups.length - 1][0]) groups.push([k2, [row.slice(m2[0].length)].filter((x) => x.trim())]);
+        else groups[groups.length - 1][1].push(k2 ? row.slice(m2[0].length) : row);
+      }
+      const cards = groups.filter(([, rs]) => rs.some((x) => x.replace(/<[^>]+>/g, '').trim())).map(([k, rs]) => propCard(k, rs.filter((x) => x.trim()).map(stripQ), user));
+      if (cards.length) pEl.replaceWith(...cards); else pEl.remove(); // 내용 없는 표식만 덩그러니 있으면 지워요
       continue;
     }
-    // 표식이 없어도: 문자·메시지로 시작하는 줄, 또는 맺음말이 뚜렷한 편지 대사 한 문단 (보수적으로만)
+    // 표식이 없어도 (보수적으로만): ① '제목:'과 수신·기관·문서번호 줄이 있는 문서 문단 → 공문
+    const lines = splitRows(html).map((x) => x.replace(/<[^>]+>/g, '').trim()).filter(Boolean);
+    if ((lines.length >= 3 || (lines.length === 2 && /^(OL|UL|TABLE)$/.test((pEl.nextElementSibling || {}).tagName || ''))) && lines.some((l) => /^제목\s*[:：]/.test(l)) && lines.some((l) => /^(수신|기관|발신|문서번호|시행일자)\s*[:：]/.test(l)) && lines.filter(propDocLine).length >= lines.length * 0.6) {
+      const more = propLoose(pEl, 'gm', [], new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
+      const rows = splitRows(html + (more.length ? '<br>' + more.map(propBlockHtml).join('<br>') : '')); more.forEach((q) => q.remove());
+      pEl.replaceWith(propCard(propKind('공문'), rows, user)); continue;
+    }
+    // ② 휴대폰·문자 얘기 바로 다음에 "이름: 내용" 줄만 2줄 이상 → 문자
+    const prevT = (pEl.previousElementSibling && pEl.previousElementSibling.textContent || '').slice(-90);
+    if (lines.length >= 2 && lines.every((l) => PROP_SMS_LINE.test(l)) && /(?:문자|메시지|카톡|톡|알림|답장|DM)[가-힣]{0,2}\s?(?:[가-힣]+\s)?(?:왔|떴|도착|울|들어|와 있)|(?:휴대폰|핸드폰|폰)[가-힣]{0,2}\s?(?:[가-힣]+\s)?(?:울렸|울린|진동|떴|켜|들여다|확인)|진동(?:했|이 울)|화면에\s?(?:[가-힣]+\s)?(?:떴|뜬|떠)/.test(prevT)) {
+      const more = propLoose(pEl, 'sms', [], new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
+      const rows = splitRows(html + (more.length ? '<br>' + more.map(propBlockHtml).join('<br>') : '')); more.forEach((q) => q.remove());
+      pEl.replaceWith(propCard(PROP_KINDS[1], rows, user)); continue;
+    }
+    // ③ 문자·메시지로 시작하는 줄, 또는 맺음말이 뚜렷한 편지 대사 한 문단
     const sm = text.match(/^(?:[가-힣A-Za-z ]{0,10})?(?:문자|메시지|카톡)\s*[:：]\s*[“"]([^”"]{1,140})[”"]$/);
     if (sm && pEl.querySelectorAll('br').length === 0) { pEl.replaceWith(propCard(PROP_KINDS[1], [stripQ(html.replace(/^[^“"]*(?=[“"])/, ''))], user)); continue; }
     if (/^[“"][\s\S]{40,}[”"]$/.test(text) && pEl.querySelectorAll('mark').length <= 1) {
@@ -4967,7 +5060,7 @@ const DH_CSS = `
 .dh-in.dh-death{background:#ecebea;border-color:#555}.dh-in.dh-death .dh-stamp{border-color:#222;color:#222 !important}
 .dh-in.dh-req{background:#f1e6cf;border-color:#d8c8a3}
 .dh-in.dh-chat{padding:10px;background:#b2c7da;border-color:#8fa6ba;font-family:inherit}
-.gc-t{text-align:center;font-weight:700;font-size:.82em;color:#fff !important;background:#0004;border-radius:99px;padding:2px 0;margin-bottom:8px}
+.gc-t{text-align:center;font-weight:700;font-size:.82em;color:#fff !important;background:#0007;border-radius:99px;padding:2px 0;margin-bottom:8px}
 .gc-m{display:flex;gap:6px;margin:6px 0;align-items:flex-start}.gc-av{width:34px;height:34px;border-radius:13px;flex:none;display:grid;place-items:center;font-size:.8em;color:#fff !important;font-weight:700}
 .gc-nm{font-size:.72em}.gc-b{background:#fff;border-radius:2px 12px 12px 12px;padding:5px 10px;font-size:.9em;max-width:230px;color:#111 !important}
 .gc-m.me{justify-content:flex-end}.gc-m.me .gc-b{background:#fee500;border-radius:12px 2px 12px 12px}
@@ -5015,7 +5108,7 @@ function dhCard(kind, rows, user, date) {
       const p = parse(x); const me = p && mine(p[0]);
       const bb = h('div', { class: 'gc-b' }); bb.innerHTML = p ? p[1] : x;
       if (me) inner.append(h('div', { class: 'gc-m me' }, bb));
-      else inner.append(h('div', { class: 'gc-m' }, h('div', { class: 'gc-av', style: { background: `hsl(${dhHue(p ? p[0] : '?')},45%,55%)` } }, p ? [...p[0]][0] : '?'), h('div', {}, p && h('div', { class: 'gc-nm' }, p[0]), bb)));
+      else inner.append(h('div', { class: 'gc-m' }, h('div', { class: 'gc-av', style: { background: `hsl(${dhHue(p ? p[0] : '?')},45%,35%)` } }, p ? [...p[0]][0] : '?'), h('div', {}, p && h('div', { class: 'gc-nm' }, p[0]), bb)));
     }
   } else if (key === 'cert') {
     const f = {}; rows.forEach((x) => { const m = plain(x).match(/^([^:：]{1,10}?)\s*[:：]\s*([\s\S]+)$/); if (m) f[m[1].trim()] = m[2]; });
@@ -5045,7 +5138,7 @@ function dhCard(kind, rows, user, date) {
     rows.forEach((x, i) => { const c = plain(x).split('|').map((y) => y.trim()); const n = h('div', { class: 'gb-n ' + (i % 2 ? 'r' : 'l') }, c.length > 1 && h('span', { class: 'gb-g' }, c[0].replace(/급$/, '')), h('b', {}, c.length > 1 ? c[1] : c[0]), c.slice(2).join(' · ')); inner.append(n); });
   } else if (key === 'price') {
     inner.append(h('div', { class: 'gp-r hd' }, h('span', {}, '결정'), h('span', {}, '시세'), h('span', {}, '등락')));
-    for (const x of rows) { const c = plain(x).split('|').map((y) => y.trim()); const ch = c[2] || ''; const cls = /^[+▲↑]|^\d/.test(ch) && !/^[-▼↓]/.test(ch) ? 'up' : /^[-▼↓]/.test(ch) ? 'dn' : ''; inner.append(h('div', { class: 'gp-r' }, h('span', {}, c[0]), h('span', {}, c[1] || ''), h('span', { class: cls }, ch ? (/[▲▼]/.test(ch) ? ch : (cls === 'dn' ? '▼' + ch.replace(/^[-▼↓]/, '') : '▲' + ch.replace(/^[+▲↑]/, ''))) : ''))); }
+    for (const x of rows) { const c = plain(x).split('|').map((y) => y.trim()); const ch = c[2] || ''; const zero = /^[+\-±]?0(?:\.0+)?\s*%?$/.test(ch); const cls = zero ? '' : /^[+▲↑]|^\d/.test(ch) && !/^[-▼↓]/.test(ch) ? 'up' : /^[-▼↓]/.test(ch) ? 'dn' : ''; inner.append(h('div', { class: 'gp-r' }, h('span', {}, c[0]), h('span', {}, c[1] || ''), h('span', { class: cls }, ch ? (zero ? '－ 0%' : /[▲▼]/.test(ch) ? ch : (cls === 'dn' ? '▼' + ch.replace(/^[-▼↓]/, '') : '▲' + ch.replace(/^[+▲↑]/, ''))) : ''))); }
   } else {
     inner.append(h('h5', {}, label));
     for (const x of rows) {
@@ -5069,13 +5162,17 @@ function dossify(body, user) {
     if (!body.contains(pEl) || (wrap && wrap.contains(pEl)) || pEl.closest('blockquote') || pEl.closest('details')) continue;
     const html = pEl.innerHTML.trim(); const mk = html.match(DH_OPEN); if (!mk) continue;
     let rest = html.slice(mk[0].length);
-    if (!/\[\s*\/\s*끝\s*\]/.test(rest)) {
-      const { nxt, closed } = propSibs(pEl, new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source));
-      if (closed) { rest += '<br>' + nxt.map(propBlockHtml).join('<br>'); nxt.forEach((q) => q.remove()); }
+    const kind = dhKind(mk[1]);
+    if (!PROP_END.test(rest)) {
+      const stopRe = new RegExp(PROP_OPEN.source + '|' + DH_OPEN.source);
+      const { nxt, closed } = propSibs(pEl, stopRe);
+      let more = closed ? nxt : kind ? propLoose(pEl, kind[0], [], stopRe) : [];
+      if (more.length) { rest += '<br>' + more.map(propBlockHtml).join('<br>'); more.forEach((q) => q.remove()); }
     }
-    rest = rest.replace(/\[\s*\/\s*끝\s*\]/g, '');
-    const rows = rest.split(/<br\s*\/?>\s*|\n/i).map((x) => x.trim()).filter(Boolean);
-    const kind = dhKind(mk[1]); if (!kind || !rows.length) continue;
+    rest = rest.replace(/\[\s*\/\s*[가-힣A-Za-z]{1,6}\s*\]/g, '');
+    const rows = rest.split(/<br\s*\/?>\s*|\n/i).map((x) => x.replace(DH_OPEN, '').trim()).filter((x) => x.replace(/<[^>]+>/g, '').trim());
+    if (!kind) continue;
+    if (!rows.length) { pEl.remove(); continue; }
     pEl.replaceWith(dhCard(kind, rows, user));
   }
 }
@@ -5094,6 +5191,10 @@ function dhScan(msgs) {
         const nxt = []; let closed = false;
         for (let j = i + 1; j < paras.length && j <= i + 8; j++) { if (DH_OPEN.test(paras[j]) || PROP_OPEN.test(paras[j])) break; nxt.push(paras[j]); if (/\[\s*\/\s*끝\s*\]/.test(paras[j])) { closed = true; break; } }
         if (closed) { rest += '\n' + nxt.join('\n'); i += nxt.length; }
+        else { // [/끝] 없이 문서 줄(항목: 값·표·번호)만 이어지는 문단은 같은 문서로
+          const more = []; for (let j = i + 1; j < paras.length && j <= i + 8; j++) { const L = paras[j].split('\n').map((x) => x.trim()).filter(Boolean); if (!L.length || DH_OPEN.test(paras[j]) || PROP_OPEN.test(paras[j]) || !L.every(propDocLine)) break; more.push(paras[j]); }
+          if (more.length) { rest += '\n' + more.join('\n'); i += more.length; }
+        }
       }
       const rows = rest.replace(/\[\s*\/\s*끝\s*\]/g, '').split(/\n/).map((x) => x.trim()).filter(Boolean).map(dhEsc);
       const kind = dhKind(mk[1]); if (kind && rows.length) out.push({ kind, rows, date, idx });
@@ -5117,6 +5218,7 @@ function dhSheet(msgs, user) {
 
 // 답 글을 읽기 좋게 고쳐 놓아요: ① [시기: …] [장소: …] 줄 → 작은 장면 머리글 ② "— …" 줄 → 채팅 말풍선 ③ 대사 줄 강조
 function readify(body, r, b, names = []) {
+  if (r.fxDocs !== false || r.prop) { try { propPrep(body); } catch (e) { console.warn('소품 표식 손질 실패', e); } }
   if (r.fxDocs !== false) { try { dossify(body, state.settings.persona || '나'); } catch (e) { console.warn('문서 카드 실패', e); } }
   if (r.prop) { try { propify(body, r, state.settings.persona || '나'); } catch (e) { console.warn('소품 카드 실패', e); } }
   const wrap = buzzWrapOf(body);
@@ -5854,7 +5956,7 @@ async function playScreen(p, fresh) {
     const m = p.mem; m.docs ||= [];
     const c = sheet(`📁 보관한 문서 (${m.docs.length})`,
       m.docs.length ? h('div', {}, m.docs.map((d) => h('div', { class: 'row', style: { gap: '6px', margin: '6px 0', alignItems: 'center' } },
-        h('button', { class: 'btn grow', style: { textAlign: 'left' }, onclick: () => paperBig(d.kind, d.rows, d.title) }, `${(PROP_KINDS.find((k) => k[0] === d.kind) || [])[1] || '📄'} ${clip(d.title || '(제목 없음)', 30)}`),
+        h('button', { class: 'btn grow', style: { textAlign: 'left' }, onclick: () => paperBig(d.kind, d.rows, d.title) }, `${(PROP_KINDS.find((k) => k[0] === d.kind) || [])[1] || '📄'} ${clip(String(d.title || '(제목 없음)').replace(/\*\*|~~/g, ''), 30)}`),
         h('button', { class: 'btn small', 'aria-label': '지우기', onclick: async () => { m.docs = m.docs.filter((x) => x.id !== d.id); await persist(); c(); docsSheet(); } }, '🗑')))) : h('p', { class: 'hint' }, '아직 없어요. 이야기 속 공문·보고서·쪽지를 펼친 뒤 📌 보관을 눌러 보세요.'));
   };
   // 📅 이어하기 요약: 열 때 지난 줄거리·인물 근황을 한눈에 (AI 호출 없이 기록에서 바로 만들어요)
