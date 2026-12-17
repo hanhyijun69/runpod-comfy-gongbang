@@ -86,8 +86,8 @@ const kchars = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + '천' : String(n)) + 
 // main = 본 이야기·봇 글쓰기(품질이 제일 중요), side = 보조 작업(기록·장면 분석·기사·정리), light = 짧고 가벼운 일(태그 몇 줄, 연결 시험)
 export const ROLES = {
   main: { name: '본 이야기 · 글쓰기', what: '플레이 답, 봇 초안·고치기·다듬기, 첫 메시지, 말투, 시험 채팅' },
-  side: { name: '보조 작업', what: '이야기 기록(장기 기억)·장 요약, 삽화 장면 분석·삽화 검수(그림 보기), 뉴스·게시판 펼쳐 보기, 봇에 합치기, 관계·티어·도감·세력·연표·장소·지도 정리, 외형 태그' },
-  light: { name: '가벼운 일', what: '아이템·장소 그림 태그, 시험 채팅의 사용자 말, 연결 시험' },
+  side: { name: '보조 작업', what: '이야기 기록(장기 기억)·장 요약, 삽화 장면 분석·삽화 검수(그림 보기), 봇에 합치기, 관계·티어·도감·세력·연표·장소·지도 정리, 외형 태그' },
+  light: { name: '가벼운 일', what: '세상 반응(뉴스·게시판) 펼쳐 보기, 채팅 속 설정 저장, 아이템·장소 그림 태그, 시험 채팅의 사용자 말, 연결 시험' },
 };
 export const SUB_MODEL_DEFAULT = { main: '', side: 'sonnet', light: 'haiku' };
 const roleTable = [];
@@ -1017,12 +1017,12 @@ export const PLAY_DEX_LOOK_SYSTEM = `너는 롤플레이에 새로 나온 인물
 JSON만 답해: {"ko":"","appearance":"","outfit":""}`;
 
 // 일마다 어느 무게의 모델을 쓸지 (적히지 않은 일은 main)
-setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
+setRole('side', PLAY_RECORD_SYSTEM, PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM, PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM, PLAY_MERGE_SYSTEM, PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM, PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM,
   RELATION_SYSTEM, TIER_SYSTEM, ITEMS_SYSTEM, FACTIONS_SYSTEM, TIMELINE_SYSTEM, TIMELINE_CHECK_SYSTEM, PLACES_SYSTEM, STATUS_SYSTEM, GAPS_SYSTEM, SHRINK_SYSTEM, BREAK_SYSTEM);
 setFeature('📖 기억 기록', PLAY_RECORD_SYSTEM); setFeature('📚 장·줄거리 요약', PLAY_CHAPTER_SYSTEM, PLAY_ARC_SYSTEM);
 setFeature('🎨 삽화 장면 분석', PLAY_ILLUST_SYSTEM, PLAY_ILLUST_PROSE_SYSTEM); setFeature('🔍 삽화 검수', PLAY_REVIEW_SYSTEM);
 setFeature('📰 세상 반응', PLAY_BUZZ_VIEW_SYSTEM); setFeature('🧠 기억 점검', PLAY_QUIZ_SYSTEM, PLAY_QUIZ_ANSWER_SYSTEM, PLAY_QUIZ_GRADE_SYSTEM, PLAY_CONTRADICT_SYSTEM);
 setFeature('🔗 봇에 합치기', PLAY_MERGE_SYSTEM); setFeature('👁 시점·⚔ 대결', PLAY_POV_SYSTEM, PLAY_DUEL_SYSTEM); setFeature('✨ 도감 뽑기', PLAY_DEX_LOOK_SYSTEM);
 setFeature('📌 채팅 속 설정 저장', PLAY_NOTE_SYSTEM, PLAY_NOTE_AUTO_SYSTEM);
-setRole('side', PLAY_NOTE_SYSTEM, PLAY_NOTE_AUTO_SYSTEM, PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
-setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM);
+setRole('side', PLAY_REVIEW_SYSTEM, PLAY_DEX_LOOK_SYSTEM, ASSET_REVIEW_SYSTEM);
+setRole('light', ITEM_LOOK_SYSTEM, USER_SIM_SYSTEM, PLAY_BUZZ_VIEW_SYSTEM, PLAY_NOTE_SYSTEM, PLAY_NOTE_AUTO_SYSTEM);
