@@ -4737,6 +4737,7 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
 - [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 칸을 몰라도 앱이 문서번호·결재란·관인은 채워 주니 있는 것만 써도 돼.
+- [공문] 본문은 실제 공문처럼 번호 체계로 써: 1. → 가. → 1) 순서, 보충은 줄 맨 앞에 ※. 첫 항목은 보통 "1. 관련: …", 표 아래나 끝에 "※ …" 맺음 한 줄(예: ※ 모두 조치 완료.). 기관·인명은 이야기 속 가상 기관(합동대응본부 등)만 써.
 - 소품 속 결재·서명·수신에 쓰는 계급·직함·이름도 인물 카드에 적힌 그대로 써 (카드에 없는 계급을 지어내지 마).
 - 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘. 메일·DM·알림 창에 뜬 글, 한 줄짜리 문자도 마찬가지야.
 - 기관이 보낸 문서(수신·제목·번호 붙은 지시)는 [서류] 말고 [공문]. [서류]는 동의서·서약서·계약서·신청서·명단 같은 양식.
@@ -4776,10 +4777,14 @@ const PAPER_CSS = `
 .gm-stamp{position:absolute;top:58px;right:10px;transform:rotate(-12deg);border:3px solid #b3262e;color:#b3262e !important;font-weight:800;font-size:1.2em;padding:1px 8px;letter-spacing:.15em;border-radius:3px;opacity:.82;font-family:'Noto Sans KR',sans-serif;mix-blend-mode:multiply}
 .gm-meta{display:grid;grid-template-columns:5.2em 1fr;font-size:.92em;margin-top:10px;border-top:1px solid #999;border-left:1px solid #999}
 .gm-meta>*{padding:3px 7px;border-right:1px solid #999;border-bottom:1px solid #999}.gm-meta b{background:#efefe8;font-weight:800;font-size:.9em}
-.gm-ti{margin:12px 0 6px;font-weight:800;font-size:1.15em}
-.gm-bd{font-size:1em}.gm-at{text-align:right;font-size:.86em;margin-top:6px}
+.gm-via{margin:14px 0 6px;font-weight:800;font-size:1.05em}.gm-via span{font-weight:400}
+.gm-ti{display:flex;gap:1.1em;margin:4px 0 12px;padding-bottom:6px;border-bottom:1.5px solid #1c1c1c;font-size:1.05em}.gm-ti b{flex:none;font-weight:800;letter-spacing:.35em;margin-right:-.2em}.gm-ti span{min-width:0}
+.gm-bd{font-size:1em;line-height:1.95;text-align:justify}.gm-bd .pp-p{margin:.35em 0}
+.gm-n2{padding-left:1.1em}.gm-n3{padding-left:1.6em;text-indent:-1.1em;margin-left:1.1em !important}
+.gm-bd .pp-tb{margin:.9em 0;font-size:.9em;border:1.5px solid #333;font-family:inherit;table-layout:auto}.gm-bd .pp-tb th{white-space:nowrap}.gm-bd .pp-tb th,.gm-bd .pp-tb td{border:1px solid #666;padding:5px 3px;line-height:1.5;word-break:keep-all}.gm-bd .pp-tb th{background:#fff;font-weight:500}
+.gm-at{text-align:left;font-size:.95em;margin-top:6px}.gm-end{margin-top:4px;font-size:.95em}
 .gm-sign{text-align:center;margin:16px 0 4px;font-weight:800;font-size:1.3em;letter-spacing:.2em}
-.gm-seal{display:inline-block;width:3em;height:3em;border:2.5px solid #b3262e;color:#b3262e !important;font-size:.5em;line-height:1.35;border-radius:6px;margin-left:10px;vertical-align:middle;transform:rotate(6deg);font-weight:800;letter-spacing:0;padding-top:.55em;mix-blend-mode:multiply}
+.gm-seal{display:inline-block;width:3.2em;height:3.2em;border:2.5px solid #b3262e;color:#b3262e !important;font-size:.62em;line-height:1.35;border-radius:6px;margin-left:10px;vertical-align:middle;transform:rotate(6deg);font-weight:800;letter-spacing:0;padding-top:.55em;mix-blend-mode:multiply}
 .gm-appr{display:flex;border:1px solid #888;margin-top:10px;font-size:.8em;font-family:'Noto Sans KR',sans-serif}
 .gm-appr div{flex:1;min-width:0;text-align:center;border-right:1px solid #888}.gm-appr div:last-child{border:0}
 .gm-appr i{display:block;background:#ecece4;border-bottom:1px solid #888;font-style:normal;padding:2px 0;font-weight:700}
@@ -4929,6 +4934,11 @@ const ppBody = (lines, opt = {}) => {
     if (/^[-·•*]\s+/.test(l)) { const g = []; while (i < lines.length && /^[-·•*]\s+/.test(lines[i])) g.push(lines[i++].replace(/^[-·•*]\s+/, '')); out.push(h('ul', { class: 'pp-ul' }, g.map((x) => h('li', {}, inl(x))))); continue; }
     const hm = opt.heads && l.match(/^(?:[■▶▪#]+\s*)(.+)$/);
     if (hm) { out.push(h('h5', { class: 'pp-h5' }, inl(hm[1]))); i++; continue; }
+    if (opt.gm) {
+      // 공문 번호 체계: 1. → 가. → 1) → ※ (한 단계씩 들여써요)
+      const lv = /^※/.test(l) ? 'n3' : /^\d+\.\s*/.test(l) ? 'n1' : /^[가-하]\.\s*/.test(l) ? 'n2' : /^(\d+\)|[①-⑩]|[가-하]\))\s*/.test(l) ? 'n3' : '';
+      if (lv) { out.push(h('p', { class: 'pp-p gm-' + lv }, inl(l))); i++; continue; }
+    }
     out.push(h('p', { class: 'pp-p' }, inl(l))); i++;
   }
   return out;
@@ -4936,18 +4946,19 @@ const ppBody = (lines, opt = {}) => {
 const KV = (keys) => new RegExp('^(' + keys + ')\\s*[:：]\\s*(.*)$');
 function paperGm(rows) {
   const L = rows.map(ptxt).filter(Boolean);
-  const meta = [], appr = [], body = []; let org = '', sub = '', title = '', stamp = '', sign = '', attach = '', foot = '';
-  const mk = KV('문서번호|시행일자|시행일|일자|수신|참조|발신|경유');
+  const meta = [], appr = [], body = []; let org = '', sub = '', title = '', stamp = '', sign = '', attach = '', foot = '', via = '';
+  const mk = KV('문서번호|시행일자|시행일|일자|수신|참조|발신');
   for (const l of L) {
     let m;
-    if ((m = l.match(KV('기관|발신기관')))) org = m[2];
+    if ((m = l.match(KV('경유|경 유')))) via = m[2];
+    else if ((m = l.match(KV('기관|발신기관')))) org = m[2];
     else if ((m = l.match(KV('부서|소속')))) sub = m[2];
     else if ((m = l.match(mk))) meta.push([m[1], m[2]]);
     else if ((m = l.match(KV('제목')))) title = m[2];
     else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
     else if ((m = l.match(KV('결재')))) m[2].split(/[,，/]/).forEach((x) => { const t = x.trim().split(/\s+/); if (!t[0]) return; if (t.length === 2 && /(관|장|원|사|위원|총리|대통령|실장|대리)$/.test(t[1])) appr.push([t.join(' '), '']); else appr.push([t[0], t.slice(1).join(' ')]); });
     else if ((m = l.match(KV('명의|서명')))) sign = m[2];
-    else if ((m = l.match(KV('붙임')))) attach = m[2];
+    else if ((m = l.match(/^(붙임)\s*[:：]?\s+(.*)$/) || l.match(KV('붙임')))) attach = m[2];
     else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
     else body.push(l);
   }
@@ -4963,9 +4974,11 @@ function paperGm(rows) {
     org && h('div', { class: 'gm-org' }, inl(org), sub && h('small', {}, inl(sub))),
     stamp && h('div', { class: 'gm-stamp' }, stamp),
     meta.length > 0 && h('div', { class: 'gm-meta' }, meta.map(([k, v]) => [h('b', {}, k), h('span', {}, inl(v))])),
-    title && h('div', { class: 'gm-ti' }, '제목: ', inl(title)),
-    h('div', { class: 'gm-bd' }, ppBody(body)),
-    attach && h('div', { class: 'gm-at' }, '붙임: ' + attach + (/끝\.?$/.test(attach) ? '' : '  끝.')),
+    title && h('div', { class: 'gm-via' }, '(경 유)', via && !/^(없음|-|—)$/.test(via) && h('span', {}, ' ' + via)),
+    title && h('div', { class: 'gm-ti' }, h('b', {}, '제 목'), h('span', {}, inl(title))),
+    h('div', { class: 'gm-bd' }, ppBody(body, { gm: true })),
+    attach && h('div', { class: 'gm-at' }, '붙임  ' + attach + (/끝\.?$/.test(attach) ? '' : '  끝.')),
+    !attach && body.length > 0 && !/끝\.?$/.test(body[body.length - 1]) && h('div', { class: 'gm-end' }, '끝.'),
     sign && h('div', { class: 'gm-sign' }, inl(sign), seal && h('span', { class: 'gm-seal' }, seal.slice(0, 2), h('br'), seal.slice(2))),
     appr.length > 0 && h('div', { class: 'gm-appr' }, appr.map(([r, n]) => h('div', {}, h('i', {}, r), h('span', {}, n)))),
     foot && h('div', { class: 'gm-ft' }, foot));
