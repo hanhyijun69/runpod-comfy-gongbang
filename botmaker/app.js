@@ -4736,7 +4736,8 @@ const PROP_RULE = `[소품 표식 — 편지·문자·기사·수첩·서류·�
 예) [보고서] 제목: 북구 3번 균열 조사\\n등급: 위험 B+\\n작성: 한도윤\\n일시: 12. 13. 22:40\\n■ 요약\\n균열이 80m 번졌다.\\n막대: 마나 농도 | 72\\n- 발자국 7개\\n- 피해자 [가림:김아무개]
 예) [재난문자] [합동대응본부] 북구 균열 확대. 18시 이후 외출을 자제하세요.
 - [문자]는 줄마다 "보낸 사람: 내용". {{user}}가 보낸 줄은 "나: 내용".
-- [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 칸을 몰라도 앱이 문서번호·결재란·관인은 채워 주니 있는 것만 써도 돼.
+- [공문]은 빈 줄 없이 가능한 칸을 다 채워 써: 기관·문서번호·시행일자·수신·보안(대외비 등 있을 때)·제목·번호 붙은 본문·표 1개·붙임·결재(직함 이름, …)·명의. [보고서]도 제목·등급·작성·일시·■ 요약·막대·표·조치까지. 표는 칸을 | 로 나눈 줄을 연달아 쓰면 돼. 문서번호·수신·관인은 앱이 채워 주지만 결재선은 앱이 못 채워.
+- [공문]에는 반드시 "결재:" 줄을 써. 상황에 맞게 2~4칸을 "칸이름 이름"으로 쉼표로 이어 써 (칸이름: 담당·검토·협조·결재·전결). 모든 칸에 이야기 속 인물 이름을 꼭 넣어 (빈 칸·'미정' 금지). 예) 결재: 담당 이서진, 검토 구민서, 결재 윤도현 / 급하거나 높은 사람이 직접 처리하면 "결재: 담당 이서진, 전결 윤도현" (전결 칸에 처리한 사람 이름). 이름은 인물 카드·이야기에 이미 나온 인물에서 골라 — 그 인물의 실제 직책에 맞는 칸에. 기관·부서도 이 세계의 가상 기관만 쓰고 현실의 기관·부처·실명은 쓰지 마.
 - 소품 속 결재·서명·수신에 쓰는 계급·직함·이름도 인물 카드에 적힌 그대로 써 (카드에 없는 계급을 지어내지 마).
 - 인물이 공문·보고서·통지서를 받아 읽는 장면이면 말로만 풀지 말고 꼭 표식 문단으로 한 번 보여 줘. 메일·DM·알림 창에 뜬 글, 한 줄짜리 문자도 마찬가지야.
 - 기관이 보낸 문서(수신·제목·번호 붙은 지시)는 [서류] 말고 [공문]. [서류]는 동의서·서약서·계약서·신청서·명단 같은 양식.
@@ -4934,6 +4935,20 @@ const ppBody = (lines, opt = {}) => {
   return out;
 };
 const KV = (keys) => new RegExp('^(' + keys + ')\\s*[:：]\\s*(.*)$');
+// 결재선 한 칸: "직함 이름" · "이름 직함" · "전결 이름" · "결재 소장 윤도현" · "결재 윤도현(전결)" 모두 → [칸 제목, 이름]
+const APPR_ROLE = /^(담당|검토|협조|결재|전결|대결|승인|확인|기안|심사|작성|팀장|과장|부장|실장|국장|소장|본부장|반장|단장|처장|원장|사무관|주무관|계장|대리)$/;
+const apprCell = (x) => {
+  x = x.replace(/[()（）\[\]]/g, (c) => (/[(（]/.test(c) ? ' (' : c === ')' || c === '）' ? ') ' : ' ')).trim();
+  let jeon = /전결/.test(x) && !/^\s*전결(\s|$)/.test(x); if (jeon) x = x.replace(/\(?\s*전결\s*\)?/g, ' ').trim();
+  const t = x.replace(/[()]/g, ' ').trim().split(/\s+/).filter(Boolean); if (!t.length) return null;
+  let role, name;
+  if (t.length === 1) { role = APPR_ROLE.test(t[0]) ? t[0] : ''; name = role ? '' : t[0]; }
+  else if (APPR_ROLE.test(t[0])) { role = t[0]; name = t.slice(1).join(' '); }
+  else if (APPR_ROLE.test(t[t.length - 1])) { role = t[t.length - 1]; name = t.slice(0, -1).join(' '); }
+  else { role = t[0]; name = t.slice(1).join(' '); }
+  if (jeon && role !== '전결') name = name + ' (전결)';
+  return [role || '결재', name];
+};
 function paperGm(rows) {
   const L = rows.map(ptxt).filter(Boolean);
   const meta = [], appr = [], body = []; let org = '', sub = '', title = '', stamp = '', sign = '', attach = '', foot = '';
@@ -4945,7 +4960,7 @@ function paperGm(rows) {
     else if ((m = l.match(mk))) meta.push([m[1], m[2]]);
     else if ((m = l.match(KV('제목')))) title = m[2];
     else if ((m = l.match(KV('보안|도장')))) stamp = m[2];
-    else if ((m = l.match(KV('결재')))) m[2].split(/[,，/]/).forEach((x) => { const t = x.trim().split(/\s+/); if (!t[0]) return; if (t.length === 2 && /(관|장|원|사|위원|총리|대통령|실장|대리)$/.test(t[1])) appr.push([t.join(' '), '']); else appr.push([t[0], t.slice(1).join(' ')]); });
+    else if ((m = l.match(KV('결재|결재선')))) m[2].split(/[,，/·]/).forEach((x) => { const a = apprCell(x); if (a) appr.push(a); });
     else if ((m = l.match(KV('명의|서명')))) sign = m[2];
     else if ((m = l.match(KV('붙임')))) attach = m[2];
     else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
