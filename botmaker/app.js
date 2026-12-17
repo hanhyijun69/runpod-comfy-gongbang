@@ -4951,13 +4951,12 @@ function paperGm(rows) {
     else if ((m = l.match(KV('하단|푸터')))) foot = m[2];
     else body.push(l);
   }
-  // 칸이 비어도 종이다운 틀: 문서번호·수신·결재란·관인을 앱이 채워요 (글자는 지어내지 않고 번호만 이름에서 만든 값)
+  // 칸이 비어도 종이다운 틀: 문서번호·수신·관인을 앱이 채워요 (결재란은 본문에 결재 줄이 있을 때만) (글자는 지어내지 않고 번호만 이름에서 만든 값)
   const hs = (x) => { let n = 7; for (const c of x) n = (n * 31 + c.charCodeAt(0)) % 9973; return String(n).padStart(4, '0'); };
   if (org && !meta.some(([k]) => /문서번호/.test(k))) meta.unshift(['문서번호', org.replace(/\s/g, '').slice(0, 4) + '-' + hs(org + title) + '호']);
   if (org && !meta.some(([k]) => /수신/.test(k))) meta.push(['수신', '수신자 참조']);
   if (!stamp && /대외비|기밀|비밀|극비/.test(L.join(' '))) stamp = /극비/.test(L.join(' ')) ? '극비' : /기밀|비밀/.test(L.join(' ')) ? '비밀' : '대외비';
   if (org && !sign) sign = org.trim() + (/장$/.test(org.trim()) ? '' : '장');
-  if (org && !appr.length) appr.push(['담당', ''], ['검토', ''], ['결재', '']);
   const seal = (org || sign).replace(/[\s*~]/g, '').slice(0, 4);
   const el = h('div', { class: 'pp pp-gm' },
     org && h('div', { class: 'gm-org' }, inl(org), sub && h('small', {}, inl(sub))),
