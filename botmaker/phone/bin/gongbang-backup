@@ -1,0 +1,3 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 지금 바로 백업 (스냅샷 + 다운로드 폴더 zip + 설정했으면 구글 드라이브)
+curl -s -m 1800 -X POST http://127.0.0.1:8792/phone/backup-now | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(j.zipFile?"💾 "+j.zipFile+" ("+Math.round(j.zipBytes/1e6)+"MB)":"⚠️ zip: "+(j.zipError||"?"));if(j.driveAt)console.log("☁️ 구글 드라이브 OK");if(j.driveError)console.log("⚠️ 드라이브: "+j.driveError)}catch{console.log("폰 서버가 꺼져 있어요 (gongbang 먼저)")}})'

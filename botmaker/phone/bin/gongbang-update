@@ -1,0 +1,21 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 앱 새 버전 받기. --back: 바로 전 버전으로 되돌리기. --quiet: 새 버전 없으면 조용히
+SITE="${GB_SITE:-https://hanhyijun69.github.io/runpod-comfy-gongbang/}"; APP="$HOME/gongbang-app"
+restart() { if pgrep -f 'phone/server.mjs' >/dev/null; then pkill -f 'phone/server.mjs'; sleep 1; nohup node "$APP/current/phone/server.mjs" >> "$HOME/gongbang-data/server.log" 2>&1 & fi; }
+if [ "$1" = "--back" ]; then
+  [ -d "$APP/prev" ] || { echo "되돌릴 전 버전이 없어요."; exit 1; }
+  mv "$APP/current" "$APP/bad" && mv "$APP/prev" "$APP/current" && mv "$APP/bad" "$APP/prev"
+  restart; echo "↩️ 전 버전($(cat "$APP/current/app-version.txt" 2>/dev/null))으로 되돌렸어요."; exit 0
+fi
+NEW="$(curl -fsSL -m 15 "${SITE}app-version.txt" 2>/dev/null | tr -d '\r\n ')"
+CUR="$(cat "$APP/current/app-version.txt" 2>/dev/null | tr -d '\r\n ')"
+if [ -z "$NEW" ]; then [ "$1" = "--quiet" ] || echo "새 버전을 확인하지 못했어요 (인터넷 확인)."; exit 0; fi
+if [ "$NEW" = "$CUR" ]; then [ "$1" = "--quiet" ] || echo "이미 최신이에요 ($CUR)."; exit 0; fi
+echo "⬇️ 앱 새 버전 받는 중: $CUR → $NEW"
+rm -rf "$APP/new" && mkdir -p "$APP/new"
+curl -fsSL -m 300 "${SITE}app.zip" -o "$APP/app.zip" && unzip -q -o "$APP/app.zip" -d "$APP/new" && [ -f "$APP/new/phone/server.mjs" ] && node --check "$APP/new/phone/server.mjs" \
+  || { echo "❌ 새 버전을 못 받았어요. 지금 버전 그대로 써요."; rm -rf "$APP/new"; exit 0; }
+rm -rf "$APP/prev"; mv "$APP/current" "$APP/prev"; mv "$APP/new" "$APP/current"
+for f in "$APP/current/phone/bin/"*; do install -m 755 "$f" "$PREFIX/bin/$(basename "$f")"; done
+restart
+echo "✅ 새 버전 $NEW (문제 있으면: gongbang-update --back)"

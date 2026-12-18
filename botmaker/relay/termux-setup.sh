@@ -34,6 +34,8 @@ cat > "$PREFIX/bin/gongbang-login" <<'EOS'
 # 내 Claude 계정으로 로그인 (나오는 주소를 폰 브라우저에서 열고, 받은 코드를 붙여 넣기)
 exec proot-distro login ubuntu -- bash -lc 'export PATH="$HOME/.local/bin:$PATH"; claude auth login || claude'
 EOS
+# 📱 폰 서버(phone/setup.sh)를 깔았으면 gongbang 명령은 그쪽 것을 그대로 둬요 (그쪽이 구독 연결도 같이 켜요)
+if [ -d "$HOME/gongbang-app/current" ]; then echo "   폰 서버가 있어서 gongbang 명령은 그대로 둬요."; else
 cat > "$PREFIX/bin/gongbang" <<EOS
 #!/data/data/com.termux/files/usr/bin/bash
 # 공방 런처: 구독 연결을 켜고 봇 만들기 사이트를 열어요. 끄려면 Ctrl+C.
@@ -44,6 +46,7 @@ proot-distro login ubuntu -- bash -lc 'curl -fsSL "$RAW/subscription-relay.js" -
 proot-distro login ubuntu -- bash -lc 'export PATH="\$HOME/.local/bin:\$PATH"; cd "\$HOME/gongbang" && node subscription-relay.js'
 command -v termux-wake-unlock >/dev/null && termux-wake-unlock
 EOS
+fi
 chmod +x "$PREFIX/bin/gongbang" "$PREFIX/bin/gongbang-login"
 
 echo

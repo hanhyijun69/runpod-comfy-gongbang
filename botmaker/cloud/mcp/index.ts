@@ -32,13 +32,21 @@ export function makeHandler(env, fetchImpl = fetch) {
     if (!codeCache) { const rows = await rest('/botmaker_secret?select=code&id=eq.1'); codeCache = rows && rows[0] && rows[0].code; }
     return k === codeCache;
   };
+  // 📱 폰 서버 모드(GB_PHONE=1): 봇 본체는 희준 폰에 있어요. 읽기는 거울(botmaker_mirror), 쓰기는 우편함(mail_bot)으로.
+  // 폰이 1분 안에 가져가 합치고, 잘 들어가면 편지를 지워요. (botmaker/phone/README.md)
+  const PHONE = env.GB_PHONE === '1';
+  const TABLE = PHONE ? 'botmaker_mirror' : 'botmaker_bots';
   const getRow = async (id) => {
-    const rows = await rest('/botmaker_bots?select=id,name,updated,edited_by,deleted,data&id=eq.' + encodeURIComponent(id));
+    const rows = await rest(`/${TABLE}?select=id,name,updated,edited_by,deleted,data&id=eq.` + encodeURIComponent(id));
     const row = rows && rows[0];
     if (!row || row.deleted) throw new Error('그런 봇이 없어요: ' + id);
     return row;
   };
-  const save = async (id, data) => {
+  const save = async (id, data, base) => {
+    if (PHONE) {
+      await rest('/rpc/mail_bot', { method: 'POST', body: JSON.stringify({ p_bot: id, p_data: data, p_base: base ?? null, p_by: 'claude-mcp' }) });
+      return base;
+    }
     data.updated = Date.now();
     await rest('/botmaker_bots?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ data, name: data.name || '', updated: data.updated, edited_by: 'claude' }) });
     return data.updated;
@@ -57,7 +65,7 @@ export function makeHandler(env, fetchImpl = fetch) {
 
   const tools = {
     async list_bots() {
-      const rows = await rest('/botmaker_bots?select=id,name,updated,edited_by&deleted=is.false&order=updated.desc');
+      const rows = await rest(`/${TABLE}?select=id,name,updated,edited_by&deleted=is.false&order=updated.desc`);
       return rows.map((r) => ({ bot_id: r.id, name: r.name, updated: new Date(Number(r.updated)).toISOString(), edited_by: r.edited_by }));
     },
     async get_bot({ bot_id, parts }) { return view((await getRow(bot_id)).data, parts); },
@@ -66,13 +74,13 @@ export function makeHandler(env, fetchImpl = fetch) {
       const bad = Object.keys(fields || {}).filter((k) => !TEXT_FIELDS.includes(k));
       if (bad.length) throw new Error('바꿀 수 없는 칸: ' + bad.join(', '));
       Object.assign(row.data, fields);
-      await save(bot_id, row.data);
+      await save(bot_id, row.data, row.updated);
       return { ok: true, changed: Object.keys(fields) };
     },
     async set_greetings({ bot_id, greetings }) {
       const row = await getRow(bot_id);
       row.data.alternate_greetings = (greetings || []).filter((x) => typeof x === 'string');
-      await save(bot_id, row.data);
+      await save(bot_id, row.data, row.updated);
       return { ok: true, count: row.data.alternate_greetings.length };
     },
     async upsert_lore({ bot_id, lore_id, name, keys, content, kind, enabled, constant }) {
@@ -92,7 +100,7 @@ export function makeHandler(env, fetchImpl = fetch) {
       if (enabled !== undefined) l.enabled = !!enabled;
       if (constant !== undefined) l.constant = !!constant;
       if (kind) l.ext.da_kind = kind;
-      await save(bot_id, row.data);
+      await save(bot_id, row.data, row.updated);
       return { ok: true, created: isNew, lore_id: l.id };
     },
     async delete_lore({ bot_id, lore_id, name }) {
@@ -101,14 +109,14 @@ export function makeHandler(env, fetchImpl = fetch) {
       const i = lore.findIndex((x) => (lore_id && x.id === lore_id) || (!lore_id && name && x.name === name));
       if (i < 0) throw new Error('그런 로어북 항목이 없어요');
       const [gone] = lore.splice(i, 1);
-      await save(bot_id, row.data);
+      await save(bot_id, row.data, row.updated);
       return { ok: true, deleted: gone.name };
     },
     async set_part({ bot_id, part, value }) {
       if (!['relations', 'tiers', 'items', 'world', 'look', 'eras'].includes(part)) throw new Error('바꿀 수 없는 묶음: ' + part);
       const row = await getRow(bot_id);
       row.data[part] = value;
-      await save(bot_id, row.data);
+      await save(bot_id, row.data, row.updated);
       return { ok: true, part };
     },
     async create_bot({ fields }) {
@@ -116,7 +124,8 @@ export function makeHandler(env, fetchImpl = fetch) {
       const now = Date.now();
       const data = { id, updated: now, name: '', description: '', personality: '', scenario: '', first_mes: '', alternate_greetings: [], mes_example: '', system_prompt: '', post_history_instructions: '', creator_notes: '', tags: [], lore: [], images: [], extra: {} };
       for (const [k, v] of Object.entries(fields || {})) if (TEXT_FIELDS.includes(k)) data[k] = String(v);
-      await rest('/botmaker_bots', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, name: data.name, updated: now, edited_by: 'claude', deleted: false, data }) });
+      if (PHONE) await save(id, data, null);
+      else await rest('/botmaker_bots', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, name: data.name, updated: now, edited_by: 'claude', deleted: false, data }) });
       return { ok: true, bot_id: id };
     },
   };

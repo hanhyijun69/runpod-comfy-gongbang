@@ -508,6 +508,32 @@ function backupLine() {
   }).catch(() => { p.textContent = '🛟 백업 상태를 못 불러왔어요 (인터넷 확인)'; });
   return p;
 }
+// 📱 폰 서버 상태 (우편함·거울·백업 zip·PC 주소)
+function phoneLine() {
+  const p = h('div', { class: 'hint' }, '📱 폰 서버 상태 확인 중…');
+  cloud.phoneStatus(state.settings).then((r) => {
+    const ago = (t) => (t ? backupAgo(t) : '없음');
+    const bk = r.backup || {};
+    const lines = [
+      `📬 우편함: ${!r.mailbox ? '설정 안 됨 (gongbang-setup 에서 연결 링크 넣기)' : r.mail && r.mail.ok === false ? '⚠️ ' + r.mail.msg : '마지막 확인 ' + ago(r.mail && r.mail.at)}`,
+      `🪞 Claude용 봇 글 거울: ${r.mirror && r.mirror.ok === false ? '⚠️ ' + r.mirror.msg : '마지막 ' + ago(r.mirror && r.mirror.at)}`,
+      `💾 폰 다운로드 폴더 백업 zip: ${bk.zipAt ? ago(bk.zipAt) : bk.zipError ? '⚠️ ' + bk.zipError : '아직 없음'}${bk.driveAt ? ' · ☁️ 구글 드라이브 ' + ago(bk.driveAt) : bk.driveError ? ' · ⚠️ 드라이브: ' + bk.driveError : ''}`,
+      r.tunnel ? `🌐 PC용 주소 켜짐` : '🌐 PC용 주소 꺼짐',
+    ];
+    const kids = lines.map((t) => h('div', {}, t));
+    if ((r.applied || []).length) kids.push(h('div', {}, '최근 받은 Claude 편지: ' + r.applied.map((a) => a.msg).join(' · ')));
+    if (r.pc && navigator.clipboard) kids.push(h('button', { class: 'btn', style: { marginTop: '6px' }, onclick: () => navigator.clipboard.writeText(r.pc).then(() => toast('PC용 링크를 복사했어요. PC 브라우저 주소창에 붙여 넣으세요', 6000)) }, '🖥 PC용 링크 복사'));
+    p.replaceChildren(...kids);
+  }).catch(() => { p.textContent = '📱 폰 서버 상태를 못 불러왔어요'; });
+  return p;
+}
+// 🤖 "Claude 고치는 중" 띠: 봇을 열 때 한 번 확인해요 (막지는 않아요. 다 받으면 저절로 사라져요)
+async function lockNotice(botId) {
+  if (!cloud.isPhone(state.settings)) return;
+  const l = (await cloud.locks(state.settings)).find((x) => x.bot_id === botId);
+  if (!l || !(state.bot && state.bot.id === botId)) return;
+  toast(`🤖 Claude가 이 봇을 고치는 중이에요${l.note ? ' (' + l.note + ')' : ''}${l.waiting ? ` · 받을 편지 ${l.waiting}통` : ''}. 같은 곳을 동시에 고치면 희준 쪽이 남고, Claude 것은 폰에 따로 보관돼요`, 8000);
+}
 // ---- 🛟 백업에서 되살리기 ----
 function backupName(sn) {
   const d = new Date(sn.at), t = `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}시 ${String(d.getMinutes()).padStart(2, '0')}분`;
@@ -783,6 +809,7 @@ async function openBot(id) {
   state.undo = null;
   if (location.hash !== '#bot/' + id) location.hash = 'bot/' + id;
   renderBot();
+  lockNotice(id).catch(() => {});
 }
 
 function renderBot() {
@@ -11946,10 +11973,13 @@ function settingsSheet() {
     h('div', { class: 'card' },
       h('b', {}, '☁️ 클라우드 저장'),
       s.cloud && s.cloud.url && h('label', { class: 'row', style: { margin: '6px 0' } }, h('input', { type: 'checkbox', checked: !!s.cloudPause, onchange: async (e) => { s.cloudPause = e.target.checked; await saveSettings(); toast(s.cloudPause ? '⏸ 이 기기에서 클라우드 동기화를 멈췄어요 (이 기기 안에서만 저장해요). 앱을 다시 열면 적용돼요' : '☁️ 동기화를 다시 켰어요. 곧 합쳐요', 5000); if (!s.cloudPause) cloudSync(false); } }), ' ⏸ 이 기기만 동기화 일시정지 (폰이 자꾸 꺼질 때 원인 가리기용. 켜면 받기·올리기를 안 해요)'),
-      cloud.configured(s)
+      cloud.isPhone(s) && !s.cloudPause
+        ? h('p', { class: 'hint' }, `📱 폰 서버에 연결돼 있어요${s.cloud.url === location.origin ? ' (이 폰)' : ' (폰의 터널 주소로)'}. 봇·이야기·그림은 희준 폰에 저장되고, Claude가 고친 건 우편함을 거쳐 폰이 받아 합쳐요.${cloudState.st === 'bad' ? ' ⚠️ 마지막 맞추기 실패: ' + cloudState.msg : ''}`)
+        : cloud.configured(s)
         ? h('p', { class: 'hint' }, `켜져 있어요. 봇이 클라우드에도 저장돼서 다른 기기와 Claude(프로젝트 채팅)가 같은 봇을 봐요. Claude가 고치면 앱을 열거나 돌아올 때 알아서 받아요.${cloudState.st === 'bad' ? ' ⚠️ 마지막 맞추기 실패: ' + cloudState.msg : ''}`)
         : h('p', { class: 'hint' }, '꺼져 있어요. Claude가 준 ☁️ 연결 링크를 누르면 켜져요.'),
       cloud.configured(s) && backupLine(),
+      cloud.isPhone(s) && !s.cloudPause && phoneLine(),
       cloud.configured(s) && h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => cloudSync(false) }, '지금 맞추기'),
         h('button', { class: 'btn', onclick: () => backupRestoreSheet() }, '🛟 백업에서 되살리기'),
@@ -12075,6 +12105,37 @@ window.addEventListener('hashchange', () => {
     await saveSettings();
     setTimeout(() => ai.subHealth(state.settings).then(() => toast('📱 이 폰의 구독 연결에 붙었어요. 이제 AI를 쓰면 이 폰의 Claude가 답해요', 6000), () => toast('폰의 구독 연결에 못 붙었어요. Termux에 gongbang 이 켜져 있는지, 브라우저가 "이 기기의 다른 앱 연결"을 허용했는지 봐 주세요', 9000)), 300);
   }
+  // 📱 폰 서버(Termux의 gongbang)가 띄운 앱이면: 이 폰의 저장소에 알아서 붙어요
+  cloud.setOnConfChange(() => saveSettings());
+  if (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(location.origin)) {
+    try {
+      const info = await fetch('/phone/info', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+      if (info && info.phone && info.local && info.code) {
+        const c = state.settings.cloud;
+        if (!(c && c.phone && c.url === location.origin && c.code === info.code)) {
+          state.settings.cloud = { url: location.origin, key: 'phone', code: info.code, phone: true, mail: info.mail || null };
+          delete state.settings.cloudPause;
+          await saveSettings();
+          setTimeout(() => toast('📱 이 폰의 공방 서버에 연결했어요. 봇·이야기·그림이 이 폰에 저장돼요', 6000), 300);
+        }
+      }
+    } catch {}
+  }
+  // PC용: 폰 서버 화면에 나온 링크 #phone=<터널 주소>&code=<코드>&mail=<수파베이스>&key=<키>
+  const phm = location.hash.match(/^#phone=([^&]+)&code=([A-Za-z0-9]+)(?:&mail=([^&]+)&key=([^&]+))?$/);
+  if (phm) {
+    const url = decodeURIComponent(phm[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url)) {
+      const mail = phm[3] ? { url: decodeURIComponent(phm[3]), key: decodeURIComponent(phm[4]) } : null;
+      const conf = { url, key: 'phone', code: phm[2].toUpperCase(), phone: true, mail: mail && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(mail.url) ? mail : null };
+      try {
+        await cloud.check({ cloud: conf });
+        state.settings.cloud = conf; delete state.settings.cloudPause; await saveSettings();
+        setTimeout(() => toast('📱 폰 서버에 연결했어요. 이 PC도 폰에 저장된 봇·이야기를 같이 써요', 6000), 300);
+      } catch (e) { setTimeout(() => toast(e.message, 7000), 300); }
+    } else setTimeout(() => toast('폰 링크 주소가 이상해요. 폰 화면에 나온 PC용 링크를 그대로 써 주세요', 6000), 300);
+  } else if (cloud.isPhone(state.settings)) cloud.phoneUrlRefresh(state.settings).catch(() => {});
   // Claude가 준 클라우드 연결 링크: #cloud=<주소>&key=<키>&code=<코드>
   const cm = location.hash.match(/^#cloud=([^&]+)&key=([^&]+)&code=([A-Za-z0-9]+)$/);
   if (cm) {

@@ -1,0 +1,10 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 구글 드라이브 주 1회 백업 켜기: 구글 로그인 한 번 (폰 브라우저가 열려요)
+set -e
+if ! rclone listremotes | grep -q '^gdrive:$'; then
+  echo "구글 로그인 창이 열려요. 로그인하고 허용을 누른 뒤 Termux 로 돌아오세요."
+  rclone config create gdrive drive scope=drive.file
+fi
+node -e 'const fs=require("fs"),f=process.env.HOME+"/gongbang-data/config.json";const c=JSON.parse(fs.readFileSync(f,"utf8"));c.drive="gdrive:공방백업";fs.writeFileSync(f,JSON.stringify(c,null,2))'
+echo "✅ 구글 드라이브 '공방백업' 폴더에 주 1회 올려요 (35일 지난 건 정리)."
+echo "   적용하려면: gongbang-stop 한 뒤 gongbang. 바로 올려 보려면 그다음 gongbang-backup"
