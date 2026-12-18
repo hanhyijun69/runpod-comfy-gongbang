@@ -32,7 +32,7 @@ export function makeHandler(env, fetchImpl = fetch) {
     if (!codeCache) { const rows = await rest('/botmaker_secret?select=code&id=eq.1'); codeCache = rows && rows[0] && rows[0].code; }
     return k === codeCache;
   };
-  // 📱 폰 서버 모드(GB_PHONE=1): 봇 본체는 희준 폰에 있어요. 읽기는 거울(botmaker_mirror), 쓰기는 우편함(mail_bot)으로.
+  // 📱 폰 서버 모드(기본. 옛 방식은 함수 비밀값 GB_PHONE=0): 봇 본체는 희준 폰에 있어요. 읽기는 거울(botmaker_mirror), 쓰기는 우편함(mail_bot)으로.
   // 폰이 1분 안에 가져가 합치고, 잘 들어가면 편지를 지워요. (botmaker/phone/README.md)
   const PHONE = env.GB_PHONE === '1';
   const TABLE = PHONE ? 'botmaker_mirror' : 'botmaker_bots';
@@ -135,7 +135,7 @@ export function makeHandler(env, fetchImpl = fetch) {
   const one = async (m) => {
     if (!m || m.jsonrpc !== '2.0') return fail(m && m.id, -32600, 'bad request');
     const isNote = m.id === undefined || m.id === null;
-    if (m.method === 'initialize') return reply(m.id, { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: NAME, version: VERSION }, instructions: '공방 봇 만들기 앱의 봇을 읽고 고쳐요. 고치면 앱을 열거나 앱으로 돌아갈 때 반영돼요(덮기 전 버전은 앱의 🕘 버전 기록에 남음). 먼저 list_bots 로 봇을 고르고 get_bot 으로 지금 내용을 본 뒤 고쳐요.' });
+    if (m.method === 'initialize') return reply(m.id, { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: NAME, version: VERSION }, instructions: PHONE ? '공방 봇 만들기 앱의 봇을 읽고 고쳐요. 봇 본체는 희준 폰에 있고, 여기서는 봇 글 거울을 읽고 고친 걸 우편함에 넣어요. 폰이 1분 안에(꺼져 있으면 켜질 때) 받아 합쳐요. 같은 칸을 희준도 고쳤으면 희준 것이 남아요. 먼저 list_bots 로 봇을 고르고 get_bot 으로 지금 내용을 본 뒤 고쳐요.' : '공방 봇 만들기 앱의 봇을 읽고 고쳐요. 고치면 앱을 열거나 앱으로 돌아갈 때 반영돼요(덮기 전 버전은 앱의 🕘 버전 기록에 남음). 먼저 list_bots 로 봇을 고르고 get_bot 으로 지금 내용을 본 뒤 고쳐요.' });
     if (isNote) return null;
     if (m.method === 'ping') return reply(m.id, {});
     if (m.method === 'tools/list') return reply(m.id, { tools: TOOLS });
@@ -172,7 +172,7 @@ export function makeHandler(env, fetchImpl = fetch) {
 // @ts-ignore Deno 에서만
 if (typeof Deno !== 'undefined') {
   // @ts-ignore
-  const handler = makeHandler({ SUPABASE_URL: Deno.env.get('SUPABASE_URL'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') });
+  const handler = makeHandler({ SUPABASE_URL: Deno.env.get('SUPABASE_URL'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), GB_PHONE: Deno.env.get('GB_PHONE') ?? '1' });
   // @ts-ignore
   Deno.serve(handler);
 }

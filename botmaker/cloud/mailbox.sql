@@ -170,6 +170,7 @@ language sql security definer set search_path = public as $$
   insert into botmaker_lock (bot_id, by, note, at) values (p_bot, p_by, p_note, now()) on conflict (bot_id) do update set by = excluded.by, note = excluded.note, at = now();
 $$;
 revoke all on function public.mail_bot(text, jsonb, bigint, text, text), public.mail_file(bigint, text, text, text), public.lock_bot(text, text, text) from public, anon, authenticated;
+grant execute on function public.mail_bot(text, jsonb, bigint, text, text), public.mail_file(bigint, text, text, text), public.lock_bot(text, text, text) to service_role;
 
 -- ---------- 청소 (매일 04:00 KST) ----------
 -- 7일 넘게 아무도 안 가져간 편지, 30일 지난 기록, 하루 지난 잠금 표시
