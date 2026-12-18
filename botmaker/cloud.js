@@ -3,7 +3,28 @@
 // s.cloudPause: 이 기기만 동기화 일시정지 (받기·올리기 모두 안 해요. 다시 켜면 합쳐요)
 export const configured = (s) => !!(s && s.cloud && s.cloud.url && s.cloud.key && s.cloud.code && !s.cloudPause);
 
-async function rpc(s, fn, args) {
+// 📱 폰 서버 모드: s.cloud = { url: 폰 주소, key: 'phone', code, phone: true, mail: { url, key } (수파베이스 우편함) }
+// PC는 폰의 임시 터널 주소로 붙어요. 주소가 바뀌면(폰에서 다시 켬) 우편함의 'phoneUrl' 을 읽어 알아서 따라가요.
+let onConf = null;
+export const setOnConfChange = (fn) => { onConf = fn; };
+export const isPhone = (s) => !!(s && s.cloud && s.cloud.phone);
+const onPhoneItself = (c) => typeof location !== 'undefined' && c && c.url === location.origin;
+export async function phoneUrlRefresh(s) {
+  const c = s && s.cloud;
+  if (!c || !c.phone || !c.mail || !c.mail.url || onPhoneItself(c)) return false;
+  try {
+    const res = await fetch(c.mail.url.replace(/\/+$/, '') + '/rest/v1/rpc/bm_kv_get', {
+      method: 'POST',
+      headers: { apikey: c.mail.key, Authorization: 'Bearer ' + c.mail.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_code: c.code, p_key: 'phoneUrl' }),
+    });
+    const j = res.ok ? await res.json() : null;
+    const u = j && j.data && j.data.url;
+    if (u && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(u) && u !== c.url) { c.url = u; if (onConf) await onConf(s); return true; }
+  } catch {}
+  return false;
+}
+async function rpc(s, fn, args, again) {
   const c = s.cloud;
   let res;
   try {
@@ -12,7 +33,12 @@ async function rpc(s, fn, args) {
       headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_code: c.code, ...args }),
     });
-  } catch { throw new Error('클라우드에 연결하지 못했어요 (인터넷 확인)'); }
+  } catch {
+    if (c.phone && !again && await phoneUrlRefresh(s)) return rpc(s, fn, args, true);
+    throw new Error(c.phone ? '📱 폰 서버에 연결하지 못했어요 (폰에서 Termux의 gongbang 이 켜져 있는지 봐 주세요)' : '클라우드에 연결하지 못했어요 (인터넷 확인)');
+  }
+  // 터널 주소가 죽으면 클라우드플레어가 오류 쪽지(530 등)를 줘요 → 새 주소로 한 번 더
+  if (c.phone && !again && !onPhoneItself(c) && [502, 503, 504, 530, 1033].includes(res.status) && await phoneUrlRefresh(s)) return rpc(s, fn, args, true);
   const text = await res.text();
   if (!res.ok) {
     let msg = text;
@@ -244,6 +270,9 @@ export async function sync(s, db, { onBefore, onProgress, only, skip } = {}) { /
 }
 
 export const backupStatus = (s) => rpc(s, 'bm_backup_status', {});
+// 'Claude 고치는 중' 표시 (폰 서버 모드에서만 · 우편함에서 읽어요)
+export const locks = (s) => (isPhone(s) ? rpc(s, 'bm_locks', {}).then((r) => r || []).catch(() => []) : Promise.resolve([]));
+export const phoneStatus = (s) => fetch(s.cloud.url.replace(/\/+$/, '') + '/phone/status').then((r) => r.json());
 // 🛟 백업에서 되살리기: 백업 목록, 그리고 봇 글·그림 / 플레이 이야기 되살리기 (서버가 되살리기 직전 상태를 'pre-restore-…' 로 먼저 저장해요)
 export const backupList = (s) => rpc(s, 'bm_backup_list', {});
 export const backupRestore = (s, label, botId, what) => rpc(s, 'bm_backup_restore', { p_label: label, p_bot: botId, p_what: what });

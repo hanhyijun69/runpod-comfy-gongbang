@@ -1,0 +1,23 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# 공방 켜기: 폰 서버(앱 화면+데이터) + 구독 연결 + PC용 터널. 창을 닫아도 계속 돌아요 (끄기: gongbang-stop)
+APP="$HOME/gongbang-app/current"; DATA="$HOME/gongbang-data"; mkdir -p "$DATA"
+command -v termux-wake-lock >/dev/null && termux-wake-lock
+[ "$1" = "--boot" ] || gongbang-update --quiet || true
+up() { curl -s -m 2 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null | grep -q 200; }
+if ! up http://127.0.0.1:8792/phone/info; then
+  nohup node "$APP/phone/server.mjs" >> "$DATA/server.log" 2>&1 &
+fi
+# 구독 연결 (예전 termux-setup.sh 로 Claude Code 를 깔아 둔 경우)
+if command -v proot-distro >/dev/null && ! up http://127.0.0.1:8790/health; then
+  if proot-distro login ubuntu -- test -f /root/gongbang/subscription-relay.js 2>/dev/null; then
+    cp "$APP/relay/subscription-relay.js" "$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu/root/gongbang/subscription-relay.js" 2>/dev/null || true
+    nohup proot-distro login ubuntu -- bash -lc 'export PATH="$HOME/.local/bin:$PATH"; cd "$HOME/gongbang" && node subscription-relay.js' >> "$DATA/relay.log" 2>&1 &
+  fi
+fi
+for i in $(seq 1 30); do up http://127.0.0.1:8792/phone/info && break; sleep 1; done
+if ! up http://127.0.0.1:8792/phone/info; then echo "❌ 폰 서버가 안 켜졌어요. gongbang-log 로 이유를 봐 주세요."; exit 1; fi
+echo "✅ 공방 켜짐: http://127.0.0.1:8792/"
+[ "$1" = "--boot" ] && exit 0
+(sleep 1; command -v termux-open-url >/dev/null && termux-open-url "http://127.0.0.1:8792/#sub=http://127.0.0.1:8790") &
+echo "   PC용 링크는 몇 초 뒤 'gongbang-pc' 로 볼 수 있어요 (앱 ⚙ 설정 → 클라우드 카드에서 복사도 돼요)."
+echo "   이 창은 닫아도 돼요. 알림창의 Termux 'Exit' 만 누르지 마세요 (누르면 꺼져요)."

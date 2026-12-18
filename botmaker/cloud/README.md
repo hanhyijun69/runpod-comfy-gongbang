@@ -1,5 +1,8 @@
 # ☁️ 봇 만들기 클라우드 저장 (Claude가 직접 봇 고치기)
 
+> 📱 **폰 서버로 옮기는 중 (12-18~)**: 봇·이야기·그림 본체는 희준 폰(Termux)으로 가고, 수파베이스는 우편함·봇 글 거울만 남아요.
+> 폰 서버로 바꾼 뒤에는 `botmaker_bots` 를 직접 고치지 말고 `../phone/README.md` 의 "Claude가 봇 고치는 법"(거울 읽기 → `mail_bot`)을 따라요. 표·함수: `mailbox.sql`.
+
 수파베이스 프로젝트 `gongbang-botmaker` (id `zdsnatztoirwyjqnqyyh`, 서울)에 봇이 저장돼요.
 앱은 `cloud.js` 로 코드가 맞을 때만 `bm_*` 함수를 불러 읽고 써요. 표는 RLS로 막혀 있어요.
 Claude는 Supabase 연결(MCP `execute_sql`)로 관리자 권한으로 바로 고쳐요.
