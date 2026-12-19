@@ -1062,7 +1062,7 @@ function profileSheet(l, opts = {}) {
 }
 // ---------- 📖 카드 보기 (읽기 전용): 나무위키 글 + 게임 카드 느낌. 고치는 건 ✎ 글 고치기에서 ----------
 let wikiAuthor = false; // 작가 전용 줄 보기 (열 때마다 꺼진 채로 시작: 스포일러 방지)
-const WK_INFO = ['나이', '성별', '국적', '소속', '직업', '신분', '출신', '등급', '크기', '각성 여부', '처음 등장', '위험도'];
+const WK_INFO = ['나이', '국적', '분류', '성별', '등급', '소속', '직업', '신분', '출신', '크기', '각성 여부', '처음 등장', '위험도'];
 const WK_SEC = [
   ['개요', ['사정', '각성 여부', '처음 등장', '초기에 부르는 이름', '국적', '소속', '나이', '직업', '신분', '출신']],
   ['외형', ['외형', '평소 모습', '전투 모습', '또 다른 모습', '변신 조건', '크기', '소리']],
@@ -1336,8 +1336,8 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
   if (forms.length > 1) forms.forEach((f, i) => formBar.append(h('button', { onclick: () => showForm(i) }, f.label)));
   const infoRows = [];
   const usedInfo = new Set();
-  for (const k of WK_INFO) { const e = parsed.kv.find((x) => x.k === k && x.v && x.v.length <= 30); if (e) { infoRows.push([k, e.v]); usedInfo.add(e); } }
   const kindTag = l ? KINDS[kindOf(l)] || '설정' : '주인공';
+  for (const k of WK_INFO) { const e = parsed.kv.find((x) => x.k === k && x.v && x.v.length <= 30); if (e) { infoRows.push([k, e.v]); usedInfo.add(e); } else if (k === '분류') infoRows.push([k, kindTag]); }
   const pathOf = new Map(groupTree(b).map((t) => [t.g.id, t.path]));
   const where = l && pathOf.get(parentOf(l));
   const isPerson = !!l && kindOf(l) === 'person';
@@ -1346,9 +1346,8 @@ function wikiCard({ b, l, name, pics, slots, board, strip, opts = {} }) {
     h('div', { class: 'wk-info-h' }, top ? h('span', { class: 'wk-hex', title: `${top.label} ${top.rowName}`, style: { fontSize: Math.max(11, 18 - Math.max(0, [...top.rowName].length - 3) * 0.9).toFixed(1) + 'px' } }, top.rowName) : '', name, top ? h('span', { class: 'wk-stars', title: `${top.label} ${top.rowName}` }, '★'.repeat(stars) + '☆'.repeat(5 - stars)) : ''),
     nowBar, photo, formBar,
     h('table', { class: 'wk-table' }, h('tbody', {},
-      h('tr', {}, h('th', {}, '분류'), h('td', {}, kindTag)),
-      where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
       infoRows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, link(v)))),
+      where ? h('tr', {}, h('th', {}, '묶음'), h('td', {}, where)) : '',
       crits.map((c) => h('tr', {}, h('th', {}, c.label), h('td', {}, h('span', { class: 'wk-badge', style: { background: c.row.color } }, c.rowName), c.note ? h('small', {}, ' ' + c.note) : ''))))),
     crits.length ? h('div', { class: 'wk-stats' }, crits.map((c) => h('div', { class: 'wk-stat', title: c.rowName }, h('span', {}, c.label), h('div', { class: 'wk-bar' }, h('i', { style: { '--c': c.row.color, width: Math.round(8 + c.score * 92) + '%' } })), h('b', {}, c.rowName)))) : '',
     crits.length >= 3 ? h('div', { class: 'wk-radar-box' }, wikiRadar(crits), h('small', {}, '티어표 순위로 그린 모양이에요')) : '');
