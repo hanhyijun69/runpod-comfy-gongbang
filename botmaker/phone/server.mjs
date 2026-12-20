@@ -49,7 +49,7 @@ const MAIL_CODE = (MAIL && MAIL.code) || CODE;
 
 // ---------- 저장소 ----------
 const D = (...p) => path.join(DATA, ...p);
-for (const d of ['bots', 'plays', 'kv', 'blobs', 'files', 'history', 'snaps', 'claude-kept']) fs.mkdirSync(D(d), { recursive: true });
+for (const d of ['bots', 'plays', 'kv', 'blobs', 'files', 'history', 'snaps', 'claude-kept', 'secrets']) fs.mkdirSync(D(d), { recursive: true });
 const safe = (s) => String(s).replace(/[^\w.-]+/g, (m) => '_' + Buffer.from(m).toString('hex')).slice(0, 180);
 async function readJson(f, dflt = null) { try { return JSON.parse(await fsp.readFile(f, 'utf8')); } catch { return dflt; } }
 async function writeJson(f, v) {
@@ -78,6 +78,9 @@ async function loadMeta() {
 }
 const botFile = (id) => D('bots', safe(id) + '.json');
 const playFile = (id) => D('plays', safe(id) + '.json');
+// 🔑 비밀값(NAI 토큰 등): 폰 안 secrets/ 에만. 백업·스냅샷·수파베이스·드라이브에 안 들어가요
+const SECRET_KEYS = new Set(['naiToken']);
+const secretFile = (k) => D('secrets', safe(k) + '.json');
 const kvFile = (k) => D('kv', safe(k) + '.json');
 const blobIdx = (group) => D('blobs', safe(group) + '.json');
 
@@ -223,6 +226,20 @@ const fns = {
     return serial(async () => {
       const r = await readJson(kvFile(p_key));
       if (!r || r.updated <= p_updated) await writeJson(kvFile(p_key), { key: p_key, updated: p_updated, data: p_data });
+      return null;
+    });
+  },
+  // 🔑 비밀값 (코드가 맞아야만, 폰에만 저장). 앱이 폰·PC에서 같은 NAI 토큰을 쓰게 해요
+  async bm_secret_get({ p_key }) {
+    if (!SECRET_KEYS.has(p_key)) return null;
+    const r = await readJson(secretFile(p_key));
+    return r ? { data: r.data, updated: r.updated } : null;
+  },
+  bm_secret_put({ p_key, p_updated, p_data }) {
+    if (!SECRET_KEYS.has(p_key)) return null;
+    return serial(async () => {
+      const r = await readJson(secretFile(p_key));
+      if (!r || r.updated <= p_updated) { await writeJson(secretFile(p_key), { key: p_key, updated: p_updated, data: p_data }); try { await fsp.chmod(secretFile(p_key), 0o600); } catch {} }
       return null;
     });
   },

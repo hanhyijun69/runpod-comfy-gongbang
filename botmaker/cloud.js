@@ -393,6 +393,9 @@ export async function playPush(s, db, p, { force } = {}) {
 }
 export const playDelete = (s, id) => rpc(s, 'bm_play_delete', { p_id: id, p_updated: Date.now() });
 export const kvGet = (s, key) => rpc(s, 'bm_kv_get', { p_key: key });
+// 🔑 비밀값(NAI 토큰): 폰 서버 모드에서만, 폰 안에만 저장돼요 (수파베이스 우편함엔 안 올라가요)
+export const secretGet = (s, key) => (isPhone(s) ? rpc(s, 'bm_secret_get', { p_key: key }) : Promise.resolve(null));
+export const secretPut = (s, key, updated, data) => (isPhone(s) ? rpc(s, 'bm_secret_put', { p_key: key, p_updated: updated, p_data: data }) : Promise.resolve(null));
 export const kvPut = (s, key, updated, data) => rpc(s, 'bm_kv_put', { p_key: key, p_updated: updated, p_data: data });
 // 플레이 삽화 파일 (botmaker_blobs 에 'play:<이야기 id>' 묶음으로)
 export const playBlobPut = async (s, playId, key, blob) => rpc(s, 'bm_blob_put', { p_id: 'play:' + playId, p_key: key, p_type: blob.type || '', p_size: blob.size, p_b64: await b64of(blob) });

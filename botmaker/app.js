@@ -650,6 +650,23 @@ async function cloudSync(quiet = true) {
 }
 async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'sub', region: 'global', model: '' }; } // 처음 쓰는 기기는 '내 Claude 구독'이 기본이에요
 async function saveSettings() { await db.setKv('settings', state.settings); }
+// 🔑 NAI 토큰 기기 간 공유: 폰 서버(secrets/)에만 저장. 새 값이 이기고, 이 기기가 비었으면 폰 것을 받아요
+let naiPushT = null;
+function naiTokenPushSoon() {
+  if (!cloud.isPhone(state.settings)) return;
+  clearTimeout(naiPushT);
+  naiPushT = setTimeout(() => naiTokenSync().catch(() => {}), 1200);
+}
+async function naiTokenSync() {
+  const s = state.settings;
+  if (!cloud.isPhone(s) || s.cloudPause) return;
+  const r = await cloud.secretGet(s, 'naiToken');
+  const rt = r && r.data && typeof r.data.token === 'string' ? r.data.token : '';
+  const ra = r ? r.updated || 0 : 0;
+  const lt = String(s.naiToken || '').trim(), la = s.naiTokenAt || 0;
+  if (rt && (!lt || ra > la) && rt !== lt) { s.naiToken = rt; s.naiTokenAt = ra; await saveSettings(); return; }
+  if (lt && (!r || la > ra) && lt !== rt) await cloud.secretPut(s, 'naiToken', la || Date.now(), { token: lt });
+}
 
 // ---------- 홈 ----------
 let homeFilter = '';
@@ -12004,7 +12021,8 @@ function settingsSheet() {
       h('b', {}, '🖼 NAI(NovelAI) 그림 연결 · 선택'),
       h('p', { class: 'hint' }, '내 NovelAI 구독으로 그림을 그려요(런팟 없이). 봇마다 ☰ 메뉴에서 "그림 엔진"을 NAI로 고르면 그 봇만 NAI로 그려요. Opus 구독이면 보통 크기 한 장씩은 안라스 0이에요. 레퍼런스는 안 써요(장당 +5 안라스).'),
       h('label', { class: 'f' }, 'NAI 토큰 ', h('small', {}, ' · NAI 사이트 ⚙ User Settings → Account → Get Persistent API Token. 이 기기에만 저장돼요')),
-      h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); saveSettings(); } }),
+      h('input', { type: 'password', value: s.naiToken || '', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off', oninput: (e) => { s.naiToken = e.target.value.trim(); s.naiTokenAt = Date.now(); saveSettings(); naiTokenPushSoon(); } }),
+      cloud.isPhone(s) && h('p', { class: 'hint' }, '📱 폰 서버에 연결돼 있어서 이 토큰은 폰에도 저장돼요. 한 번만 넣으면 폰·PC가 같이 써요 (폰 밖으로는 안 나가요)'),
       h('label', { class: 'f' }, '모델'),
       h('select', { onchange: (e) => { s.naiModel = e.target.value; saveSettings(); } }, nai.NAI_MODELS.map(([v, n]) => h('option', { value: v, selected: (s.naiModel || nai.NAI_MODELS[0][0]) === v }, n))),
       h('label', { class: 'f' }, '프리셋 ', h('small', {}, ' · 고르면 아래 칸이 그 프리셋 값으로 바뀌어요')),
@@ -12135,6 +12153,7 @@ window.addEventListener('hashchange', () => {
       } catch (e) { setTimeout(() => toast(e.message, 7000), 300); }
     } else setTimeout(() => toast('폰 링크 주소가 이상해요. 폰 화면에 나온 PC용 링크를 그대로 써 주세요', 6000), 300);
   } else if (cloud.isPhone(state.settings)) cloud.phoneUrlRefresh(state.settings).catch(() => {});
+  if (cloud.isPhone(state.settings)) naiTokenSync().catch(() => {});
   // Claude가 준 클라우드 연결 링크: #cloud=<주소>&key=<키>&code=<코드>
   const cm = location.hash.match(/^#cloud=([^&]+)&key=([^&]+)&code=([A-Za-z0-9]+)$/);
   if (cm) {
