@@ -68,7 +68,9 @@ const BZ = {
   text: 'display:block;color:#e4e7ee',
 };
 const bzField = (n, need) => Array.from({ length: n }, (_, i) => (i < need ? (i ? '[ \\t]*\\|[ \\t]*' : '') + '([^|\\n]+?)' : '(?:[ \\t]*\\|[ \\t]*([^|\\n]*?))?')).join('');
-const bzLine = (tag, n, need) => `[\\r\\n]*[ \\t]*\\[${tag}\\][ \\t]*${bzField(n, need)}[ \\t]*(?:[\\r\\n]+|(?=<)|$)`;
+// 카드는 <gb-buzz> 블록 안의 줄만 바꿔요 (본문의 [게시판] 의뢰 게시판 소품 줄이 세상 반응 카드로 잘못 바뀌지 않게)
+const BZ_IN = '(?=(?:(?!<gb-buzz>)[\\s\\S])*?</gb-buzz>)';
+const bzLine = (tag, n, need) => `[\\r\\n]*${BZ_IN}[ \\t]*\\[${tag}\\][ \\t]*${bzField(n, need)}[ \\t]*(?:[\\r\\n]+|(?=<)|$)`;
 function buzzScripts() {
   const s = (name, inRe, out) => ({ comment: SCRIPT_TAG + '세상 반응 · ' + name, in: inRe, out, type: 'editdisplay', ableFlag: false });
   return [

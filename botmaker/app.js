@@ -5219,6 +5219,7 @@ function propify(body, r, user) {
       if ((sal && (sig || text.length >= 90)) || (sig && text.length >= 50)) { pEl.replaceWith(propCard(PROP_KINDS[0], splitRows(html.replace(/^(<[^>]+>)*/, '$&')).map(stripQ), user)); }
     }
   }
+  dropOrphanEnds(body);
 }
 // 🗄 문서함·💬 단톡방 (소품 카드와 따로: 의뢰서·심사표·통지서·단톡방 표식을 찾아 카드로 보여 주고, 서랍에 모아요. 클래스는 dh-/gc- 로 시작)
 const DH_KINDS = [
@@ -5354,6 +5355,10 @@ function dhCard(kind, rows, user, date) {
   return h('details', { class: 'dh-card dh-card-' + key }, h('summary', {}, h('span', { class: 'dh-ic' }, ico), h('span', { class: 'dh-t' }, key === 'chat' ? label : label), first && h('span', { class: 'dh-s' }, first + '…'), date && h('span', { class: 'dh-d' }, date), h('span', { class: 'dh-go' }, '펼치기')), inner);
 }
 // 답 글(DOM) 안의 표식 문단을 카드로 바꿔요
+// 카드로 안 이어진 채 혼자 남은 닫는 표식([/끝] 등) 문단은 글자가 보이지 않게 지워요
+function dropOrphanEnds(body) {
+  for (const q of [...body.querySelectorAll(':scope > p, :scope > div > p')]) if (/^\[\s*\/\s*[가-힣A-Za-z]{1,6}\s*\]$/.test(q.textContent.trim()) && !q.closest('blockquote') && !q.closest('details')) q.remove();
+}
 function dossify(body, user) {
   const wrap = buzzWrapOf(body);
   const ps = [...body.querySelectorAll(':scope > p, :scope > div > p')];
@@ -5375,6 +5380,7 @@ function dossify(body, user) {
     if (!rows.length) { pEl.remove(); continue; }
     pEl.replaceWith(dhCard(kind, rows, user));
   }
+  dropOrphanEnds(body);
 }
 // 이야기 전체(원문)에서 문서를 모아요 → 문서함
 function dhScan(msgs) {
