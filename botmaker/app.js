@@ -648,7 +648,7 @@ async function cloudSync(quiet = true) {
   } catch (e) { cloudMark('bad', e.message); if (!quiet) toast(e.message, 6000); }
   cloudBusy = false;
 }
-async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'sub', region: 'global', model: '' }; } // 처음 쓰는 기기는 '내 Claude 구독'이 기본이에요
+async function loadSettings() { state.settings = (await db.getKv('settings')) || { provider: 'sub', region: 'global', model: '' }; state.settings.imageEngine = 'nai'; } // 처음 쓰는 기기는 '내 Claude 구독'이 기본이에요
 async function saveSettings() { await db.setKv('settings', state.settings); }
 // 🔑 NAI 토큰 기기 간 공유: 폰 서버(secrets/)에만 저장. 새 값이 이기고, 이 기기가 비었으면 폰 것을 받아요
 let naiPushT = null;
