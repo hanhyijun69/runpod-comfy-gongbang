@@ -2625,7 +2625,7 @@ function moreMenu() {
         h('button', { onclick: () => { close(); naiProfiles(); } }, h('b', {}, '🖼 NAI 프로필(상반신) 한 번에 뽑기'), h('small', {}, '대표 그림이 없는 인물만 · 얼굴 시드를 정해서 고정하고 한 장씩 그려요')),
         h('button', { onclick: async () => { const c = structuredClone(b); delete c.story; c.id = crypto.randomUUID(); c.name = (b.name || '봇') + ' (NAI용)'; c.updated = Date.now(); c.images = []; c.imageEngine = 'nai'; await db.putBot(c); toast('NAI용 복사본을 만들었어요 (로어는 그대로, 그림은 비어 있어요)', 6000); close(); } }, h('b', {}, '🖼 NAI용 복사본 만들기'), h('small', {}, '로어·설정은 복사, 그림은 비움 · 이 복사본은 NAI로 그려요')),
         h('button', { onclick: () => { close(); naiLab(); } }, h('b', {}, '🧪 NAI 인물 시험 (모델·시드 비교)'), h('small', {}, '한 인물을 V5/V4.5로 여러 시드 뽑아 보고 마음에 드는 시드를 고정')),
-        h('button', { onclick: () => { b.imageEngine = b.imageEngine === 'nai' ? '' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${b.imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
+        h('button', { onclick: () => { b.imageEngine = gb.forBot(state.settings, b).imageEngine === 'nai' ? 'pod' : 'nai'; touch(); close(); toast(b.imageEngine === 'nai' ? '🖼 이 봇은 이제 NAI로 그려요 (설정에서 토큰 필요)' : '🎨 이 봇은 런팟 공방으로 그려요', 5000); } }, h('b', {}, `🖼 그림 엔진: ${gb.forBot(state.settings, b).imageEngine === 'nai' ? 'NAI → 공방으로 바꾸기' : '공방 → NAI로 바꾸기'}`), h('small', {}, '이 봇의 인물 그림·플레이 삽화를 어디서 그릴지')),
         h('button', { onclick: () => { close(); illustSheet(); } }, h('b', {}, '📤 공방 삽화 봇으로 보내기'), h('small', {}, '인물 외형·옷차림·대표 그림을 공방에 넣어 리스 채팅 삽화를 일관되게')),
         h('button', { onclick: () => { close(); erasSheet(); } }, h('b', {}, '⏳ 시기 (연표)'), h('small', {}, (b.eras || []).length > 1 ? b.eras.map((e) => e.name).join(' → ') : '"10년 후"처럼 시간이 흘러 인물 모습이 바뀌는 이야기')),
         h('button', { onclick: () => { close(); drawAllSheet(); } }, h('b', {}, '🎨 모두 한 번에 그리기'), h('small', {}, '런팟 켰을 때 모든 인물 프로필·표정')),
@@ -3335,12 +3335,18 @@ function podSheet(onDone) {
   const pw = h('input', { type: 'password', value: s.podPassword || '', placeholder: '공방 비밀번호' });
   const sync = h('input', { type: 'checkbox', checked: hasCloud && s.podSync !== false });
   const msg = h('p', { class: 'hint' }, '');
+  const naiTok = h('input', { type: 'password', placeholder: 'pst-… (붙여넣기)', autocomplete: 'off' });
   const c = sheet('🎨 공방 연결',
     h('p', { class: 'hint' }, '삽화는 런팟 공방이 그려요. 주소와 비밀번호를 한 번만 넣으면 돼요. 공방(런팟)이 꺼져 있으면 삽화만 안 되고 이야기는 그대로 할 수 있어요.'),
     h('label', { class: 'f' }, '공방 주소'), url,
     h('label', { class: 'f' }, '공방 비밀번호'), pw,
     hasCloud ? h('label', { class: 'chk', style: { marginTop: '10px' } }, sync, ' 다른 기기에서도 쓰기 (내 클라우드에 주소와 비밀번호를 같이 저장)') : h('p', { class: 'hint' }, '☁ 클라우드를 연결해 두면 한 번 넣은 주소를 다른 기기에서도 쓸 수 있어요.'),
     msg,
+    nai.hasToken(s) ? '' : h('div', { class: 'card', style: { marginTop: '10px' } },
+      h('b', {}, '🖼 런팟 없이 NAI로 그리기'),
+      h('p', { class: 'hint' }, 'NAI 토큰(pst-…)을 넣으면 공방 없이 NAI로 그려요.'),
+      naiTok,
+      h('button', { class: 'btn', onclick: async () => { const v = naiTok.value.trim(); if (!v) { msg.textContent = '토큰을 넣어 주세요'; return; } s.naiToken = v; s.naiTokenAt = Date.now(); await saveSettings(); naiTokenPushSoon(); c(); toast('🖼 NAI로 그려요', 3000); if (onDone) onDone(); } }, 'NAI로 그리기')),
     h('div', { class: 'row', style: { marginTop: '10px' } },
       h('button', { class: 'btn primary', onclick: async (e) => {
         const btn = e.currentTarget;
@@ -11856,7 +11862,7 @@ function fxCard() {
 async function naiProfiles() {
   const b = state.bot; const s = state.settings;
   if (!nai.hasToken(s)) return toast('⚙ 설정에서 NAI 토큰을 먼저 넣어 주세요', 5000);
-  if (b.imageEngine !== 'nai') { if (!confirm('이 봇은 지금 공방으로 그리는 봇이에요. NAI로 바꿔서 그릴까요?')) return; b.imageEngine = 'nai'; touch(); }
+  if (gb.forBot(state.settings, b).imageEngine !== 'nai') { if (!confirm('이 봇은 지금 공방으로 그리는 봇이에요. NAI로 바꿔서 그릴까요?')) return; b.imageEngine = 'nai'; touch(); }
   const has = (name, main) => (b.images || []).some((im) => (main ? im.kind === 'icon' : String(im.name || '').startsWith(`${name}_대표`) && im.who === name) && !/\(이전/.test(im.name || ''));
   const todo = [{ t: null, name: b.name || '주인공' }, ...b.lore.filter((l) => !groupIdOf(l) && kindOf(l) === 'person').map((l) => ({ t: l, name: l.name || '(이름 없음)' }))]
     .filter((p) => { const lk = p.t ? extOf(p.t).gongbang_look : b.look; return lk && String(lk.appearance || '').trim() && !has(p.name, !p.t); });
